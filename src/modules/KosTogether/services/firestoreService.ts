@@ -940,25 +940,53 @@ export async function toggleContactTag(
 export async function fetchCommunityInteractionsList(
   db: Firestore,
   groupName: string,
-  customCollections?: CrmGroupsCollectionsConfig
+  customCollections?: CrmGroupsCollectionsConfig,
+  options?: { includeAll?: boolean; contactIds?: string[] }
 ): Promise<CommunityInteraction[]> {
   const colls = getCollNames(customCollections);
-  const interactions: CommunityInteraction[] = [];
+  const map = new Map<string, CommunityInteraction>();
+  const contactIdSet = new Set(options?.contactIds || []);
+  const includeAll = Boolean(options?.includeAll);
 
-  try {
-    const q = query(
-      collection(db, colls.interactions),
-      where('groupName', '==', groupName)
-    );
-    const snap = await getDocs(q);
-    snap.forEach((d) => {
-      interactions.push({ id: d.id, ...d.data() } as CommunityInteraction);
-    });
-  } catch (err) {
-    console.warn('Could not fetch interactions:', err);
+  const collectFromPath = async (collPath: string, isLegacyRootFallback = false) => {
+    try {
+      const snap = await getDocs(collection(db, collPath));
+      snap.forEach((d) => {
+        const item = { id: d.id, ...d.data() } as CommunityInteraction;
+        const belongsToTenantContact = Boolean(item.contactId && contactIdSet.has(item.contactId));
+        if (isLegacyRootFallback) {
+          // Strict tenant isolation: only recover legacy root records that match a contact ID of THIS tenant/group
+          if (belongsToTenantContact) {
+            map.set(item.id, item);
+          }
+          return;
+        }
+        if (
+          includeAll ||
+          item.groupName === groupName ||
+          belongsToTenantContact
+        ) {
+          map.set(item.id, item);
+        }
+      });
+    } catch (err) {
+      // Silently ignore if fallback root collection is restricted by security rules
+      if (!isLegacyRootFallback) {
+        console.warn('Could not fetch interactions:', err);
+      }
+    }
+  };
+
+  await collectFromPath(colls.interactions, false);
+  if (colls.interactions !== DEFAULT_COLLECTIONS.interactions) {
+    await collectFromPath(DEFAULT_COLLECTIONS.interactions, true);
   }
 
-  return interactions;
+  return Array.from(map.values()).sort((a, b) => {
+    const da = new Date(a.date || (a as any).createdAt || 0).getTime();
+    const dbTime = new Date(b.date || (b as any).createdAt || 0).getTime();
+    return dbTime - da;
+  });
 }
 
 export async function addCommunityInteractionRecord(

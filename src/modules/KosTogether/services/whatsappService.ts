@@ -297,6 +297,44 @@ export async function sendWhatsAppFileByUrl(
   }
 }
 
+export interface GreenApiOutgoingJournalItem {
+  idMessage: string;
+  timestamp: number;
+  chatId: string;
+  typeMessage?: string;
+  textMessage?: string;
+  caption?: string;
+  extendedTextMessage?: { text?: string };
+  statusMessage?: string;
+  sendByApi?: boolean;
+}
+
+export async function fetchGreenApiOutgoingJournal(
+  minutes: number = 10080,
+  config?: GreenApiConfig
+): Promise<{ items: GreenApiOutgoingJournalItem[]; error?: string }> {
+  if (!config?.idInstance || !config?.apiTokenInstance) {
+    return { items: [], error: 'חסרים פרטי התחברות ל-Green-API' };
+  }
+
+  try {
+    const safeMinutes = Math.max(60, Math.min(43200, Math.round(minutes)));
+    const url = `${getGreenApiBaseUrl(config)}/lastOutgoingMessages/${config.apiTokenInstance}?minutes=${safeMinutes}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      return { items: [], error: `HTTP ${res.status}: ${res.statusText}` };
+    }
+    const data = await res.json();
+    if (!Array.isArray(data)) {
+      return { items: [] };
+    }
+    return { items: data };
+  } catch (err: any) {
+    console.warn('Error fetching Green-API outgoing journal:', err);
+    return { items: [], error: err?.message || 'שגיאה בשליפת היסטוריה מ-Green-API' };
+  }
+}
+
 export async function sendWhatsAppPollDetailed(
   chatIdOrPhone: string,
   question: string,

@@ -31,18 +31,42 @@ export const NedarimCheckout: React.FC<NedarimCheckoutProps> = ({
 }) => {
   const [paymentMethod, setPaymentMethod] = useState<'credit' | 'bit' | null>(null);
   const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [transactionData, setTransactionData] = useState<any>(null);
   const [bitCheckCount, setBitCheckCount] = useState(0);
+
+  const txId = String(transactionData?.ID || transactionData?.PreTransactionId || '').trim();
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       if (event.data?.Name === 'Height') {
         const frame = document.getElementById('NedarimFrame') as HTMLIFrameElement | null;
-        if (frame) frame.style.height = parseInt(event.data.Value, 10) + 80 + 'px';
+        if (frame) frame.style.height = parseInt(event.data.Value, 10) + 40 + 'px';
+      } else if (event.data?.Name === 'ValidateFields') {
+        if (event.data.Value === 'OK') {
+          const frame = document.getElementById('NedarimFrame') as HTMLIFrameElement | null;
+          if (frame?.contentWindow && txId) {
+            frame.contentWindow.postMessage({ Name: 'FinishTransaction', Value: txId }, '*');
+          } else {
+            setError('חסר מזהה עסקה לשליחה למסוף נדרים פלוס.');
+            setSubmitting(false);
+          }
+        } else {
+          const fieldLabels: Record<string, string> = {
+            Card: 'מספר כרטיס אשראי',
+            Expiration: 'תוקף הכרטיס (MM/YY)',
+            CVV: 'קוד אבטחה (CVV)',
+          };
+          const fieldName = fieldLabels[event.data.Field] || 'פרטי הכרטיס';
+          const reason = event.data.ErrorType === 'Empty' ? 'לא הוזן' : 'אינו תקין';
+          setError(`${fieldName} ${reason}. אנא בדוק ונסה שוב.`);
+          setSubmitting(false);
+        }
       } else if (event.data?.Name === 'TransactionResponse') {
+        setSubmitting(false);
         if (event.data.Value?.Status === 'Error') {
-          setError(event.data.Value.Message || 'שגיאה בתשלום');
+          setError(event.data.Value.Message || event.data.Value.BackMessage || 'שגיאה בתשלום');
           setLoading(false);
         } else {
           onSuccess();
@@ -52,7 +76,7 @@ export const NedarimCheckout: React.FC<NedarimCheckoutProps> = ({
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [onSuccess]);
+  }, [onSuccess, txId]);
 
   useEffect(() => {
     if (paymentMethod === 'bit' && transactionData?.PreTransactionId) {
@@ -108,13 +132,19 @@ export const NedarimCheckout: React.FC<NedarimCheckoutProps> = ({
         return;
       }
 
+      const resolvedTxId = String(data?.ID || data?.PreTransactionId || '').trim();
       const resolvedIframe =
         data?.IframeUrl ||
         data?.iframeUrl ||
         data?.Url ||
-        (data?.PreTransactionId
-          ? `https://www.matara.pro/nedarimplus/v6/Files/WebServices/DebitIframe.aspx?Action=ShowIframe&PreTransactionId=${data.PreTransactionId}`
+        (resolvedTxId
+          ? `https://www.matara.pro/nedarimplus/iframe${String(data?.NeedZeout || '') === '1' ? '?NeedZeout=1' : ''}`
           : '');
+
+      const resolvedBitUrl =
+        data?.BitUrl ||
+        data?.DirectLink ||
+        (typeof data?.Message === 'string' && data.Message.startsWith('http') ? data.Message : '');
 
       if (type === 'credit' && !resolvedIframe) {
         setError(data?.Message || data?.error || 'לא התקבל קישור למסוף נדרים פלוס. בדוק את הגדרות המוסד ונסה שוב.');
@@ -122,7 +152,7 @@ export const NedarimCheckout: React.FC<NedarimCheckoutProps> = ({
         return;
       }
 
-      if (type === 'bit' && !data?.BitUrl && !data?.PreTransactionId) {
+      if (type === 'bit' && !resolvedBitUrl && !data?.PreTransactionId) {
         setError(data?.Message || data?.error || 'לא התקבל קישור לתשלום ב-Bit מנדרים פלוס.');
         setLoading(false);
         return;
@@ -136,12 +166,30 @@ export const NedarimCheckout: React.FC<NedarimCheckoutProps> = ({
     }
   };
 
+  const handleCreditSubmit = () => {
+    const frame = document.getElementById('NedarimFrame') as HTMLIFrameElement | null;
+    if (!frame?.contentWindow || !txId) {
+      setError('טופס הסליקה עדיין נטען. אנא המתן רגע ונסה שוב.');
+      return;
+    }
+    setError('');
+    setSubmitting(true);
+    frame.contentWindow.postMessage({ Name: 'ValidateFields' }, '*');
+  };
+
   const iframeUrl =
     transactionData?.IframeUrl ||
     transactionData?.iframeUrl ||
     transactionData?.Url ||
-    (transactionData?.PreTransactionId && paymentMethod === 'credit'
-      ? `https://www.matara.pro/nedarimplus/v6/Files/WebServices/DebitIframe.aspx?Action=ShowIframe&PreTransactionId=${transactionData.PreTransactionId}`
+    (txId && paymentMethod === 'credit'
+      ? `https://www.matara.pro/nedarimplus/iframe${String(transactionData?.NeedZeout || '') === '1' ? '?NeedZeout=1' : ''}`
+      : '');
+
+  const bitUrl =
+    transactionData?.BitUrl ||
+    transactionData?.DirectLink ||
+    (typeof transactionData?.Message === 'string' && transactionData.Message.startsWith('http')
+      ? transactionData.Message
       : '');
 
   return (
@@ -197,19 +245,46 @@ export const NedarimCheckout: React.FC<NedarimCheckoutProps> = ({
       )}
 
       {iframeUrl && paymentMethod === 'credit' && (
-        <iframe
-          id="NedarimFrame"
-          src={iframeUrl}
-          className="w-full min-h-[420px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white"
-          title="Nedarim Plus Payment"
-        />
+        <div className="space-y-3">
+          <iframe
+            id="NedarimFrame"
+            src={iframeUrl}
+            onLoad={(e) => {
+              try {
+                e.currentTarget.contentWindow?.postMessage({ Name: 'GetHeight' }, '*');
+              } catch {
+                // ignore cross-origin pre-init
+              }
+            }}
+            className="w-full min-h-[260px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white"
+            title="Nedarim Plus Payment"
+          />
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={handleCreditSubmit}
+            className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold text-sm cursor-pointer transition-colors shadow-sm"
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>מעבד תשלום בנדרים פלוס...</span>
+              </>
+            ) : (
+              <>
+                <CreditCard className="w-4 h-4" />
+                <span>{amount > 0 ? `אשר ובצע תשלום (₪${amount})` : 'אשר ובצע תשלום'}</span>
+              </>
+            )}
+          </button>
+        </div>
       )}
 
-      {paymentMethod === 'bit' && transactionData?.BitUrl && (
+      {paymentMethod === 'bit' && bitUrl && (
         <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-center space-y-3">
           <p className="text-sm font-bold text-slate-800 dark:text-white">השלם את התשלום באפליקציית Bit</p>
           <a
-            href={transactionData.BitUrl}
+            href={bitUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-block px-6 py-2.5 rounded-xl bg-[#0B132B] text-[#00D2D2] font-bold text-sm"

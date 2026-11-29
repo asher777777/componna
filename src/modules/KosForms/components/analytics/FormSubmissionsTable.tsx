@@ -5,6 +5,7 @@ import { FormAnalyticsSummary } from './FormAnalyticsSummary';
 import { SubmissionDetailModal } from './SubmissionDetailModal';
 import { LuxuryIconRenderer } from '../shared/LuxuryIconRenderer';
 import { eventBus } from '../../../../core/bridge/EventBus';
+import { KOSUN_CRM_FIELD_KEYS } from '../../../../core/contracts';
 import {
   Search,
   Download,
@@ -171,21 +172,32 @@ export const FormSubmissionsTable: React.FC<FormSubmissionsTableProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                 {filteredSubmissions.map((sub, idx) => {
+                  const ans = sub.answers || {};
+                  const detailed = sub.detailedAnswers || [];
                   const leadName =
-                    sub.answers['conta_name'] ||
-                    sub.answers['name'] ||
-                    sub.answers['fullName'] ||
+                    ans[KOSUN_CRM_FIELD_KEYS.NAME] ||
+                    ans['conta_name'] ||
+                    ans['name'] ||
+                    ans['fullName'] ||
+                    sub.leadPayload?.conta_name ||
+                    detailed.find((d) => d.fieldTitle?.includes('שם') && d.displayValue && d.displayValue !== '-')?.displayValue ||
                     'פנייה אנונימית';
 
                   const leadPhone =
-                    sub.answers['conta_phone'] ||
-                    sub.answers['phone'] ||
-                    sub.answers['tel'] ||
+                    ans[KOSUN_CRM_FIELD_KEYS.PHONE] ||
+                    ans['conta_phone'] ||
+                    ans['phone'] ||
+                    ans['tel'] ||
+                    sub.leadPayload?.conta_phone ||
+                    detailed.find((d) => d.fieldType === 'phone' && d.displayValue && d.displayValue !== '-')?.displayValue ||
                     '-';
 
                   const leadEmail =
-                    sub.answers['email'] ||
-                    sub.answers['mail'] ||
+                    ans[KOSUN_CRM_FIELD_KEYS.EMAIL] ||
+                    ans['email'] ||
+                    ans['mail'] ||
+                    sub.leadPayload?.email ||
+                    detailed.find((d) => d.fieldType === 'email' && d.displayValue && d.displayValue !== '-')?.displayValue ||
                     form.title;
 
                   const meta = sub.metadata;

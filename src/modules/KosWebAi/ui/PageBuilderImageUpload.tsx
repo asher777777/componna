@@ -10,6 +10,7 @@ import { useTenantScope } from '../../../core/tenant';
 import { FirebaseStorageMediaService } from '../../KosCloudStore/services/firebaseStorageMediaService';
 import { ImageConverterService } from '../../KosCloudStore/services/imageConverterService';
 import { resolveSafeMediaUrl, getMediaUrlCandidates } from '../../KosCloudStore/utils/mediaUrlSanitizer';
+import { getYouTubeEmbedUrl } from '../utils/videoUrlUtils';
 
 interface PageBuilderImageUploadProps {
   label?: string;
@@ -230,7 +231,16 @@ export const PageBuilderImageUpload: React.FC<PageBuilderImageUploadProps> = ({
         onChange={handleFileUpload}
       />
 
-      {value ? (
+      {value ? (() => {
+        const youtubeEmbedUrl = getYouTubeEmbedUrl(value, {
+          autoplay: false,
+          muted: true,
+          controls: true,
+        });
+        const isDirectVideo = isVideoMedia(value);
+        const isAnyVideo = isDirectVideo || Boolean(youtubeEmbedUrl);
+
+        return (
         <div className="flex flex-col gap-2">
           {/* Active Image/Video Card with Hover Overlay */}
           <div className="relative group rounded-2xl overflow-hidden border border-slate-700 bg-slate-950 aspect-video w-full flex items-center justify-center shadow-lg">
@@ -242,7 +252,16 @@ export const PageBuilderImageUpload: React.FC<PageBuilderImageUploadProps> = ({
                 </span>
               </div>
             )}
-            {isVideoMedia(value) ? (
+            {youtubeEmbedUrl ? (
+              <iframe
+                key={youtubeEmbedUrl}
+                src={youtubeEmbedUrl}
+                title="YouTube Preview"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+                className="w-full h-full border-0"
+              />
+            ) : isDirectVideo ? (
               <video
                 src={`${value}${value.includes('#') ? '' : '#t=0.001'}`}
                 autoPlay
@@ -280,17 +299,18 @@ export const PageBuilderImageUpload: React.FC<PageBuilderImageUploadProps> = ({
               />
             )}
 
-            {isVideoMedia(value) && (
-              <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-slate-950/80 backdrop-blur-md border border-sky-500/40 text-sky-300 text-[10px] font-bold flex items-center gap-1.5 shadow-lg">
+            {isAnyVideo && (
+              <div className="pointer-events-none absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-slate-950/80 backdrop-blur-md border border-sky-500/40 text-sky-300 text-[10px] font-bold flex items-center gap-1.5 shadow-lg">
                 <VideoIcon className="w-3 h-3 text-sky-400" />
-                <span>וידאו פעיל</span>
+                <span>{youtubeEmbedUrl ? 'YouTube פעיל' : 'וידאו פעיל'}</span>
               </div>
             )}
             
-            {/* Action Overlay */}
+            {/* Action Overlay (for images only, so video/YouTube player controls remain clickable) */}
+            {!isAnyVideo && (
             <div className="absolute inset-0 bg-slate-950/80 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 p-4">
               <span className="text-xs font-bold text-white mb-1">
-                {isVideoMedia(value) ? 'החלפת מדיה / וידאו' : 'החלפת תמונה / מדיה'}
+                החלפת תמונה / מדיה
               </span>
               <div className="flex items-center gap-2 flex-wrap justify-center">
                 <button
@@ -327,6 +347,7 @@ export const PageBuilderImageUpload: React.FC<PageBuilderImageUploadProps> = ({
                 </button>
               </div>
             </div>
+            )}
           </div>
 
           {/* Quick Action Buttons Under Preview (Always Visible) */}
@@ -393,7 +414,8 @@ export const PageBuilderImageUpload: React.FC<PageBuilderImageUploadProps> = ({
             </div>
           )}
         </div>
-      ) : (
+        );
+      })() : (
         <div className="bg-slate-900/90 border border-slate-700 rounded-2xl p-3.5 flex flex-col gap-3">
           {/* Mode Tabs */}
           <div className="flex items-center gap-1 border-b border-slate-800 pb-2 overflow-x-auto custom-scrollbar">

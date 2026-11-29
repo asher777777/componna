@@ -29,7 +29,6 @@ import {
   sendWhatsAppPollDetailed,
   setGreenApiBulkDelay,
 } from '../services/whatsappService';
-import { addCommunityInteractionRecord } from '../services/firestoreService';
 import { draftCommunityBroadcastMessage } from '../services/togetherCopilotService';
 import { normalizePhoneNumber, splitFullName } from '../services/groupsUtils';
 import { useHostCapabilities } from '../../../core/bridge/HostCapabilitiesContext';
@@ -153,7 +152,7 @@ export const WhatsAppBroadcastModal: React.FC<WhatsAppBroadcastModalProps> = ({
   onClose,
   targetContactIds,
 }) => {
-  const { db, contacts, filteredContacts, activeGroup, greenApiConfig } = useCrmGroups();
+  const { db, contacts, filteredContacts, activeGroup, greenApiConfig, recordInteraction } = useCrmGroups();
   const { tenantId } = useTenantScope();
   const { getCapability } = useHostCapabilities();
   const mediaPicker =
@@ -481,7 +480,7 @@ export const WhatsAppBroadcastModal: React.FC<WhatsAppBroadcastModalProps> = ({
           const updatedDaily = incrementDailySentCount(tenantId, 1);
           setDailySentCount(updatedDaily);
 
-          await addCommunityInteractionRecord(db, {
+          await recordInteraction({
             contactId: contact.id,
             contactName: contact.conta_name,
             contactPhone: contact.conta_phone,
@@ -491,8 +490,6 @@ export const WhatsAppBroadcastModal: React.FC<WhatsAppBroadcastModalProps> = ({
               ? `${personalized}\n[קובץ מצורף: ${attachedFileName || attachedFileUrl}]`
               : personalized,
             groupName: activeGroup.name,
-            date: new Date().toISOString(),
-            status: 'completed',
           });
         } else {
           failedCount++;
@@ -519,7 +516,7 @@ export const WhatsAppBroadcastModal: React.FC<WhatsAppBroadcastModalProps> = ({
           const updatedDaily = incrementDailySentCount(tenantId, 1);
           setDailySentCount(updatedDaily);
 
-          await addCommunityInteractionRecord(db, {
+          await recordInteraction({
             contactId: contact.id,
             contactName: contact.conta_name,
             contactPhone: contact.conta_phone,
@@ -527,8 +524,6 @@ export const WhatsAppBroadcastModal: React.FC<WhatsAppBroadcastModalProps> = ({
             title: `סקר וואטסאפ: ${personalizedQuestion}`,
             content: `שאלת סקר: "${personalizedQuestion}"\nאפשרויות: ${cleanOptions.join(', ')}`,
             groupName: activeGroup.name,
-            date: new Date().toISOString(),
-            status: 'completed',
             metadata: { isPoll: true, pollQuestion: personalizedQuestion, options: cleanOptions },
           });
         } else {

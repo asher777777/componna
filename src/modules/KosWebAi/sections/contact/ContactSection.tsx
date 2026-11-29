@@ -133,14 +133,22 @@ export const ContactSection: React.FC<{
     email: string;
   } | null>(null);
 
-  // Initialize default form values
+  const fieldsDefaultsSignature = JSON.stringify(
+    (activeForm.fields || []).map((f) => [f.label, f.default_value || ''])
+  );
+
+  // Initialize default form values only when field definitions actually change, preserving typed values
   useEffect(() => {
-    const initial: Record<string, string> = {};
-    (activeForm.fields || []).forEach((f) => {
-      initial[f.label] = f.default_value || '';
+    setFormData((prev) => {
+      const next: Record<string, string> = { ...prev };
+      (activeForm.fields || []).forEach((f) => {
+        if (next[f.label] === undefined) {
+          next[f.label] = f.default_value || '';
+        }
+      });
+      return next;
     });
-    setFormData(initial);
-  }, [propForm]);
+  }, [fieldsDefaultsSignature]);
 
   const visibleFields = (activeForm.fields || []).filter((f) => {
     if (!f.cond_enable) return true;

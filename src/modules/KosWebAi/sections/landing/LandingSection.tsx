@@ -130,14 +130,22 @@ export const LandingSection: React.FC<{ config: LandingSectionConfig }> = ({ con
     email: string;
   } | null>(null);
 
-  // Initialize default form values
+  const fieldsDefaultsSignature = JSON.stringify(
+    (activeForm.fields || []).map((f) => [f.label, f.default_value || ''])
+  );
+
+  // Initialize default form values only when field definitions change, preserving typed values
   useEffect(() => {
-    const initial: Record<string, string> = {};
-    (activeForm.fields || []).forEach((f) => {
-      initial[f.label] = f.default_value || '';
+    setFormData((prev) => {
+      const next: Record<string, string> = { ...prev };
+      (activeForm.fields || []).forEach((f) => {
+        if (next[f.label] === undefined) {
+          next[f.label] = f.default_value || '';
+        }
+      });
+      return next;
     });
-    setFormData(initial);
-  }, [propForm]);
+  }, [fieldsDefaultsSignature]);
 
   const visibleFields = (activeForm.fields || []).filter((f) => {
     if (!f.cond_enable) return true;
@@ -668,28 +676,28 @@ export const LandingSection: React.FC<{ config: LandingSectionConfig }> = ({ con
 
     if (showCheckout && checkoutData) {
       return (
-        <div className="space-y-4 text-right animate-in fade-in duration-200">
-          <div className="flex items-center justify-between pb-3 border-b border-white/10">
-            <h3 className="text-base font-bold flex items-center gap-2">
-              <CreditCard className="w-5 h-5 text-indigo-400" />
+        <div className="space-y-4 text-right animate-in fade-in duration-200 bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-700 shadow-lg">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700">
+            <h3 className="text-base font-bold flex items-center gap-2 text-slate-900 dark:text-white">
+              <CreditCard className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
               <span>סליקה ותשלום מאובטח</span>
             </h3>
             <button
               type="button"
               onClick={() => setShowCheckout(false)}
-              className="text-xs text-slate-400 hover:text-slate-200 cursor-pointer"
+              className="text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
             >
               חזרה לטופס
             </button>
           </div>
 
-          <div className="p-3.5 rounded-2xl text-xs space-y-1.5 border border-white/10 bg-white/5">
+          <div className="p-3.5 rounded-2xl text-xs space-y-1.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100">
             <div><strong>עבור:</strong> {title}</div>
             <div><strong>משלם:</strong> {checkoutData.clientName}</div>
             {checkoutData.phone && <div><strong>טלפון:</strong> {checkoutData.phone}</div>}
             <div>
               <strong>סכום לחיוב:</strong>{' '}
-              <span className="font-mono font-bold text-emerald-400">
+              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
                 ₪{checkoutData.amount}
               </span>
             </div>

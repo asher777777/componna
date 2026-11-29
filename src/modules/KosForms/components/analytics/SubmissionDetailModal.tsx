@@ -42,21 +42,32 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
 }) => {
   if (!isOpen || !submission) return null;
 
+  const ans = submission.answers || {};
+  const detailed = submission.detailedAnswers || [];
   const leadName =
-    submission.answers['conta_name'] ||
-    submission.answers['name'] ||
-    submission.answers['fullName'] ||
+    ans['kosun_crm_name'] ||
+    ans['conta_name'] ||
+    ans['name'] ||
+    ans['fullName'] ||
+    submission.leadPayload?.conta_name ||
+    detailed.find((d) => d.fieldTitle?.includes('שם') && d.displayValue && d.displayValue !== '-')?.displayValue ||
     'פנייה מטופס דיגיטלי';
 
   const leadPhone =
-    submission.answers['conta_phone'] ||
-    submission.answers['phone'] ||
-    submission.answers['tel'] ||
+    ans['kosun_crm_phone'] ||
+    ans['conta_phone'] ||
+    ans['phone'] ||
+    ans['tel'] ||
+    submission.leadPayload?.conta_phone ||
+    detailed.find((d) => d.fieldType === 'phone' && d.displayValue && d.displayValue !== '-')?.displayValue ||
     '';
 
   const leadEmail =
-    submission.answers['email'] ||
-    submission.answers['mail'] ||
+    ans['kosun_crm_email'] ||
+    ans['email'] ||
+    ans['mail'] ||
+    submission.leadPayload?.email ||
+    detailed.find((d) => d.fieldType === 'email' && d.displayValue && d.displayValue !== '-')?.displayValue ||
     '';
 
   const meta = submission.metadata;

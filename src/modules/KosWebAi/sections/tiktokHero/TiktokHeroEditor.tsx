@@ -91,7 +91,7 @@ export const TiktokHeroEditor: React.FC<TiktokHeroEditorProps> = ({ config, onCh
         {/* 1. Video & Player Media */}
         <PageBuilderAccordion id="video" title="נגן וידאו אנכי (9:16)" icon={<Video className="w-4 h-4 text-blue-400" />}>
           <PageBuilderImageUpload
-            label="קובץ וידאו (MP4) מתוך הגלריה או קישור"
+            label="קובץ וידאו (MP4) או קישור YouTube / Shorts"
             value={video.videoUrl || ''}
             onChange={(url) => updateVideo('videoUrl', url)}
           />

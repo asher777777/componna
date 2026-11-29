@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { TiktokHeroSectionConfig } from '../../types/sectionConfigs';
 import { BrandDnaContract } from '../../../../core/contracts';
 import {
@@ -13,6 +13,7 @@ import { useHostCapabilities } from '../../../../core/bridge/HostCapabilitiesCon
 import { CapabilitySlot } from '../../../../core/bridge/CapabilitySlot';
 import { resolveLiveBrandDna } from '../../generators/pageGenerator';
 import { DynamicIcon } from '../../ui/PageBuilderIconPicker';
+import { extractYouTubeId, getYouTubeEmbedUrl } from '../../utils/videoUrlUtils';
 import { clsx } from 'clsx';
 
 export const TiktokHeroSection: React.FC<{ config: TiktokHeroSectionConfig }> = ({ config }) => {
@@ -105,15 +106,53 @@ export const TiktokHeroSection: React.FC<{ config: TiktokHeroSectionConfig }> = 
 
   // Video playback & mute states
   const videoRef = useRef<HTMLVideoElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   const [isMuted, setIsMuted] = useState<boolean>(video.muted ?? true);
   const [isVideoLoaded, setIsVideoLoaded] = useState<boolean>(false);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
 
+  // Video fallback sample
+  const effectiveVideoUrl =
+    video.videoUrl ||
+    'https://assets.mixkit.co/videos/preview/mixkit-man-working-on-his-laptop-308-large.mp4';
+  const effectivePosterUrl = video.posterUrl || undefined;
+  const youtubeId = extractYouTubeId(effectiveVideoUrl);
+  const youtubeEmbedUrl = youtubeId
+    ? getYouTubeEmbedUrl(effectiveVideoUrl, {
+        autoplay: video.autoplay ?? true,
+        muted: video.muted ?? true,
+        loop: video.loop ?? true,
+        controls: false,
+        enableJsApi: true,
+      })
+    : null;
+
+  useEffect(() => {
+    setIsVideoLoaded(false);
+  }, [effectiveVideoUrl]);
+
+  useEffect(() => {
+    setIsMuted(video.muted ?? true);
+  }, [video.muted]);
+
   const toggleMute = (e: React.MouseEvent) => {
     e.stopPropagation();
+    const nextMuted = !isMuted;
+    if (youtubeEmbedUrl && iframeRef.current?.contentWindow) {
+      iframeRef.current.contentWindow.postMessage(
+        JSON.stringify({
+          event: 'command',
+          func: nextMuted ? 'mute' : 'unMute',
+          args: [],
+        }),
+        'https://www.youtube.com'
+      );
+      setIsMuted(nextMuted);
+      return;
+    }
     if (videoRef.current) {
-      videoRef.current.muted = !isMuted;
-      setIsMuted(!isMuted);
+      videoRef.current.muted = nextMuted;
+      setIsMuted(nextMuted);
     }
   };
 
@@ -125,12 +164,6 @@ export const TiktokHeroSection: React.FC<{ config: TiktokHeroSectionConfig }> = 
     }
     setIsModalOpen(true);
   };
-
-  // Video fallback sample
-  const effectiveVideoUrl =
-    video.videoUrl ||
-    'https://assets.mixkit.co/videos/preview/mixkit-man-working-on-his-laptop-308-large.mp4';
-  const effectivePosterUrl = video.posterUrl || undefined;
 
   // Headline sizing classes
   const headlineClass = clsx(
@@ -282,20 +315,34 @@ export const TiktokHeroSection: React.FC<{ config: TiktokHeroSectionConfig }> = 
       {/* 2. TikTok 9:16 Frame Container */}
       <div className="relative w-full max-w-[360px] sm:max-w-[400px] md:max-w-[430px] aspect-[9/16] rounded-[32px] sm:rounded-[38px] overflow-hidden shadow-[0_25px_60px_-15px_rgba(0,0,0,0.7)] border-[3px] sm:border-[4px] border-slate-800/80 bg-black flex flex-col justify-between p-4 sm:p-5 select-none transition-transform duration-300 hover:shadow-indigo-500/10">
         
-        {/* Video Element */}
-        <video
-          ref={videoRef}
-          src={effectiveVideoUrl}
-          poster={effectivePosterUrl}
-          autoPlay={video.autoplay ?? true}
-          loop={video.loop ?? true}
-          muted={isMuted}
-          playsInline
-          onCanPlay={() => setIsVideoLoaded(true)}
-          onPlaying={() => setIsVideoLoaded(true)}
-          onLoadedData={() => setIsVideoLoaded(true)}
-          className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none"
-        />
+        {/* Video Element (YouTube / Shorts iframe or direct HTML5 video) */}
+        {youtubeEmbedUrl ? (
+          <iframe
+            key={youtubeEmbedUrl}
+            ref={iframeRef}
+            src={youtubeEmbedUrl}
+            title={headline || 'YouTube Video'}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowFullScreen
+            onLoad={() => setIsVideoLoaded(true)}
+            className="absolute inset-0 w-full h-full z-0 border-0"
+          />
+        ) : (
+          <video
+            key={effectiveVideoUrl}
+            ref={videoRef}
+            src={effectiveVideoUrl}
+            poster={effectivePosterUrl}
+            autoPlay={video.autoplay ?? true}
+            loop={video.loop ?? true}
+            muted={isMuted}
+            playsInline
+            onCanPlay={() => setIsVideoLoaded(true)}
+            onPlaying={() => setIsVideoLoaded(true)}
+            onLoadedData={() => setIsVideoLoaded(true)}
+            className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none"
+          />
+        )}
 
         {/* KOSUN Luxury Animated Video Preloader */}
         {!isVideoLoaded && (
