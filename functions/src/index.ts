@@ -3,6 +3,7 @@ import * as admin from 'firebase-admin';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import * as corsLib from 'cors';
 import { handleWhatsAppFlyerLanding } from './whatsappFlyerLanding';
+import { handleServiceTreeAndManagerGateway } from './whatsappServiceTreeRouter';
 
 const cors = corsLib({ origin: true });
 
@@ -595,6 +596,46 @@ export const whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: 
     if (handledByFlyerFlow) {
       await logWebhookEvent(resolvedTenantId, 'Handled: Flyer-to-HTML Landing Flow', { normPhone });
       res.status(200).send('Handled by Flyer Landing Flow');
+      return;
+    }
+
+    // 1.75 Manager Gateway & Tenant 4-Tree Semantic Customer Service Router
+    // Always replies using the Manager's (_master) Green API idInstance & token
+    let managerInstanceId = greenApiInstanceId;
+    let managerToken = greenApiToken;
+    try {
+      const masterKeysSnap = await db.collection('tenants').doc('_master').collection('settings').doc('api_keys').get();
+      if (masterKeysSnap.exists) {
+        const mk = masterKeysSnap.data() || {};
+        if (mk.greenApiInstanceId && mk.greenApiToken) {
+          managerInstanceId = String(mk.greenApiInstanceId).trim();
+          managerToken = String(mk.greenApiToken).trim();
+        }
+      }
+    } catch {}
+
+    const selectedButtonId =
+      body.messageData?.buttonsResponseMessageData?.selectedButtonId ||
+      body.messageData?.templateButtonReplyMessage?.selectedId ||
+      '';
+    const selectedRowId =
+      body.messageData?.listResponseMessageData?.selectedRowId || '';
+
+    const handledByServiceTree = await handleServiceTreeAndManagerGateway({
+      db,
+      targetChatId,
+      normPhone,
+      senderName,
+      messageText,
+      selectedButtonId,
+      selectedRowId,
+      geminiKey,
+      managerInstanceId,
+      managerToken,
+      logStep: (status, detail) => logWebhookEvent(resolvedTenantId, status, detail),
+    });
+    if (handledByServiceTree) {
+      res.status(200).send('Handled by Service Tree / Manager Gateway');
       return;
     }
 

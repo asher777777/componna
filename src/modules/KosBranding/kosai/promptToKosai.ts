@@ -309,3 +309,90 @@ export async function dispatchWebsiteLearnToKosai(
   });
   return result.data;
 }
+
+/**
+ * מייצר 4 עצי שירות לקוחות בוואטסאפ (שיווק, מכירה, סיוע טכני, שירות לקוחות)
+ * כולל ערכים סמנטיים, מילות מפתח נרדפות וכפתורים מתוך נתוני ה-Brand DNA של הטננט.
+ */
+export async function dispatchWhatsAppServiceTreesToKosai(
+  brand: BrandDna,
+  extraContext: {
+    tenantId: string;
+    pages?: Array<{ title: string; slug: string; url: string }>;
+  },
+  options?: KosaiBrandDispatchOptions
+): Promise<any> {
+  const company = brand.identity?.companyName || extraContext.tenantId;
+  const purpose = brand.identity?.organizationPurpose || '';
+  const vision = brand.identity?.shortVision || brand.identity?.companyVision || '';
+  const uvp = brand.audience?.mainUvp || '';
+  const services = (brand.ecosystem?.services || []).join(', ');
+  const flagship = ((brand.ecosystem as any)?.flagshipProducts || [])
+    .map((p: any) => `${p.name || p.title}${p.price ? ` (${p.price})` : ''}: ${p.shortDescription || p.description || ''}`)
+    .join(' | ');
+  const coreServices = ((brand.ecosystem as any)?.coreServices || [])
+    .map((s: any) => `${s.name || s.title}: ${s.shortDescription || s.description || ''}`)
+    .join(' | ');
+  const packages = (brand.ecosystem?.businessPackages || [])
+    .map((pkg: any) => `${pkg.name}: ${pkg.price || ''} - ${pkg.description || ''}`)
+    .join(' | ');
+  const objections = ((brand.audience as any)?.objections || [])
+    .map((o: any) => `שאלה/התנגדות: ${o.objection} -> מענה: ${o.counterResponse}`)
+    .join(' | ');
+  const pagesList = (extraContext.pages || [])
+    .map((p) => `${p.title} (${p.url})`)
+    .join(' | ');
+
+  const systemInstruction = `אתה ארכיטקט בוטים ושירות לקוחות בוואטסאפ עבור מערכת KOSUN26.
+תפקידך להפיק מבנה JSON מדויק של 4 עצי שיחה חכמים (שיווק, מכירה, סיוע טכני, שירות לקוחות) המבוססים 100% על נתוני המותג.
+על כל צומת (Node) לכלול טקסט כפתור קצר (עד 22 תווים), תשובה מפורטת אך תמציתית המתאימה לוואטסאפ, קישורים רלוונטיים אם קיימים, וערכים סמנטיים עשירים (semanticKeywords, semanticIntents, synonyms) כדי שהשרת ידע להצליב שאלות חופשיות של לקוחות לצומת המתאים.`;
+
+  const userPrompt = `
+נתוני המותג של הטננט (${extraContext.tenantId}):
+- שם העסק: ${company}
+- ייעוד: ${purpose}
+- חזון: ${vision}
+- הצעת ערך (UVP): ${uvp}
+- שירותים: ${services}
+- מוצרי דגל: ${flagship}
+- שירותי ליבה: ${coreServices}
+- חבילות ומחירים: ${packages}
+- שאלות נפוצות / התנגדויות: ${objections}
+- טלפון: ${brand.trust?.contactPhone || ''} | וואטסאפ: ${brand.trust?.whatsappSupportNumber || ''} | כתובת: ${brand.trust?.officeAddress || ''}
+- דפים וקישורים קיימים: ${pagesList}
+
+החזר אובייקט JSON תקני בדיוק במבנה הבא (ללא טקסט נוסף):
+{
+  "welcomeMessage": "הודעת פתיחה חמה קצרה של העסק ללקוח שנכנס לוואטסאפ",
+  "nodes": [
+    {
+      "id": "marketing_root",
+      "category": "marketing",
+      "parentId": null,
+      "title": "אודות ושיווק",
+      "buttonText": "אודות ושיווק",
+      "replyText": "תשובה קצרה על העסק, החזון והייחודיות...",
+      "links": [{ "label": "לאתר הראשי", "url": "https://${extraContext.tenantId}.kosun.pro", "type": "showcase" }],
+      "childrenIds": ["marketing_why", "marketing_testimonials"],
+      "semanticKeywords": ["אודות", "מי אתם", "מה אתם עושים", "חזון", "מידע"],
+      "semanticIntents": ["היכרות עם העסק", "בירור כללי על המותג"],
+      "synonyms": ["רקע", "פרופיל", "הסבר"]
+    }
+  ]
+}
+
+דרישות חובה:
+1. צור בדיוק 4 ענפי שורש עם המזהים: "marketing_root" (category: "marketing"), "sales_root" (category: "sales"), "tech_support_root" (category: "tech_support"), "customer_service_root" (category: "customer_service").
+2. תחת כל ענף שורש צור לפחות 2-3 צמתי משנה (childrenIds) שמשתמשים ישירות בשירותים, המוצרים, החבילות, הזמנים והשאלות של המותג.
+3. לכל צומת הוסף 4-8 מילים ב-semanticKeywords, 2-3 כוונות ב-semanticIntents, ו-3-5 מילים נרדפות ב-synonyms בעברית טבעית של לקוחות.
+4. שמור על buttonText קצר (עד 22 תווים) כדי שיתאים לכפתורי WhatsApp.
+`.trim();
+
+  const result = await kosaiBrandContract.generateWhatsAppServiceTrees(userPrompt, {
+    apiKey: options?.apiKey,
+    tenantId: options?.tenantId,
+    systemInstruction,
+    maxOutputTokens: 4500,
+  });
+  return result.data;
+}

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useContext } from 'react';
 import { BrandDnaProvider, useBrandDna, BrandDnaContext } from './context/BrandDnaContext';
 import { BrandIdentitySection } from './components/BrandIdentitySection';
 import { MarketResearchAgentSection } from './components/MarketResearchAgentSection';
+import { WhatsAppServiceTreeSection } from './components/WhatsAppServiceTreeSection';
 import { BrandVoiceSection } from './components/BrandVoiceSection';
 import { TargetAudienceSection } from './components/TargetAudienceSection';
 import { DesignTokensSection } from './components/DesignTokensSection';
@@ -36,7 +37,7 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 
-export type TabType = 'identity' | 'voice' | 'audience' | 'ecosystem' | 'design' | 'trust' | 'market';
+export type TabType = 'identity' | 'voice' | 'audience' | 'ecosystem' | 'design' | 'trust' | 'market' | 'whatsapp_cs';
 
 export const TAB_CONFIG: Array<{ id: TabType; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'identity', label: '1. זהות עסקית', icon: Building2 },
@@ -45,7 +46,8 @@ export const TAB_CONFIG: Array<{ id: TabType; label: string; icon: React.Compone
   { id: 'ecosystem', label: '4. מבנה שירותים', icon: Layers },
   { id: 'design', label: '5. שפה חזותית', icon: Palette },
   { id: 'trust', label: '6. אמינות וסליקה', icon: ShieldCheck },
-    { id: 'market', label: '7. מחקר שוק ומתחרים (AI)', icon: Globe },
+  { id: 'market', label: '7. מחקר שוק ומתחרים (AI)', icon: Globe },
+  { id: 'whatsapp_cs', label: '8. שירות לקוחות וואטסאפ', icon: Sparkles },
 ];
 
 export interface BrandDnaViewProps {
@@ -540,6 +542,7 @@ export const BrandDnaContent: React.FC<BrandDnaViewProps> = ({
                   )}
                   {activeTab === 'trust' && <TrustCheckoutSection />}
                   {activeTab === 'market' && <MarketResearchAgentSection />}
+                  {activeTab === 'whatsapp_cs' && <WhatsAppServiceTreeSection />}
               </div>
             </div>
           )}

@@ -43,6 +43,8 @@ export const SYSTEM_COLLECTIONS = {
   KOS_WHATSUP_TEMPLATES: 'kos_whatsup_templates',
   KOS_WHATSUP_AUTOMATIONS: 'kos_whatsup_automations',
   KOS_WHATSUP_SCHEDULED_REMINDERS: 'scheduled_reminders',
+  KOS_WHATSUP_SERVICE_TREES: 'kos_whatsup_service_trees',
+  WHATSAPP_KEYWORD_ROUTING: 'whatsapp_keyword_routing',
   // Backward compatibility aliases
   WHATSAPP_CHATS: 'kos_whatsup_chats',
   WHATSAPP_MESSAGES: 'kos_whatsup_messages',

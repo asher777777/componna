@@ -185,4 +185,29 @@ export const kosaiBrandContract = {
       category: 'content',
     });
   },
+
+  /**
+   * Synthesizes 4 WhatsApp interactive service trees (marketing, sales, tech_support, customer_service)
+   * with semantic keywords, intents, and synonyms from Brand DNA.
+   */
+  async generateWhatsAppServiceTrees(
+    prompt: string,
+    options?: {
+      apiKey?: string;
+      tenantId?: string;
+      systemInstruction?: string;
+      maxOutputTokens?: number;
+    }
+  ): Promise<KosaiContractResult<any>> {
+    return executeKosaiAi('KosBranding', prompt, {
+      model: 'gemini-3.8-flash',
+      systemInstruction: options?.systemInstruction,
+      responseMimeType: 'application/json',
+      temperature: 0.45,
+      maxOutputTokens: options?.maxOutputTokens || 4500,
+      customApiKey: options?.apiKey,
+      tenantId: options?.tenantId,
+      category: 'content',
+    });
+  },
 };
