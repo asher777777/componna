@@ -31,73 +31,83 @@ function getGreenApiHost(instanceId) {
  * always falling back cleanly to numbered plain text if interactive buttons fail.
  */
 async function sendInteractiveMenu(params) {
-    const { instanceId, token, chatId, bodyText, footerText, options } = params;
+    const { instanceId, token, chatId, bodyText, pollTitle, options } = params;
     const inst = String(instanceId || '').trim();
     const host = getGreenApiHost(inst);
-    const numberedFallback = options.length > 0
-        ? `${bodyText}\n\n${options.map((o, idx) => `${idx + 1}. ${o.title}`).join('\n')}\n\n_(ניתן ללחוץ על כפתור או להשיב במספר)_`
-        : bodyText;
+    const sendText = async (msg) => {
+        await fetch(`${host}/waInstance${inst}/sendMessage/${token}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chatId, message: msg }),
+        });
+    };
+    if (!options || options.length === 0) {
+        await sendText(bodyText);
+        return;
+    }
+    // Send the full answer/links cleanly as a standard message first if it has links or multiple lines
+    const hasRichBody = bodyText.includes('http') || bodyText.length > 140 || bodyText.includes('\n');
+    if (hasRichBody) {
+        await sendText(bodyText);
+    }
+    // Use WhatsApp Native Poll as interactive clickable buttons (works on 100% of iOS/Android/Web devices)
     try {
-        if (options.length > 0 && options.length <= 3) {
-            const url = `${host}/waInstance${inst}/sendButtons/${token}`;
-            const res = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    chatId,
-                    message: bodyText,
-                    footer: footerText || 'KOSUN26',
-                    buttons: options.map((o) => ({
-                        buttonId: o.id,
-                        buttonText: o.title.slice(0, 24),
-                    })),
-                }),
-            });
-            if (res.ok)
-                return;
-        }
-        else if (options.length > 3) {
-            const url = `${host}/waInstance${inst}/sendListMessage/${token}`;
-            const res = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    chatId,
-                    message: bodyText,
-                    buttonText: 'בחר אפשרות',
-                    footer: footerText || 'KOSUN26',
-                    sections: [
-                        {
-                            title: 'תפריט אפשרויות',
-                            rows: options.slice(0, 10).map((o) => {
-                                var _a;
-                                return ({
-                                    rowId: o.id,
-                                    title: o.title.slice(0, 24),
-                                    description: ((_a = o.description) === null || _a === void 0 ? void 0 : _a.slice(0, 72)) || undefined,
-                                });
-                            }),
-                        },
-                    ],
-                }),
-            });
-            if (res.ok)
-                return;
-        }
+        const pollQuestion = hasRichBody
+            ? (pollTitle || '👇 בחרו אפשרות להמשך:')
+            : bodyText;
+        const pollOptions = options.slice(0, 12).map((o, idx) => ({
+            optionName: `${idx + 1}. ${o.title}`.slice(0, 100),
+        }));
+        const pollUrl = `${host}/waInstance${inst}/sendPoll/${token}`;
+        const res = await fetch(pollUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                chatId,
+                message: pollQuestion,
+                options: pollOptions,
+                multipleAnswers: false,
+            }),
+        });
+        if (res.ok)
+            return;
     }
     catch (err) {
-        console.warn('[whatsappServiceTreeRouter] Interactive send failed, falling back to text:', err);
+        console.warn('[whatsappServiceTreeRouter] sendPoll failed, falling back to numbered text:', err);
     }
     // Fallback to numbered plain text
-    const textUrl = `${host}/waInstance${inst}/sendMessage/${token}`;
-    await fetch(textUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            chatId,
-            message: numberedFallback,
-        }),
-    });
+    const numberedFallback = `${hasRichBody ? (pollTitle || 'בחרו אפשרות:') : bodyText}\n\n${options
+        .map((o, idx) => `${idx + 1}. ${o.title}`)
+        .join('\n')}\n\n_(השיבו במספר האפשרות)_`;
+    await sendText(numberedFallback);
+}
+function resolveChoiceFromSession(messageText, choiceId, lastMenuOptions) {
+    if (choiceId)
+        return choiceId;
+    if (!Array.isArray(lastMenuOptions) || lastMenuOptions.length === 0)
+        return '';
+    const normMsg = normalizeText(messageText);
+    if (!normMsg)
+        return '';
+    // 1. Numeric reply ("1", "2", or Poll option "1. אודות ושיווק")
+    const leadingNumMatch = normMsg.match(/^(\d+)(?:\.|$|\s)/);
+    if (leadingNumMatch) {
+        const idx = parseInt(leadingNumMatch[1], 10) - 1;
+        if (idx >= 0 && idx < lastMenuOptions.length) {
+            const item = lastMenuOptions[idx];
+            return typeof item === 'string' ? item : (item === null || item === void 0 ? void 0 : item.id) || '';
+        }
+    }
+    // 2. Exact or partial match on option title (e.g. from Poll vote text)
+    for (const item of lastMenuOptions) {
+        if (typeof item === 'object' && (item === null || item === void 0 ? void 0 : item.title)) {
+            const t = normalizeText(item.title);
+            if (t && (normMsg === t || normMsg.endsWith(t) || normMsg.includes(t))) {
+                return item.id || '';
+            }
+        }
+    }
+    return '';
 }
 function formatNodeReply(node) {
     let msg = `*${node.title}*\n\n${node.replyText}`;
@@ -273,7 +283,7 @@ async function handleManagerMode(params) {
             mode: 'manager',
             managerTenantId: tenantId,
             managerAwaitingInput: null,
-            lastMenuOptions: options.map((o) => o.id),
+            lastMenuOptions: options.map((o) => ({ id: o.id, title: o.title })),
             lastUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
         await sendInteractiveMenu({
@@ -309,12 +319,7 @@ async function handleManagerMode(params) {
         await sendManagerRoot(activeTenantId, `✅ איש הקשר *${name}* נשמר בהצלחה!\n\n`);
         return true;
     }
-    // Resolve numeric fallback (1..5) against lastMenuOptions
-    let resolvedAction = choiceId;
-    const numChoice = parseInt(normalizeText(messageText), 10);
-    if (!resolvedAction && !isNaN(numChoice) && Array.isArray(sessionData === null || sessionData === void 0 ? void 0 : sessionData.lastMenuOptions)) {
-        resolvedAction = sessionData.lastMenuOptions[numChoice - 1] || '';
-    }
+    let resolvedAction = resolveChoiceFromSession(messageText, choiceId, (sessionData === null || sessionData === void 0 ? void 0 : sessionData.lastMenuOptions) || []);
     const normMsg = normalizeText(messageText);
     if (!resolvedAction &&
         (normMsg === 'ניהול' || normMsg === 'מנהל' || normMsg === 'תפריט' || normMsg === 'admin')) {
@@ -343,7 +348,7 @@ async function handleManagerMode(params) {
             bodyText: text,
             options: [{ id: 'mgr_back_root', title: 'חזרה לתפריט ניהול' }],
         });
-        await chatRef.set({ lastMenuOptions: ['mgr_back_root'] }, { merge: true });
+        await chatRef.set({ lastMenuOptions: [{ id: 'mgr_back_root', title: 'חזרה לתפריט ניהול' }] }, { merge: true });
         return true;
     }
     if (resolvedAction === 'mgr_groups') {
@@ -359,7 +364,7 @@ async function handleManagerMode(params) {
             bodyText: text,
             options: [{ id: 'mgr_back_root', title: 'חזרה לתפריט ניהול' }],
         });
-        await chatRef.set({ lastMenuOptions: ['mgr_back_root'] }, { merge: true });
+        await chatRef.set({ lastMenuOptions: [{ id: 'mgr_back_root', title: 'חזרה לתפריט ניהול' }] }, { merge: true });
         return true;
     }
     if (resolvedAction === 'mgr_create_lead') {
@@ -383,7 +388,7 @@ async function handleManagerMode(params) {
                 description: `מזהה: ${d.id}`,
             });
         });
-        await chatRef.set({ lastMenuOptions: opts.map((o) => o.id) }, { merge: true });
+        await chatRef.set({ lastMenuOptions: opts.map((o) => ({ id: o.id, title: o.title })) }, { merge: true });
         await sendInteractiveMenu({
             instanceId: managerInstanceId,
             token: managerToken,
@@ -419,7 +424,7 @@ async function handleManagerMode(params) {
  * Returns true if the message was handled by the Manager Gateway or Tenant Service Tree.
  */
 async function handleServiceTreeAndManagerGateway(input) {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c, _d;
     const { db, targetChatId, normPhone, messageText, selectedButtonId, selectedRowId, geminiKey, managerInstanceId, managerToken, logStep, } = input;
     const choiceId = String(selectedButtonId || selectedRowId || '').trim();
     const normMsg = normalizeText(messageText);
@@ -525,7 +530,7 @@ async function handleServiceTreeAndManagerGateway(input) {
             mode: 'guest',
             serviceTreeTenantId: targetTenantId,
             currentNodeId: 'root',
-            lastMenuOptions: options.map((o) => o.id),
+            lastMenuOptions: options.map((o) => ({ id: o.id, title: o.title })),
             lastUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
         await sendInteractiveMenu({
@@ -545,22 +550,14 @@ async function handleServiceTreeAndManagerGateway(input) {
     }
     // 4. Resolve selected node by button/list ID, numeric reply, or semantic matching
     let targetNode = null;
-    if (choiceId.startsWith('node:')) {
-        const nid = choiceId.slice(5);
-        targetNode = ((_d = tree.nodes) === null || _d === void 0 ? void 0 : _d[nid]) || null;
+    const resolvedChoice = resolveChoiceFromSession(messageText, choiceId, (sessionData === null || sessionData === void 0 ? void 0 : sessionData.lastMenuOptions) || []);
+    if (resolvedChoice === 'node:root') {
+        await sendRootBranches();
+        return true;
     }
-    if (!targetNode) {
-        const num = parseInt(normMsg, 10);
-        if (!isNaN(num) && Array.isArray(sessionData === null || sessionData === void 0 ? void 0 : sessionData.lastMenuOptions)) {
-            const mappedId = sessionData.lastMenuOptions[num - 1];
-            if (mappedId === 'node:root') {
-                await sendRootBranches();
-                return true;
-            }
-            if (mappedId === null || mappedId === void 0 ? void 0 : mappedId.startsWith('node:')) {
-                targetNode = ((_e = tree.nodes) === null || _e === void 0 ? void 0 : _e[mappedId.slice(5)]) || null;
-            }
-        }
+    if (resolvedChoice.startsWith('node:')) {
+        const nid = resolvedChoice.slice(5);
+        targetNode = ((_d = tree.nodes) === null || _d === void 0 ? void 0 : _d[nid]) || null;
     }
     if (!targetNode && messageText.trim()) {
         targetNode = await findBestSemanticNode(messageText, tree, geminiKey);
@@ -584,7 +581,7 @@ async function handleServiceTreeAndManagerGateway(input) {
         mode: 'guest',
         serviceTreeTenantId: targetTenantId,
         currentNodeId: targetNode.id,
-        lastMenuOptions: menuOptions.map((o) => o.id),
+        lastMenuOptions: menuOptions.map((o) => ({ id: o.id, title: o.title })),
         lastUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
     }, { merge: true });
     await sendInteractiveMenu({

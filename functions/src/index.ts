@@ -478,6 +478,16 @@ export const whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: 
     return;
   }
 
+  // Extract vote from interactive WhatsApp Poll (sendPoll)
+  let pollSelectedText = '';
+  const pollVotes = body.messageData?.pollUpdateMessageData?.votes;
+  if (Array.isArray(pollVotes)) {
+    const voted = pollVotes.find((v: any) => Array.isArray(v.optionVoters) && v.optionVoters.length > 0);
+    if (voted?.optionName) {
+      pollSelectedText = String(voted.optionName).trim();
+    }
+  }
+
   const messageText = 
     body.messageData?.textMessageData?.textMessage ||
     body.messageData?.extendedTextMessageData?.text ||
@@ -487,6 +497,7 @@ export const whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: 
     body.messageData?.buttonsResponseMessageData?.selectedButtonId ||
     body.messageData?.listResponseMessageData?.title ||
     body.messageData?.listResponseMessageData?.description ||
+    pollSelectedText ||
     body.textMessage ||
     '';
   const fileMessageData = body.messageData?.fileMessageData || null;

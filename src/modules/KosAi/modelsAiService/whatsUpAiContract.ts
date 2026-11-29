@@ -20,7 +20,7 @@ export const kosaiWhatsUpContract = {
       model: options?.model || 'gemini-3.8-flash-lite',
       systemInstruction,
       temperature: options?.temperature ?? 0.6,
-      maxOutputTokens: options?.maxOutputTokens ?? 250,
+      maxOutputTokens: options?.maxOutputTokens ?? 600,
       customApiKey: options?.apiKey,
       tenantId: options?.tenantId,
       category: 'chatbot',

@@ -388,7 +388,7 @@ function matchKeywords(messageText, keywords = [], matchMode = 'contains') {
 // Webhook for Green API
 exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512MB' }).https.onRequest((req, res) => {
     cors(req, res, async () => {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, _25;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, _25, _26, _27;
         if (req.method !== 'POST' && req.method !== 'GET') {
             res.status(405).send('Method Not Allowed');
             return;
@@ -452,26 +452,36 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                         }
                     }
                 }
-                catch (_26) { }
+                catch (_28) { }
             }
             await logWebhookEvent(resolvedTenantId, `Notification received (${body.typeWebhook})`, body);
             res.status(200).send(`Received ${body.typeWebhook}`);
             return;
         }
-        const messageText = ((_d = (_c = body.messageData) === null || _c === void 0 ? void 0 : _c.textMessageData) === null || _d === void 0 ? void 0 : _d.textMessage) ||
-            ((_f = (_e = body.messageData) === null || _e === void 0 ? void 0 : _e.extendedTextMessageData) === null || _f === void 0 ? void 0 : _f.text) ||
-            ((_h = (_g = body.messageData) === null || _g === void 0 ? void 0 : _g.extendedTextMessageData) === null || _h === void 0 ? void 0 : _h.textMessage) ||
-            ((_k = (_j = body.messageData) === null || _j === void 0 ? void 0 : _j.fileMessageData) === null || _k === void 0 ? void 0 : _k.caption) ||
-            ((_m = (_l = body.messageData) === null || _l === void 0 ? void 0 : _l.buttonsResponseMessageData) === null || _m === void 0 ? void 0 : _m.selectedDisplayText) ||
-            ((_p = (_o = body.messageData) === null || _o === void 0 ? void 0 : _o.buttonsResponseMessageData) === null || _p === void 0 ? void 0 : _p.selectedButtonId) ||
-            ((_r = (_q = body.messageData) === null || _q === void 0 ? void 0 : _q.listResponseMessageData) === null || _r === void 0 ? void 0 : _r.title) ||
-            ((_t = (_s = body.messageData) === null || _s === void 0 ? void 0 : _s.listResponseMessageData) === null || _t === void 0 ? void 0 : _t.description) ||
+        // Extract vote from interactive WhatsApp Poll (sendPoll)
+        let pollSelectedText = '';
+        const pollVotes = (_d = (_c = body.messageData) === null || _c === void 0 ? void 0 : _c.pollUpdateMessageData) === null || _d === void 0 ? void 0 : _d.votes;
+        if (Array.isArray(pollVotes)) {
+            const voted = pollVotes.find((v) => Array.isArray(v.optionVoters) && v.optionVoters.length > 0);
+            if (voted === null || voted === void 0 ? void 0 : voted.optionName) {
+                pollSelectedText = String(voted.optionName).trim();
+            }
+        }
+        const messageText = ((_f = (_e = body.messageData) === null || _e === void 0 ? void 0 : _e.textMessageData) === null || _f === void 0 ? void 0 : _f.textMessage) ||
+            ((_h = (_g = body.messageData) === null || _g === void 0 ? void 0 : _g.extendedTextMessageData) === null || _h === void 0 ? void 0 : _h.text) ||
+            ((_k = (_j = body.messageData) === null || _j === void 0 ? void 0 : _j.extendedTextMessageData) === null || _k === void 0 ? void 0 : _k.textMessage) ||
+            ((_m = (_l = body.messageData) === null || _l === void 0 ? void 0 : _l.fileMessageData) === null || _m === void 0 ? void 0 : _m.caption) ||
+            ((_p = (_o = body.messageData) === null || _o === void 0 ? void 0 : _o.buttonsResponseMessageData) === null || _p === void 0 ? void 0 : _p.selectedDisplayText) ||
+            ((_r = (_q = body.messageData) === null || _q === void 0 ? void 0 : _q.buttonsResponseMessageData) === null || _r === void 0 ? void 0 : _r.selectedButtonId) ||
+            ((_t = (_s = body.messageData) === null || _s === void 0 ? void 0 : _s.listResponseMessageData) === null || _t === void 0 ? void 0 : _t.title) ||
+            ((_v = (_u = body.messageData) === null || _u === void 0 ? void 0 : _u.listResponseMessageData) === null || _v === void 0 ? void 0 : _v.description) ||
+            pollSelectedText ||
             body.textMessage ||
             '';
-        const fileMessageData = ((_u = body.messageData) === null || _u === void 0 ? void 0 : _u.fileMessageData) || null;
-        const sender = (_v = body.senderData) === null || _v === void 0 ? void 0 : _v.sender;
-        const targetChatId = ((_w = body.senderData) === null || _w === void 0 ? void 0 : _w.chatId) || sender || body.chatId;
-        const senderName = ((_x = body.senderData) === null || _x === void 0 ? void 0 : _x.senderName) || ((_y = body.senderData) === null || _y === void 0 ? void 0 : _y.senderContactName) || body.senderName || '';
+        const fileMessageData = ((_w = body.messageData) === null || _w === void 0 ? void 0 : _w.fileMessageData) || null;
+        const sender = (_x = body.senderData) === null || _x === void 0 ? void 0 : _x.sender;
+        const targetChatId = ((_y = body.senderData) === null || _y === void 0 ? void 0 : _y.chatId) || sender || body.chatId;
+        const senderName = ((_z = body.senderData) === null || _z === void 0 ? void 0 : _z.senderName) || ((_0 = body.senderData) === null || _0 === void 0 ? void 0 : _0.senderContactName) || body.senderName || '';
         if ((!messageText && !(fileMessageData === null || fileMessageData === void 0 ? void 0 : fileMessageData.downloadUrl)) || !targetChatId) {
             await logWebhookEvent(resolvedTenantId, 'Ignored: No text or targetChatId', {
                 rawMessageData: body.messageData,
@@ -488,13 +498,13 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
             let apiKeys = {};
             if (incomingInstanceId) {
                 try {
-                    const rawWid = String(((_z = body.instanceData) === null || _z === void 0 ? void 0 : _z.wid) || '').split('@')[0].replace(/\D/g, '');
+                    const rawWid = String(((_1 = body.instanceData) === null || _1 === void 0 ? void 0 : _1.wid) || '').split('@')[0].replace(/\D/g, '');
                     const widNorm = rawWid.startsWith('972') ? '0' + rawWid.slice(3) : rawWid;
                     const tenantsSnap = await db.collection('tenants').get();
                     let bestScore = -1;
                     for (const tDoc of tenantsSnap.docs) {
                         const tKeysDoc = await db.collection('tenants').doc(tDoc.id).collection('settings').doc('api_keys').get();
-                        if (tKeysDoc.exists && String(((_0 = tKeysDoc.data()) === null || _0 === void 0 ? void 0 : _0.greenApiInstanceId) || '').trim() === incomingInstanceId) {
+                        if (tKeysDoc.exists && String(((_2 = tKeysDoc.data()) === null || _2 === void 0 ? void 0 : _2.greenApiInstanceId) || '').trim() === incomingInstanceId) {
                             const tData = tDoc.data() || {};
                             const ownerRaw = String(tData.ownerPhone || tData.whatsapp || tData.phone || '').replace(/\D/g, '');
                             const ownerNorm = ownerRaw.startsWith('972') ? '0' + ownerRaw.slice(3) : ownerRaw;
@@ -535,7 +545,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                 try {
                     const globalDoc = await db.collection('system_settings').doc('global').get();
                     if (globalDoc.exists)
-                        apiKeys = Object.assign(Object.assign({}, (_1 = globalDoc.data()) === null || _1 === void 0 ? void 0 : _1.apiKeys), apiKeys);
+                        apiKeys = Object.assign(Object.assign({}, (_3 = globalDoc.data()) === null || _3 === void 0 ? void 0 : _3.apiKeys), apiKeys);
                 }
                 catch (e) { }
             }
@@ -586,11 +596,11 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                     }
                 }
             }
-            catch (_27) { }
-            const selectedButtonId = ((_3 = (_2 = body.messageData) === null || _2 === void 0 ? void 0 : _2.buttonsResponseMessageData) === null || _3 === void 0 ? void 0 : _3.selectedButtonId) ||
-                ((_5 = (_4 = body.messageData) === null || _4 === void 0 ? void 0 : _4.templateButtonReplyMessage) === null || _5 === void 0 ? void 0 : _5.selectedId) ||
+            catch (_29) { }
+            const selectedButtonId = ((_5 = (_4 = body.messageData) === null || _4 === void 0 ? void 0 : _4.buttonsResponseMessageData) === null || _5 === void 0 ? void 0 : _5.selectedButtonId) ||
+                ((_7 = (_6 = body.messageData) === null || _6 === void 0 ? void 0 : _6.templateButtonReplyMessage) === null || _7 === void 0 ? void 0 : _7.selectedId) ||
                 '';
-            const selectedRowId = ((_7 = (_6 = body.messageData) === null || _6 === void 0 ? void 0 : _6.listResponseMessageData) === null || _7 === void 0 ? void 0 : _7.selectedRowId) || '';
+            const selectedRowId = ((_9 = (_8 = body.messageData) === null || _8 === void 0 ? void 0 : _8.listResponseMessageData) === null || _9 === void 0 ? void 0 : _9.selectedRowId) || '';
             const handledByServiceTree = await (0, whatsappServiceTreeRouter_1.handleServiceTreeAndManagerGateway)({
                 db,
                 targetChatId,
@@ -616,7 +626,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
             if (chatDoc.exists) {
                 const chatData = chatDoc.data();
                 chatHistory = (chatData === null || chatData === void 0 ? void 0 : chatData.messages) || [];
-                const lastUpdateSec = ((_8 = chatData === null || chatData === void 0 ? void 0 : chatData.lastUpdatedAt) === null || _8 === void 0 ? void 0 : _8.seconds) || 0;
+                const lastUpdateSec = ((_10 = chatData === null || chatData === void 0 ? void 0 : chatData.lastUpdatedAt) === null || _10 === void 0 ? void 0 : _10.seconds) || 0;
                 if (lastUpdateSec > 0) {
                     const diffMs = Date.now() - (lastUpdateSec * 1000);
                     if (diffMs > 30 * 60 * 1000) {
@@ -669,7 +679,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                 catch (e) { }
             }
             let triggeredBot = null;
-            let activeBotId = !isSessionExpired ? (_9 = chatDoc.data()) === null || _9 === void 0 ? void 0 : _9.botId : null;
+            let activeBotId = !isSessionExpired ? (_11 = chatDoc.data()) === null || _11 === void 0 ? void 0 : _11.botId : null;
             // STEP 3A: Check explicit KEYWORD triggers FIRST!
             for (const bot of botDocsList) {
                 if (bot.triggerType === 'keyword' && (bot.triggerKeywords || bot.keywords)) {
@@ -688,7 +698,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                     const kosaiRulesSnap = await db.collectionGroup('mod_kosai_rules').get();
                     for (const doc of kosaiRulesSnap.docs) {
                         const rule = doc.data();
-                        if ((rule === null || rule === void 0 ? void 0 : rule.isActive) !== false && ((_10 = rule === null || rule === void 0 ? void 0 : rule.whatsappTrigger) === null || _10 === void 0 ? void 0 : _10.enabled)) {
+                        if ((rule === null || rule === void 0 ? void 0 : rule.isActive) !== false && ((_12 = rule === null || rule === void 0 ? void 0 : rule.whatsappTrigger) === null || _12 === void 0 ? void 0 : _12.enabled)) {
                             const trigger = rule.whatsappTrigger;
                             if (trigger.triggerType === 'keyword' && (trigger.keywords || trigger.triggerKeywords)) {
                                 const kws = trigger.keywords || trigger.triggerKeywords;
@@ -699,7 +709,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                                         name: trigger.botDisplayName || rule.name,
                                         systemPrompt: rule.systemPromptAddon || 'אתה נציג שירות ומכירות אינטליגנטי של קושאן.',
                                         model: 'gemini-3.8-flash',
-                                        temperature: ((_12 = (_11 = rule.toneOfVoice) === null || _11 === void 0 ? void 0 : _11.creativity) !== null && _12 !== void 0 ? _12 : 50) / 100
+                                        temperature: ((_14 = (_13 = rule.toneOfVoice) === null || _13 === void 0 ? void 0 : _13.creativity) !== null && _14 !== void 0 ? _14 : 50) / 100
                                     };
                                     break;
                                 }
@@ -730,14 +740,14 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                     const kosaiRulesSnap = await db.collectionGroup('mod_kosai_rules').get();
                     for (const doc of kosaiRulesSnap.docs) {
                         const rule = doc.data();
-                        if ((rule === null || rule === void 0 ? void 0 : rule.isActive) !== false && ((_13 = rule === null || rule === void 0 ? void 0 : rule.whatsappTrigger) === null || _13 === void 0 ? void 0 : _13.enabled) && rule.whatsappTrigger.triggerType === 'all') {
+                        if ((rule === null || rule === void 0 ? void 0 : rule.isActive) !== false && ((_15 = rule === null || rule === void 0 ? void 0 : rule.whatsappTrigger) === null || _15 === void 0 ? void 0 : _15.enabled) && rule.whatsappTrigger.triggerType === 'all') {
                             const trigger = rule.whatsappTrigger;
                             triggeredBot = {
                                 id: `kosai_${doc.id}`,
                                 name: trigger.botDisplayName || rule.name,
                                 systemPrompt: rule.systemPromptAddon || 'אתה נציג שירות ומכירות אינטליגנטי של קושאן.',
                                 model: 'gemini-3.8-flash',
-                                temperature: ((_15 = (_14 = rule.toneOfVoice) === null || _14 === void 0 ? void 0 : _14.creativity) !== null && _15 !== void 0 ? _15 : 50) / 100
+                                temperature: ((_17 = (_16 = rule.toneOfVoice) === null || _16 === void 0 ? void 0 : _16.creativity) !== null && _17 !== void 0 ? _17 : 50) / 100
                             };
                             break;
                         }
@@ -865,12 +875,12 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                     try {
                         await db.collection('tenants').doc(resolvedTenantId).collection('contacts').doc(contactDocId).set(initialContactData, { merge: true });
                     }
-                    catch (_28) { }
+                    catch (_30) { }
                 }
                 try {
                     await db.collection('tenants').doc('_master').collection('contacts').doc(contactDocId).set(initialContactData, { merge: true });
                 }
-                catch (_29) { }
+                catch (_31) { }
             }
             // Count user messages in current active session
             const userMessagesCount = chatHistory.filter(m => m.role === 'user').length + 1;
@@ -885,13 +895,13 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                 if (brandDnaSnap.exists) {
                     const dna = brandDnaSnap.data();
                     brandContext = `\n\n=== רקע על המותג (Brand DNA) ===\n`;
-                    if ((_16 = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _16 === void 0 ? void 0 : _16.name)
+                    if ((_18 = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _18 === void 0 ? void 0 : _18.name)
                         brandContext += `שם המותג: ${dna.identity.name}\n`;
-                    if ((_17 = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _17 === void 0 ? void 0 : _17.description)
+                    if ((_19 = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _19 === void 0 ? void 0 : _19.description)
                         brandContext += `תיאור קצר: ${dna.identity.description}\n`;
-                    if ((_18 = dna === null || dna === void 0 ? void 0 : dna.voice) === null || _18 === void 0 ? void 0 : _18.toneOfVoice)
+                    if ((_20 = dna === null || dna === void 0 ? void 0 : dna.voice) === null || _20 === void 0 ? void 0 : _20.toneOfVoice)
                         brandContext += `סגנון דיבור: ${dna.voice.toneOfVoice}\n`;
-                    if ((_20 = (_19 = dna === null || dna === void 0 ? void 0 : dna.voice) === null || _19 === void 0 ? void 0 : _19.brandValues) === null || _20 === void 0 ? void 0 : _20.length)
+                    if ((_22 = (_21 = dna === null || dna === void 0 ? void 0 : dna.voice) === null || _21 === void 0 ? void 0 : _21.brandValues) === null || _22 === void 0 ? void 0 : _22.length)
                         brandContext += `ערכי מותג: ${dna.voice.brandValues.join(', ')}\n`;
                 }
             }
@@ -954,7 +964,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
             const chatThrottleRef = db.collection('wa_chat_throttles').doc(targetChatId);
             const throttleSnap = await chatThrottleRef.get();
             if (throttleSnap.exists) {
-                const lastReplyTime = ((_21 = throttleSnap.data()) === null || _21 === void 0 ? void 0 : _21.lastReplyTime) || 0;
+                const lastReplyTime = ((_23 = throttleSnap.data()) === null || _23 === void 0 ? void 0 : _23.lastReplyTime) || 0;
                 if (Date.now() - lastReplyTime < 15000) {
                     console.warn(`[whatsappWebhook] Throttling reply to ${targetChatId} to break loop (last reply < 15s ago).`);
                     res.status(200).send('Throttled');
@@ -989,7 +999,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                         thinkingConfig: { thinkingBudget: 0 }
                     }
                 });
-                replyText = ((_22 = result.response.text()) === null || _22 === void 0 ? void 0 : _22.trim()) || '';
+                replyText = ((_24 = result.response.text()) === null || _24 === void 0 ? void 0 : _24.trim()) || '';
                 // Track token usage to platform meter with Context Caching discounts
                 try {
                     const metadata = result.response.usageMetadata;
@@ -1079,7 +1089,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                 }
                 await db.collection('tenants').doc('_master').collection('crm_groups').doc('grp_leads_whatsapp').set(waGroupDoc, { merge: true });
             }
-            catch (_30) { }
+            catch (_32) { }
             // Also mirror conversation to contact's subcollection if contact exists
             if (contactDocId) {
                 try {
@@ -1109,12 +1119,12 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                         try {
                             await db.collection('tenants').doc(resolvedTenantId).collection('contacts').doc(contactDocId).set(contactUpdates, { merge: true });
                         }
-                        catch (_31) { }
+                        catch (_33) { }
                     }
                     try {
                         await db.collection('tenants').doc('_master').collection('contacts').doc(contactDocId).set(contactUpdates, { merge: true });
                     }
-                    catch (_32) { }
+                    catch (_34) { }
                     const convPayload = {
                         id: `conv_${normPhone}`,
                         contactId: contactDocId,
@@ -1133,12 +1143,12 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                         try {
                             await db.collection('tenants').doc(resolvedTenantId).collection('contacts').doc(contactDocId).collection('conversations').doc(`conv_${normPhone}`).set(convPayload, { merge: true });
                         }
-                        catch (_33) { }
+                        catch (_35) { }
                     }
                     try {
                         await db.collection('tenants').doc('_master').collection('contacts').doc(contactDocId).collection('conversations').doc(`conv_${normPhone}`).set(convPayload, { merge: true });
                     }
-                    catch (_34) { }
+                    catch (_36) { }
                 }
                 catch (subErr) {
                     console.warn('[whatsappWebhook] Error updating contact conversation subcollection:', subErr);
@@ -1156,8 +1166,8 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
             let extractedImageCaption = '';
             const imageTagMatch = replyText.match(/\[SEND_IMAGE:\s*([^\s|\]]+)(?:\s*\|\s*([^\]]+))?\]/);
             if (imageTagMatch) {
-                extractedImageUrl = ((_23 = imageTagMatch[1]) === null || _23 === void 0 ? void 0 : _23.trim()) || '';
-                extractedImageCaption = ((_24 = imageTagMatch[2]) === null || _24 === void 0 ? void 0 : _24.trim()) || '';
+                extractedImageUrl = ((_25 = imageTagMatch[1]) === null || _25 === void 0 ? void 0 : _25.trim()) || '';
+                extractedImageCaption = ((_26 = imageTagMatch[2]) === null || _26 === void 0 ? void 0 : _26.trim()) || '';
                 replyText = replyText.replace(imageTagMatch[0], '').trim();
             }
             // Send message back via Green API using direct cluster host
@@ -1204,7 +1214,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
             if (sendContactRequested) {
                 try {
                     // Resolve real phone: apiKeys -> body.instanceData.wid -> fallback
-                    const instanceWidDigits = String(((_25 = body.instanceData) === null || _25 === void 0 ? void 0 : _25.wid) || '').split('@')[0].replace(/\D/g, '');
+                    const instanceWidDigits = String(((_27 = body.instanceData) === null || _27 === void 0 ? void 0 : _27.wid) || '').split('@')[0].replace(/\D/g, '');
                     const businessPhone = String(apiKeys.businessContactPhone ||
                         apiKeys.adminNotificationPhone ||
                         apiKeys.adminPhone ||
