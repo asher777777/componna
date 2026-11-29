@@ -262,6 +262,33 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (id.includes('firebase') || id.includes('@firebase')) {
+            return 'vendor-firebase';
+          }
+          if (id.includes('react-router-dom') || id.includes('react-router') || id.includes('@remix-run/router')) {
+            return 'vendor-router';
+          }
+          if (id.includes('recharts') || id.includes('d3-')) {
+            return 'vendor-recharts';
+          }
+          if (id.includes('xlsx')) {
+            return 'vendor-xlsx';
+          }
+          if (id.includes('lucide-react')) {
+            return 'vendor-lucide';
+          }
+          if (id.includes('cropperjs') || id.includes('react-image-crop')) {
+            return 'vendor-cropper';
+          }
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     open: true,

@@ -1,7 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { WorkbenchApp } from '../../workbench/WorkbenchApp';
-import { ClientPlatformProvider } from '../../modules/KosClientPlatform/context/ClientPlatformContext';
-import { DynamicClientShell } from '../../modules/KosClientPlatform/components/DynamicClientShell';
+import React, { Suspense, lazy, useState, useEffect, useCallback } from 'react';
 import { TenantRecord } from '../contracts';
 import { TenantCoreService } from './tenantService';
 import { PageBuilderConfig } from '../../modules/KosWebAi/types/pageBuilder.types';
@@ -9,10 +6,17 @@ import { pageBuilderFirestore } from '../../modules/KosWebAi/services/pageBuilde
 import { useSystemConnection } from '../connection/SystemConnectionContext';
 import { ROOT_TENANT_ID, RESERVED_TENANT_SUBDOMAINS, extractSubdomainFromHost, isRootPlatformHost, DEFAULT_SUBDOMAIN_MODULES } from './tenantResolver';
 import { TenantScopeProvider, useTenantScope } from './TenantScopeContext';
-import { TenantSubdomainView } from './TenantSubdomainView';
-import { RootPublicHomePageView } from '../../pages/RootPublicHomePageView';
 import { useLocation } from 'react-router-dom';
-import { Globe, ArrowRight, Sparkles, CheckCircle2 } from 'lucide-react';
+
+const WorkbenchApp = lazy(() =>
+  import('../../workbench/WorkbenchApp').then((m) => ({ default: m.WorkbenchApp }))
+);
+const TenantSubdomainView = lazy(() =>
+  import('./TenantSubdomainView').then((m) => ({ default: m.TenantSubdomainView }))
+);
+const RootPublicHomePageView = lazy(() =>
+  import('../../pages/RootPublicHomePageView').then((m) => ({ default: m.RootPublicHomePageView }))
+);
 
 export const TenantAppResolver: React.FC = () => {
   const location = useLocation();
@@ -294,14 +298,20 @@ export const TenantAppResolver: React.FC = () => {
 
     return (
       <TenantScopeProvider initialTenantId={tenantSubdomain}>
-        <TenantSubdomainView tenantRecord={effectiveRecord} />
+        <Suspense fallback={null}>
+          <TenantSubdomainView tenantRecord={effectiveRecord} />
+        </Suspense>
       </TenantScopeProvider>
     );
   }
 
   // 2. Developer / Master Workbench Mode (Backoffice on Root Domain - Protected by Master Guard)
   if (isDevWorkbench) {
-    return <WorkbenchApp />;
+    return (
+      <Suspense fallback={null}>
+        <WorkbenchApp />
+      </Suspense>
+    );
   }
 
   // 4. Root Domain Homepage View (/):
@@ -314,9 +324,11 @@ export const TenantAppResolver: React.FC = () => {
     pageBuilderFirestore.createDefaultRootHomePage();
 
   return (
-    <RootPublicHomePageView
-      pageConfig={effectiveHomePage}
-      onEnterDevWorkbench={() => setIsDevWorkbench(true)}
-    />
+    <Suspense fallback={null}>
+      <RootPublicHomePageView
+        pageConfig={effectiveHomePage}
+        onEnterDevWorkbench={() => setIsDevWorkbench(true)}
+      />
+    </Suspense>
   );
 };

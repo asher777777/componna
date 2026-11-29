@@ -340,6 +340,7 @@ export const KosvidioSection: React.FC<{ config: KosvidioSectionConfig }> = ({ c
               <iframe
                 src={`https://www.youtube-nocookie.com/embed/${effectiveVideoId}?rel=0&modestbranding=1&enablejsapi=1&iv_load_policy=3&playsinline=1`}
                 title={title}
+                loading="lazy"
                 className="w-full h-full border-0"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowFullScreen

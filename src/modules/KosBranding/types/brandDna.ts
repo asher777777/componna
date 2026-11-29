@@ -45,10 +45,10 @@ export const DEFAULT_BRAND_DNA: BrandDna = {
     shortVision: 'כל אדם זה נכס.',
     logoUrl: '/images/kosun-logo.svg',
     vibeImages: [
-      '/images/crm_showcase.jpg',
-      '/images/whatsapp_automation.jpg',
-      '/images/page_builder_mockup.jpg',
-      '/images/campaign_fundraising.jpg'
+      '/images/crm_showcase.webp',
+      '/images/whatsapp_automation.webp',
+      '/images/page_builder_mockup.webp',
+      '/images/campaign_fundraising.webp'
     ],
   },
   ecosystem: {

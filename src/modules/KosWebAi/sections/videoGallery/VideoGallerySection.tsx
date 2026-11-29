@@ -434,6 +434,8 @@ export const VideoGallerySection: React.FC<{ config: VideoGallerySectionConfig }
               ) : (
                 <iframe
                   src={getEmbedUrl(videoUrl, true)}
+                  title={title || 'Video'}
+                  loading="lazy"
                   className="w-full aspect-video"
                   allow="autoplay; fullscreen"
                   allowFullScreen
@@ -494,6 +496,7 @@ export const VideoGallerySection: React.FC<{ config: VideoGallerySectionConfig }
               <iframe
                 src={effectiveEmbedUrl}
                 title={currentVideoItem?.title || title || 'YouTube Video Player'}
+                loading="lazy"
                 className="w-full h-full border-0"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
@@ -625,6 +628,7 @@ export const VideoGallerySection: React.FC<{ config: VideoGallerySectionConfig }
               <iframe
                 src={effectiveEmbedUrl}
                 title={currentVideoItem?.title || title || 'YouTube Video Player'}
+                loading="lazy"
                 className="w-full h-full border-0"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
@@ -754,6 +758,7 @@ export const VideoGallerySection: React.FC<{ config: VideoGallerySectionConfig }
               <iframe
                 src={effectiveEmbedUrl}
                 title={currentVideoItem?.title || title || 'YouTube Video Player'}
+                loading="lazy"
                 className="w-full h-full border-0"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
@@ -884,6 +889,7 @@ export const VideoGallerySection: React.FC<{ config: VideoGallerySectionConfig }
               <iframe
                 src={effectiveEmbedUrl}
                 title={currentVideoItem?.title || title || 'YouTube Video Player'}
+                loading="lazy"
                 className="w-full h-full border-0"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
@@ -1038,6 +1044,7 @@ export const VideoGallerySection: React.FC<{ config: VideoGallerySectionConfig }
               <iframe
                 src={effectiveEmbedUrl}
                 title={currentVideoItem?.title || title || 'YouTube Video Player'}
+                loading="lazy"
                 className="w-full h-full border-0"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
@@ -1168,6 +1175,7 @@ export const VideoGallerySection: React.FC<{ config: VideoGallerySectionConfig }
             <iframe
               src={effectiveEmbedUrl}
               title={currentVideoItem?.title || title || 'YouTube Video Player'}
+              loading="lazy"
               className="w-full h-full border-0"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen

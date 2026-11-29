@@ -762,6 +762,10 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
                   <img
                     src={effectiveLogoUrl}
                     alt={globalSettings.companyName || globalSettings.siteTitle || 'לוגו'}
+                    width={40}
+                    height={40}
+                    loading="lazy"
+                    decoding="async"
                     onError={() => setLogoLoadFailed(true)}
                     className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-xl drop-shadow-xs"
                   />
@@ -833,6 +837,10 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
             <img
               src={effectiveLogoUrl}
               alt={globalSettings.companyName || 'לוגו'}
+              width={24}
+              height={24}
+              loading="lazy"
+              decoding="async"
               onError={() => setLogoLoadFailed(true)}
               className="w-6 h-6 object-contain rounded-md drop-shadow-xs group-hover:scale-105 transition-transform"
             />
@@ -865,6 +873,10 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
                 <img
                   src={effectiveLogoUrl}
                   alt={globalSettings.companyName || 'לוגו'}
+                  width={20}
+                  height={20}
+                  loading="lazy"
+                  decoding="async"
                   onError={() => setLogoLoadFailed(true)}
                   className="w-5 h-5 object-contain rounded-md drop-shadow-xs group-hover:scale-105 transition-transform"
                 />

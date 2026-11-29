@@ -890,6 +890,7 @@ export const KosvidioGallerySection: React.FC<{ config: KosvidioGallerySectionCo
           <iframe
             src={`https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0`}
             title={video.title}
+            loading="lazy"
             className="w-full h-full border-0"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen

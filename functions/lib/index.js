@@ -3000,15 +3000,25 @@ exports.imageProxy = functions.https.onRequest((req, res) => {
 // ============================================================================
 // SERVER-SIDE OPEN GRAPH / LINK PREVIEW META INJECTOR (WhatsApp, FB, Telegram)
 // ============================================================================
+const BASE_HTML_TTL_MS = 5 * 60 * 1000;
+let cachedBaseHtml = null;
+let cachedBaseHtmlAt = 0;
 async function getBaseIndexHtml() {
     const now = Date.now();
+    if (cachedBaseHtml && now - cachedBaseHtmlAt < BASE_HTML_TTL_MS) {
+        return cachedBaseHtml;
+    }
     const resp = await fetch(`https://compona.web.app/index.html?_=${now}`, {
         headers: { 'Cache-Control': 'no-cache, no-store' },
     });
     if (!resp.ok) {
+        if (cachedBaseHtml)
+            return cachedBaseHtml;
         throw new Error(`Failed to fetch base index.html (${resp.status})`);
     }
-    return await resp.text();
+    cachedBaseHtml = await resp.text();
+    cachedBaseHtmlAt = now;
+    return cachedBaseHtml;
 }
 function escapeHtmlAttr(val) {
     return String(val || '')
@@ -3057,32 +3067,21 @@ exports.ogMetaProxy = functions.runWith({ timeoutSeconds: 15, memory: '256MB' })
         let pageData = null;
         const candidateCollections = ['kos_web_ai_documents', 'mod_pages_documents', 'mod_pagebuilder_pages', 'pages'];
         try {
-            for (const collName of candidateCollections) {
-                const snap = await db
-                    .collection('tenants')
-                    .doc(tenantId)
-                    .collection(collName)
-                    .where('slug', '==', slug)
-                    .limit(1)
-                    .get();
-                if (!snap.empty) {
-                    pageData = snap.docs[0].data();
-                    break;
+            const collectionResults = await Promise.all(candidateCollections.map(async (collName) => {
+                const collRef = db.collection('tenants').doc(tenantId).collection(collName);
+                const [slugSnap, homeSnap] = await Promise.all([
+                    collRef.where('slug', '==', slug).limit(1).get(),
+                    slug === 'home' ? collRef.where('isHomePage', '==', true).limit(1).get() : Promise.resolve(null),
+                ]);
+                if (!slugSnap.empty) {
+                    return slugSnap.docs[0].data();
                 }
-                if (slug === 'home') {
-                    const homeSnap = await db
-                        .collection('tenants')
-                        .doc(tenantId)
-                        .collection(collName)
-                        .where('isHomePage', '==', true)
-                        .limit(1)
-                        .get();
-                    if (!homeSnap.empty) {
-                        pageData = homeSnap.docs[0].data();
-                        break;
-                    }
+                if (homeSnap && !homeSnap.empty) {
+                    return homeSnap.docs[0].data();
                 }
-            }
+                return null;
+            }));
+            pageData = collectionResults.find((doc) => doc !== null) || null;
         }
         catch (fsErr) {
             console.warn('[ogMetaProxy] Firestore lookup notice:', fsErr);

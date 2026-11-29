@@ -321,7 +321,7 @@ export const EventsListingSection: React.FC<{ config: EventsListingSectionConfig
               className="w-full h-full object-cover"
             />
           ) : (
-            <img src={bgMediaUrl} alt="" className="w-full h-full object-cover" />
+            <img src={bgMediaUrl} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
           )}
           <div
             className="absolute inset-0"
@@ -510,7 +510,9 @@ export const EventsListingSection: React.FC<{ config: EventsListingSectionConfig
                       <img
                         src={item.imageUrl}
                         alt={item.title}
-                        className={clsx('w-full h-full shadow-md transition-transform duration-500 hover:scale-105', getImageMaskClasses(imageMaskShape))}
+                        loading="lazy"
+                        decoding="async"
+                        className={clsx('w-full h-full object-cover shadow-md transition-transform duration-500 hover:scale-105', getImageMaskClasses(imageMaskShape))}
                       />
                     ) : (
                       <div className={clsx('w-full h-full bg-zinc-200 dark:bg-zinc-800 flex items-center justify-center text-zinc-400', getImageMaskClasses(imageMaskShape))}>
@@ -570,8 +572,10 @@ export const EventsListingSection: React.FC<{ config: EventsListingSectionConfig
                     <img
                       src={item.imageUrl}
                       alt={item.title}
+                      loading="lazy"
+                      decoding="async"
                       className={clsx(
-                        'w-full h-full transition-transform duration-500 group-hover:scale-105',
+                        'w-full h-full object-cover transition-transform duration-500 group-hover:scale-105',
                         getImageMaskClasses(imageMaskShape)
                       )}
                     />

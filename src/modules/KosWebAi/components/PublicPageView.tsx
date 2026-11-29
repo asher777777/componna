@@ -647,6 +647,11 @@ export const PublicPageView: React.FC<PublicPageViewProps> = ({ slug: propSlug, 
                   link.rel = 'icon';
                   document.head.appendChild(link);
                 }
+                if (faviconUrl.toLowerCase().includes('.svg')) {
+                  link.type = 'image/svg+xml';
+                } else {
+                  link.removeAttribute('type');
+                }
                 link.href = faviconUrl;
               }
 

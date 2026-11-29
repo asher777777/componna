@@ -31,6 +31,11 @@ export function injectSeoMetadata(options: SeoMetadataOptions): void {
       link.rel = 'icon';
       document.head.appendChild(link);
     }
+    if (options.faviconUrl.toLowerCase().includes('.svg')) {
+      link.type = 'image/svg+xml';
+    } else {
+      link.removeAttribute('type');
+    }
     link.href = options.faviconUrl;
   }
 

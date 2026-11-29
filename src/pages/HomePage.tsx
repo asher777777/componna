@@ -273,6 +273,7 @@ export const HomePage: React.FC = () => {
               <img
                 src={logoUrl}
                 alt={companyName}
+                decoding="async"
                 onError={() => setLogoError(true)}
                 className="h-10 sm:h-11 w-auto max-w-[160px] object-contain shrink-0"
               />
@@ -519,8 +520,10 @@ export const HomePage: React.FC = () => {
             <div className="lg:col-span-5 relative group">
               <div className="relative rounded-3xl overflow-hidden border border-emerald-500/30 shadow-2xl shadow-emerald-500/10">
                 <img
-                  src="/images/crm_showcase.jpg"
+                  src="/images/crm_showcase.webp"
                   alt="CRM Showcase"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-auto object-cover transform group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-transparent flex items-end p-6">
@@ -649,8 +652,10 @@ export const HomePage: React.FC = () => {
             <div className="lg:col-span-5 relative group order-1 lg:order-2">
               <div className="relative rounded-3xl overflow-hidden border border-green-500/30 shadow-2xl shadow-green-500/10">
                 <img
-                  src="/images/whatsapp_automation.jpg"
+                  src="/images/whatsapp_automation.webp"
                   alt="WhatsApp Automation Showcase"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-auto object-cover transform group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-transparent flex items-end p-6">
@@ -724,8 +729,10 @@ export const HomePage: React.FC = () => {
             <div className="lg:col-span-5 relative group">
               <div className="relative rounded-3xl overflow-hidden border border-blue-500/30 shadow-2xl shadow-blue-500/10">
                 <img
-                  src="/images/page_builder_mockup.jpg"
+                  src="/images/page_builder_mockup.webp"
                   alt="Page Builder Showcase"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-auto object-cover transform group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-transparent flex items-end p-6">
@@ -845,8 +852,10 @@ export const HomePage: React.FC = () => {
             <div className="lg:col-span-5 relative group order-1 lg:order-2">
               <div className="relative rounded-3xl overflow-hidden border border-amber-500/30 shadow-2xl shadow-amber-500/10">
                 <img
-                  src="/images/campaign_fundraising.jpg"
+                  src="/images/campaign_fundraising.webp"
                   alt="Campaign Fundraising Showcase"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-auto object-cover transform group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-transparent flex items-end p-6">

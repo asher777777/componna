@@ -341,6 +341,7 @@ export const PublicVideoSeoPageView: React.FC = () => {
               <iframe
                 src={`https://www.youtube-nocookie.com/embed/${page.youtubeVideoId}?rel=0&modestbranding=1&enablejsapi=1&iv_load_policy=3&playsinline=1`}
                 title={page.h1 || page.metaTitle}
+                loading="lazy"
                 className="w-full h-full border-0"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowFullScreen

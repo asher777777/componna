@@ -322,6 +322,7 @@ export const TiktokHeroSection: React.FC<{ config: TiktokHeroSectionConfig }> = 
             ref={iframeRef}
             src={youtubeEmbedUrl}
             title={headline || 'YouTube Video'}
+            loading="lazy"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
             onLoad={() => setIsVideoLoaded(true)}

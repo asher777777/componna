@@ -43,6 +43,7 @@ export const EventPosterSection: React.FC<EventPosterSectionProps> = ({
           <img
             src={config.posterBackgroundImageUrl}
             alt={config.headline || 'פלייר'}
+            decoding="async"
             className="w-full h-auto block"
           />
         ) : (
@@ -95,6 +96,8 @@ export const EventPosterSection: React.FC<EventPosterSectionProps> = ({
                 <img
                   src={config.logoUrl}
                   alt="לוגו"
+                  height={64}
+                  decoding="async"
                   className="h-14 sm:h-16 w-auto object-contain drop-shadow-sm"
                 />
               ) : (
@@ -192,6 +195,9 @@ export const EventPosterSection: React.FC<EventPosterSectionProps> = ({
                     <img
                       src={config.speakerImageUrl}
                       alt={config.highlightSpeaker || 'אורחת'}
+                      width={192}
+                      height={192}
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                   </div>
