@@ -97,7 +97,7 @@ async function sendInteractiveMenu(params: {
   pollTitle?: string;
   options: Array<{ id: string; title: string; description?: string }>;
 }): Promise<void> {
-  const { instanceId, token, chatId, bodyText, pollTitle, options } = params;
+  const { instanceId, token, chatId, bodyText, footerText, pollTitle, options } = params;
   const inst = String(instanceId || '').trim();
   const host = getGreenApiHost(inst);
 
@@ -114,45 +114,50 @@ async function sendInteractiveMenu(params: {
     return;
   }
 
-  // Send the full answer/links cleanly as a standard message first if it has links or multiple lines
-  const hasRichBody = bodyText.includes('http') || bodyText.length > 140 || bodyText.includes('\n');
-  if (hasRichBody) {
-    await sendText(bodyText);
-  }
-
-  // Use WhatsApp Native Poll as interactive clickable buttons (works on 100% of iOS/Android/Web devices)
+  // Send interactive reply buttons (max 3 per message per Green API sendInteractiveButtonsReply spec)
   try {
-    const pollQuestion = hasRichBody
-      ? (pollTitle || '👇 בחרו אפשרות להמשך:')
-      : bodyText;
+    const endpoint = `${host}/waInstance${inst}/sendInteractiveButtonsReply/${token}`;
+    const chunks: Array<Array<{ id: string; title: string }>> = [];
+    for (let i = 0; i < options.length; i += 3) {
+      chunks.push(options.slice(i, i + 3));
+    }
 
-    const pollOptions = options.slice(0, 12).map((o, idx) => ({
-      optionName: `${idx + 1}. ${o.title}`.slice(0, 100),
-    }));
-
-    const pollUrl = `${host}/waInstance${inst}/sendPoll/${token}`;
-    const res = await fetch(pollUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    let allSucceeded = true;
+    for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
+      const chunk = chunks[cIdx];
+      const payload = {
         chatId,
-        message: pollQuestion,
-        options: pollOptions,
-        multipleAnswers: false,
-      }),
-    });
-    if (res.ok) return;
+        header: cIdx === 0 ? (footerText || 'שירות לקוחות') : undefined,
+        body: cIdx === 0 ? bodyText : (pollTitle || 'אפשרויות נוספות:'),
+        footer: cIdx === chunks.length - 1 ? 'לחץ על כפתור לבחירה' : undefined,
+        buttons: chunk.map((o) => ({
+          buttonId: o.id,
+          buttonText: o.title.slice(0, 25),
+        })),
+      };
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        allSucceeded = false;
+        console.warn('[whatsappServiceTreeRouter] sendInteractiveButtonsReply failed:', res.status, await res.text().catch(() => ''));
+        break;
+      }
+    }
+    if (allSucceeded) return;
   } catch (err) {
-    console.warn('[whatsappServiceTreeRouter] sendPoll failed, falling back to numbered text:', err);
+    console.warn('[whatsappServiceTreeRouter] sendInteractiveButtonsReply error:', err);
   }
 
-  // Fallback to numbered plain text
-  const numberedFallback = `${hasRichBody ? (pollTitle || 'בחרו אפשרות:') : bodyText}\n\n${options
+  // Clean numbered text fallback
+  const numberedFallback = `${bodyText}\n\n${options
     .map((o, idx) => `${idx + 1}. ${o.title}`)
     .join('\n')}\n\n_(השיבו במספר האפשרות)_`;
   await sendText(numberedFallback);
 }
-
 
 function resolveChoiceFromSession(
   messageText: string,
@@ -353,6 +358,82 @@ async function resolveManagerIdentity(
 /**
  * Handles Manager Mode menu, business data queries, and record creation.
  */
+
+async function persistServiceTreeChat(params: {
+  db: admin.firestore.Firestore;
+  tenantId: string;
+  targetChatId: string;
+  normPhone: string;
+  senderName: string;
+  userText: string;
+  replyText: string;
+  mode: 'guest' | 'manager';
+  matchedKeyword?: string;
+  nodeId?: string;
+  botName?: string;
+  existingMessages?: any[];
+}): Promise<void> {
+  const {
+    db,
+    tenantId,
+    targetChatId,
+    normPhone,
+    senderName,
+    userText,
+    replyText,
+    mode,
+    matchedKeyword,
+    nodeId,
+    botName,
+    existingMessages = [],
+  } = params;
+
+  const now = Date.now();
+  const updatedMessages = [
+    ...existingMessages.slice(-40),
+    { role: 'user', text: userText, timestamp: now },
+    { role: 'model', text: replyText, timestamp: now + 50, nodeId: nodeId || null },
+  ];
+
+  const payload = {
+    id: targetChatId,
+    tenantId,
+    phone: normPhone,
+    contactPhone: normPhone,
+    contactName: senderName || normPhone,
+    mode,
+    matchedKeyword: matchedKeyword || null,
+    lastNodeId: nodeId || null,
+    botName: botName || `שירות לקוחות (${tenantId})`,
+    lastUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    messages: updatedMessages,
+  };
+
+  try {
+    // 1. Root session doc
+    await db.collection('wa_bot_chats').doc(targetChatId).set(payload, { merge: true });
+    // 2. Tenant-scoped chats (all chats under this tenant's keywords/service)
+    if (tenantId && tenantId !== '_master') {
+      await db
+        .collection('tenants')
+        .doc(tenantId)
+        .collection('kos_whatsup_bot_chats')
+        .doc(targetChatId)
+        .set(payload, { merge: true });
+    }
+    // 3. Master-scoped chats (all chats of all tenants under _master)
+    const masterDocId = tenantId === '_master' ? targetChatId : `${tenantId}__${targetChatId}`;
+    await db
+      .collection('tenants')
+      .doc('_master')
+      .collection('kos_whatsup_bot_chats')
+      .doc(masterDocId)
+      .set(payload, { merge: true });
+  } catch (err) {
+    console.warn('[whatsappServiceTreeRouter] Error persisting chat:', err);
+  }
+}
+
 async function handleManagerMode(params: {
   db: admin.firestore.Firestore;
   targetChatId: string;
@@ -381,6 +462,7 @@ async function handleManagerMode(params: {
     '_master';
 
   const chatRef = db.collection('wa_bot_chats').doc(targetChatId);
+
 
   const sendManagerRoot = async (tenantId: string, prefix = '') => {
     const options = [
@@ -578,14 +660,72 @@ export async function handleServiceTreeAndManagerGateway(
   const chatSnap = await chatRef.get();
   const sessionData = chatSnap.exists ? chatSnap.data() || {} : {};
 
+  // 0. Session & Cache Reset Keyword ("איפוס", "נקה", "נקה מטמון", "התחל מחדש", "reset", "clear")
+  const RESET_KEYWORDS = new Set([
+    'איפוס',
+    'נקה',
+    'נקה מטמון',
+    'נקה סשן',
+    'ניקוי',
+    'התחל מחדש',
+    'reset',
+    '/reset',
+    'clear',
+  ]);
+  if (RESET_KEYWORDS.has(normMsg)) {
+    const prevSnap = await chatRef.get();
+    const prevData = prevSnap.exists ? prevSnap.data() || {} : {};
+    const prevTenant = prevData.serviceTreeTenantId || prevData.managerTenantId || '_master';
+
+    await chatRef.set(
+      {
+        mode: null,
+        serviceTreeTenantId: null,
+        managerTenantId: null,
+        managerAwaitingInput: null,
+        currentNodeId: null,
+        lastMenuOptions: [],
+        botId: null,
+        messages: [],
+        lastUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    await db.collection('wa_chat_throttles').doc(targetChatId).delete().catch(() => {});
+
+    const host = getGreenApiHost(managerInstanceId);
+    await fetch(`${host}/waInstance${String(managerInstanceId).trim()}/sendMessage/${managerToken}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chatId: targetChatId,
+        message: '🧹 *השיחה והמטמון אופסו בהצלחה!*\nניתן לשלוח כעת מילת מפתח חדשה כדי להתחיל מחדש.',
+      }),
+    });
+
+    if (logStep) {
+      await logStep('Session & cache cleared by reset keyword', {
+        targetTenantId: prevTenant,
+        matchedKeyword: normMsg,
+      });
+    }
+    return true;
+  }
+
   // 1. Check if sender is an authorized Manager (unless explicitly testing guest mode)
   const managerIdentity = await resolveManagerIdentity(db, normPhone);
+  const lastSecMgr = sessionData?.lastUpdatedAt?.seconds || 0;
+  const hasActiveManagerSession =
+    sessionData?.mode === 'manager' &&
+    (!lastSecMgr || Date.now() - lastSecMgr * 1000 <= 30 * 60 * 1000);
+
   const wantsManager =
     choiceId.startsWith('mgr_') ||
     normMsg === 'ניהול' ||
     normMsg === 'מנהל' ||
     normMsg === 'admin' ||
-    (managerIdentity.isManager && sessionData?.mode !== 'guest');
+    normMsg === 'תפריט ניהול' ||
+    hasActiveManagerSession;
 
   if (managerIdentity.isManager && wantsManager && choiceId !== 'mgr_preview_guest') {
     const handled = await handleManagerMode({
@@ -600,7 +740,7 @@ export async function handleServiceTreeAndManagerGateway(
       managerToken,
     });
     if (handled) {
-      if (logStep) await logStep('Handled by Manager Gateway Mode', { normPhone });
+      if (logStep) await logStep('Handled by Manager Gateway Mode', { normPhone, targetTenantId: sessionData?.managerTenantId || managerIdentity.tenantIds[0] || '_master' });
       return true;
     }
   }
@@ -641,6 +781,7 @@ export async function handleServiceTreeAndManagerGateway(
     }
   }
 
+  console.log('[ServiceTreeRouter] State:', { targetChatId, targetTenantId, isFreshKeywordEntry, choiceId, messageText, sessionMode: sessionData?.mode, sessionTenant: sessionData?.serviceTreeTenantId });
   if (!targetTenantId) {
     return false;
   }
@@ -704,7 +845,21 @@ export async function handleServiceTreeAndManagerGateway(
 
   if (isFreshKeywordEntry || choiceId === 'node:root' || normMsg === 'תפריט' || normMsg === 'חזרה') {
     await sendRootBranches();
-    if (logStep) await logStep('Service Tree: Sent root menu', { targetTenantId });
+    await persistServiceTreeChat({
+      db,
+      tenantId: targetTenantId,
+      targetChatId,
+      normPhone,
+      senderName: input.senderName,
+      userText: messageText,
+      replyText: tree.welcomeMessage || `ברוכים הבאים ל-${tree.companyName}`,
+      mode: 'guest',
+      matchedKeyword: tree.keyword,
+      nodeId: 'root',
+      botName: tree.companyName,
+      existingMessages: sessionData?.messages || [],
+    });
+    if (logStep) await logStep('Service Tree: Sent root menu', { targetTenantId, matchedKeyword: tree.keyword });
     return true;
   }
 
@@ -725,6 +880,7 @@ export async function handleServiceTreeAndManagerGateway(
     targetNode = await findBestSemanticNode(messageText, tree, geminiKey);
   }
 
+  console.log('[ServiceTreeRouter] Resolved node:', { resolvedChoice, foundNodeId: targetNode?.id || null });
   if (!targetNode) {
     return false;
   }
@@ -763,9 +919,24 @@ export async function handleServiceTreeAndManagerGateway(
     options: menuOptions,
   });
 
+  await persistServiceTreeChat({
+    db,
+    tenantId: targetTenantId,
+    targetChatId,
+    normPhone,
+    senderName: input.senderName,
+    userText: messageText,
+    replyText: formatNodeReply(targetNode),
+    mode: 'guest',
+    matchedKeyword: tree.keyword,
+    nodeId: targetNode.id,
+    botName: tree.companyName,
+    existingMessages: sessionData?.messages || [],
+  });
   if (logStep) {
     await logStep('Service Tree: Node matched & replied', {
       targetTenantId,
+      matchedKeyword: tree.keyword,
       nodeId: targetNode.id,
       viaChoice: Boolean(choiceId),
     });

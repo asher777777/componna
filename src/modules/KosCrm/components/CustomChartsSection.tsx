@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { 
   BarChart3, Plus, Sparkles, RefreshCw, AlertCircle, 
   CheckCircle2, X, ChevronDown, Layers, PieChart, LineChart
@@ -8,7 +8,9 @@ import { CustomCrmChart, Contact } from '../types';
 import { 
   fetchCustomCharts, saveCustomChart, deleteCustomChart, generateChartWithGeminiAI 
 } from '../services/customChartsService';
-import { CustomChartCard } from './CustomChartCard';
+const CustomChartCard = React.lazy(() =>
+  import('./CustomChartCard').then((m) => ({ default: m.CustomChartCard }))
+);
 import { useSystemConnection } from '../../../core/connection/SystemConnectionContext';
 import { getModuleGeminiKey } from '../../../core/connection/tenantApiKeys';
 import { eventBus } from '../../../core/bridge/EventBus';
@@ -224,16 +226,18 @@ export const CustomChartsSection: React.FC<Props> = ({
 
       {/* Grid of Saved Custom Charts */}
       {charts.length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-1">
-          {charts.map(chart => (
-            <CustomChartCard
-              key={chart.id}
-              chart={chart}
-              contacts={contacts}
-              onDelete={handleDelete}
-            />
-          ))}
-        </div>
+        <Suspense fallback={null}>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-1">
+            {charts.map(chart => (
+              <CustomChartCard
+                key={chart.id}
+                chart={chart}
+                contacts={contacts}
+                onDelete={handleDelete}
+              />
+            ))}
+          </div>
+        </Suspense>
       )}
 
       {/* Manual Creation Modal */}

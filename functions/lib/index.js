@@ -5,7 +5,12 @@ const functions = require("firebase-functions");
 const admin = require("firebase-admin");
 const generative_ai_1 = require("@google/generative-ai");
 const corsLib = require("cors");
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const sharpMod = require('sharp');
+const sharp = sharpMod.default || sharpMod;
 const whatsappFlyerLanding_1 = require("./whatsappFlyerLanding");
+const whatsappContentEditor_1 = require("./whatsappContentEditor");
+const whatsappCapabilityRegistry_1 = require("./whatsappCapabilityRegistry");
 const whatsappServiceTreeRouter_1 = require("./whatsappServiceTreeRouter");
 const cors = corsLib({ origin: true });
 admin.initializeApp();
@@ -388,7 +393,7 @@ function matchKeywords(messageText, keywords = [], matchMode = 'contains') {
 // Webhook for Green API
 exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512MB' }).https.onRequest((req, res) => {
     cors(req, res, async () => {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, _25, _26, _27;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, _25, _26, _27, _28, _29, _30, _31, _32, _33, _34, _35, _36, _37, _38, _39, _40, _41, _42, _43, _44, _45;
         if (req.method !== 'POST' && req.method !== 'GET') {
             res.status(405).send('Method Not Allowed');
             return;
@@ -405,12 +410,16 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
         // Multi-Tenant & Debug Logger Helper: Log raw event immediately so user sees what arrived in real-time
         const incomingInstanceId = String(((_a = body.instanceData) === null || _a === void 0 ? void 0 : _a.idInstance) || '').trim();
         let resolvedTenantId = '_master';
+        let pollSelectedText = '';
         const logWebhookEvent = async (tenantId, status, detail) => {
             var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r;
             try {
+                const effectiveTenantId = String((detail === null || detail === void 0 ? void 0 : detail.targetTenantId) || (detail === null || detail === void 0 ? void 0 : detail.tenantId) || tenantId || '_master');
                 const eventLogId = `wh_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
                 const logData = {
                     id: eventLogId,
+                    tenantId: effectiveTenantId,
+                    matchedKeyword: (detail === null || detail === void 0 ? void 0 : detail.matchedKeyword) || (detail === null || detail === void 0 ? void 0 : detail.keyword) || null,
                     typeWebhook: body.typeWebhook || 'unknown',
                     instanceId: incomingInstanceId || 'unknown',
                     sender: ((_a = body.senderData) === null || _a === void 0 ? void 0 : _a.chatId) || ((_b = body.senderData) === null || _b === void 0 ? void 0 : _b.sender) || null,
@@ -421,68 +430,86 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                         ((_m = (_l = body.messageData) === null || _l === void 0 ? void 0 : _l.buttonsResponseMessageData) === null || _m === void 0 ? void 0 : _m.selectedDisplayText) ||
                         ((_p = (_o = body.messageData) === null || _o === void 0 ? void 0 : _o.buttonsResponseMessageData) === null || _p === void 0 ? void 0 : _p.selectedButtonId) ||
                         ((_r = (_q = body.messageData) === null || _q === void 0 ? void 0 : _q.listResponseMessageData) === null || _r === void 0 ? void 0 : _r.title) ||
+                        pollSelectedText ||
                         body.textMessage || null,
                     status,
                     detail: detail || null,
                     timestamp: Date.now(),
                     serverTimestamp: admin.firestore.FieldValue.serverTimestamp(),
                 };
-                // 1. Save in tenant scoped collection
-                if (tenantId && tenantId !== '_master') {
-                    await db.collection('tenants').doc(tenantId).collection('whatsapp_webhook_logs').doc(eventLogId).set(logData);
+                // 1. Save in tenant scoped collection (for the specific tenant)
+                if (effectiveTenantId && effectiveTenantId !== '_master') {
+                    await db.collection('tenants').doc(effectiveTenantId).collection('whatsapp_webhook_logs').doc(eventLogId).set(logData);
                 }
-                // 2. Always mirror to global logs collection for easy overview
-                await db.collection('whatsapp_webhook_logs').doc(eventLogId).set(Object.assign(Object.assign({}, logData), { tenantId }));
+                // 2. Always save in _master tenant collection (Master sees all logs of all tenants)
+                await db.collection('tenants').doc('_master').collection('whatsapp_webhook_logs').doc(eventLogId).set(logData);
+                // 3. Mirror to root global logs collection for backward compatibility
+                await db.collection('whatsapp_webhook_logs').doc(eventLogId).set(logData);
             }
             catch (logErr) {
                 console.warn('[whatsappWebhook] Failed to write webhook log:', logErr);
             }
         };
+        // Allow incoming messages AND interactive button clicks (which Green API can emit as outgoingMessageReceived when testing from the gateway number)
+        const isInteractiveButtonClick = body.typeWebhook === 'outgoingMessageReceived' &&
+            (((_b = body.messageData) === null || _b === void 0 ? void 0 : _b.typeMessage) === 'interactiveButtonsResponse' ||
+                Boolean((_d = (_c = body.messageData) === null || _c === void 0 ? void 0 : _c.interactiveButtonsResponse) === null || _d === void 0 ? void 0 : _d.selectedButtonId));
         // If this is a test ping / non-message notification, log it and return 200 immediately
-        if (body.typeWebhook !== 'incomingMessageReceived') {
+        if (body.typeWebhook !== 'incomingMessageReceived' && !isInteractiveButtonClick) {
             // Attempt fast tenant resolution for test notifications
             if (incomingInstanceId) {
                 try {
                     const tenantsSnap = await db.collection('tenants').get();
                     for (const tDoc of tenantsSnap.docs) {
                         const tKeysDoc = await db.collection('tenants').doc(tDoc.id).collection('settings').doc('api_keys').get();
-                        if (tKeysDoc.exists && String(((_b = tKeysDoc.data()) === null || _b === void 0 ? void 0 : _b.greenApiInstanceId) || '').trim() === incomingInstanceId) {
+                        if (tKeysDoc.exists && String(((_e = tKeysDoc.data()) === null || _e === void 0 ? void 0 : _e.greenApiInstanceId) || '').trim() === incomingInstanceId) {
                             resolvedTenantId = tDoc.id;
                             break;
                         }
                     }
                 }
-                catch (_28) { }
+                catch (_46) { }
             }
+            console.log('[whatsappWebhook] Non-incoming event:', JSON.stringify({ typeWebhook: body.typeWebhook, typeMessage: (_f = body.messageData) === null || _f === void 0 ? void 0 : _f.typeMessage, messageData: body.messageData || null }));
             await logWebhookEvent(resolvedTenantId, `Notification received (${body.typeWebhook})`, body);
             res.status(200).send(`Received ${body.typeWebhook}`);
             return;
         }
         // Extract vote from interactive WhatsApp Poll (sendPoll)
-        let pollSelectedText = '';
-        const pollVotes = (_d = (_c = body.messageData) === null || _c === void 0 ? void 0 : _c.pollUpdateMessageData) === null || _d === void 0 ? void 0 : _d.votes;
+        const pollVotes = (_h = (_g = body.messageData) === null || _g === void 0 ? void 0 : _g.pollUpdateMessageData) === null || _h === void 0 ? void 0 : _h.votes;
         if (Array.isArray(pollVotes)) {
             const voted = pollVotes.find((v) => Array.isArray(v.optionVoters) && v.optionVoters.length > 0);
             if (voted === null || voted === void 0 ? void 0 : voted.optionName) {
                 pollSelectedText = String(voted.optionName).trim();
             }
         }
-        const messageText = ((_f = (_e = body.messageData) === null || _e === void 0 ? void 0 : _e.textMessageData) === null || _f === void 0 ? void 0 : _f.textMessage) ||
-            ((_h = (_g = body.messageData) === null || _g === void 0 ? void 0 : _g.extendedTextMessageData) === null || _h === void 0 ? void 0 : _h.text) ||
-            ((_k = (_j = body.messageData) === null || _j === void 0 ? void 0 : _j.extendedTextMessageData) === null || _k === void 0 ? void 0 : _k.textMessage) ||
-            ((_m = (_l = body.messageData) === null || _l === void 0 ? void 0 : _l.fileMessageData) === null || _m === void 0 ? void 0 : _m.caption) ||
-            ((_p = (_o = body.messageData) === null || _o === void 0 ? void 0 : _o.buttonsResponseMessageData) === null || _p === void 0 ? void 0 : _p.selectedDisplayText) ||
-            ((_r = (_q = body.messageData) === null || _q === void 0 ? void 0 : _q.buttonsResponseMessageData) === null || _r === void 0 ? void 0 : _r.selectedButtonId) ||
-            ((_t = (_s = body.messageData) === null || _s === void 0 ? void 0 : _s.listResponseMessageData) === null || _t === void 0 ? void 0 : _t.title) ||
-            ((_v = (_u = body.messageData) === null || _u === void 0 ? void 0 : _u.listResponseMessageData) === null || _v === void 0 ? void 0 : _v.description) ||
+        const messageText = ((_k = (_j = body.messageData) === null || _j === void 0 ? void 0 : _j.textMessageData) === null || _k === void 0 ? void 0 : _k.textMessage) ||
+            ((_m = (_l = body.messageData) === null || _l === void 0 ? void 0 : _l.extendedTextMessageData) === null || _m === void 0 ? void 0 : _m.text) ||
+            ((_p = (_o = body.messageData) === null || _o === void 0 ? void 0 : _o.extendedTextMessageData) === null || _p === void 0 ? void 0 : _p.textMessage) ||
+            ((_r = (_q = body.messageData) === null || _q === void 0 ? void 0 : _q.fileMessageData) === null || _r === void 0 ? void 0 : _r.caption) ||
+            ((_t = (_s = body.messageData) === null || _s === void 0 ? void 0 : _s.interactiveButtonsResponse) === null || _t === void 0 ? void 0 : _t.selectedButtonText) ||
+            ((_v = (_u = body.messageData) === null || _u === void 0 ? void 0 : _u.interactiveButtonsResponse) === null || _v === void 0 ? void 0 : _v.selectedDisplayText) ||
+            ((_x = (_w = body.messageData) === null || _w === void 0 ? void 0 : _w.interactiveButtonsResponse) === null || _x === void 0 ? void 0 : _x.selectedButtonId) ||
+            ((_z = (_y = body.messageData) === null || _y === void 0 ? void 0 : _y.interactiveButtonsResponseData) === null || _z === void 0 ? void 0 : _z.selectedButtonText) ||
+            ((_1 = (_0 = body.messageData) === null || _0 === void 0 ? void 0 : _0.interactiveButtonsResponseData) === null || _1 === void 0 ? void 0 : _1.selectedDisplayText) ||
+            ((_3 = (_2 = body.messageData) === null || _2 === void 0 ? void 0 : _2.interactiveButtonsResponseData) === null || _3 === void 0 ? void 0 : _3.selectedButtonId) ||
+            ((_5 = (_4 = body.messageData) === null || _4 === void 0 ? void 0 : _4.buttonsResponseMessageData) === null || _5 === void 0 ? void 0 : _5.selectedDisplayText) ||
+            ((_7 = (_6 = body.messageData) === null || _6 === void 0 ? void 0 : _6.buttonsResponseMessageData) === null || _7 === void 0 ? void 0 : _7.selectedButtonId) ||
+            ((_9 = (_8 = body.messageData) === null || _8 === void 0 ? void 0 : _8.listResponseMessageData) === null || _9 === void 0 ? void 0 : _9.title) ||
+            ((_11 = (_10 = body.messageData) === null || _10 === void 0 ? void 0 : _10.listResponseMessageData) === null || _11 === void 0 ? void 0 : _11.description) ||
             pollSelectedText ||
             body.textMessage ||
             '';
-        const fileMessageData = ((_w = body.messageData) === null || _w === void 0 ? void 0 : _w.fileMessageData) || null;
-        const sender = (_x = body.senderData) === null || _x === void 0 ? void 0 : _x.sender;
-        const targetChatId = ((_y = body.senderData) === null || _y === void 0 ? void 0 : _y.chatId) || sender || body.chatId;
-        const senderName = ((_z = body.senderData) === null || _z === void 0 ? void 0 : _z.senderName) || ((_0 = body.senderData) === null || _0 === void 0 ? void 0 : _0.senderContactName) || body.senderName || '';
+        const fileMessageData = ((_12 = body.messageData) === null || _12 === void 0 ? void 0 : _12.fileMessageData) || null;
+        const sender = (_13 = body.senderData) === null || _13 === void 0 ? void 0 : _13.sender;
+        const targetChatId = ((_14 = body.senderData) === null || _14 === void 0 ? void 0 : _14.chatId) || sender || body.chatId;
+        const senderName = ((_15 = body.senderData) === null || _15 === void 0 ? void 0 : _15.senderName) || ((_16 = body.senderData) === null || _16 === void 0 ? void 0 : _16.senderContactName) || body.senderName || '';
+        if (targetChatId && String(targetChatId).endsWith('@g.us')) {
+            res.status(200).send('Ignored group message');
+            return;
+        }
         if ((!messageText && !(fileMessageData === null || fileMessageData === void 0 ? void 0 : fileMessageData.downloadUrl)) || !targetChatId) {
+            console.log('[whatsappWebhook] Ignored No text or targetChatId:', JSON.stringify({ typeWebhook: body.typeWebhook, messageData: body.messageData, senderData: body.senderData }));
             await logWebhookEvent(resolvedTenantId, 'Ignored: No text or targetChatId', {
                 rawMessageData: body.messageData,
                 rawSenderData: body.senderData
@@ -498,13 +525,13 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
             let apiKeys = {};
             if (incomingInstanceId) {
                 try {
-                    const rawWid = String(((_1 = body.instanceData) === null || _1 === void 0 ? void 0 : _1.wid) || '').split('@')[0].replace(/\D/g, '');
+                    const rawWid = String(((_17 = body.instanceData) === null || _17 === void 0 ? void 0 : _17.wid) || '').split('@')[0].replace(/\D/g, '');
                     const widNorm = rawWid.startsWith('972') ? '0' + rawWid.slice(3) : rawWid;
                     const tenantsSnap = await db.collection('tenants').get();
                     let bestScore = -1;
                     for (const tDoc of tenantsSnap.docs) {
                         const tKeysDoc = await db.collection('tenants').doc(tDoc.id).collection('settings').doc('api_keys').get();
-                        if (tKeysDoc.exists && String(((_2 = tKeysDoc.data()) === null || _2 === void 0 ? void 0 : _2.greenApiInstanceId) || '').trim() === incomingInstanceId) {
+                        if (tKeysDoc.exists && String(((_18 = tKeysDoc.data()) === null || _18 === void 0 ? void 0 : _18.greenApiInstanceId) || '').trim() === incomingInstanceId) {
                             const tData = tDoc.data() || {};
                             const ownerRaw = String(tData.ownerPhone || tData.whatsapp || tData.phone || '').replace(/\D/g, '');
                             const ownerNorm = ownerRaw.startsWith('972') ? '0' + ownerRaw.slice(3) : ownerRaw;
@@ -545,21 +572,59 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                 try {
                     const globalDoc = await db.collection('system_settings').doc('global').get();
                     if (globalDoc.exists)
-                        apiKeys = Object.assign(Object.assign({}, (_3 = globalDoc.data()) === null || _3 === void 0 ? void 0 : _3.apiKeys), apiKeys);
+                        apiKeys = Object.assign(Object.assign({}, (_19 = globalDoc.data()) === null || _19 === void 0 ? void 0 : _19.apiKeys), apiKeys);
                 }
                 catch (e) { }
             }
-            const geminiKey = apiKeys.googleAiApiKey || apiKeys.geminiApiKey;
+            const geminiKey = apiKeys.googleAiApiKey ||
+                apiKeys.geminiApiKey ||
+                (await resolveServerGeminiKey(resolvedTenantId));
             const greenApiInstanceId = incomingInstanceId || apiKeys.greenApiInstanceId;
             const greenApiToken = apiKeys.greenApiToken;
-            if (!geminiKey || !greenApiInstanceId || !greenApiToken) {
-                console.warn('Missing keys for WhatsApp AI Bot:', {
+            if (!greenApiInstanceId || !greenApiToken) {
+                console.warn('Missing Green API keys for WhatsApp:', {
                     resolvedTenantId,
-                    hasGeminiKey: Boolean(geminiKey),
                     hasInstanceId: Boolean(greenApiInstanceId),
                     hasToken: Boolean(greenApiToken)
                 });
-                res.status(200).send('Missing keys - acknowledged');
+                res.status(200).send('Missing Green API keys - acknowledged');
+                return;
+            }
+            // 1.40 Capability Discovery Menu & Quick-Action Button Resolution
+            const handledByDiscovery = await (0, whatsappCapabilityRegistry_1.handleWhatsAppCapabilityDiscovery)({
+                db,
+                tenantId: resolvedTenantId,
+                targetChatId,
+                normPhone,
+                messageText,
+                apiKeys,
+                greenApiInstanceId,
+                greenApiToken,
+            });
+            if (handledByDiscovery) {
+                await logWebhookEvent(resolvedTenantId, 'Handled: WhatsApp Capability Discovery Menu', { normPhone });
+                res.status(200).send('Handled by Capability Discovery');
+                return;
+            }
+            const effectiveCommandText = (0, whatsappCapabilityRegistry_1.resolveCapabilityQuickActionCommand)(messageText) || messageText;
+            // 1.45 Admin Page / Form Editor & Add-Form-to-Page Flow via WhatsApp
+            const handledByContentEditor = await (0, whatsappContentEditor_1.handleWhatsAppContentEditor)({
+                db,
+                tenantId: resolvedTenantId,
+                targetChatId,
+                normPhone,
+                cleanDigits,
+                messageText: effectiveCommandText,
+                fileData: fileMessageData,
+                apiKeys,
+                geminiKey,
+                greenApiInstanceId,
+                greenApiToken,
+                logStep: (status, detail) => logWebhookEvent(resolvedTenantId, status, detail),
+            });
+            if (handledByContentEditor) {
+                await logWebhookEvent(resolvedTenantId, 'Handled: WhatsApp Content/Form Editor Flow', { normPhone });
+                res.status(200).send('Handled by Content Editor Flow');
                 return;
             }
             // 1.5 Admin Flyer-to-HTML-Landing Flow via WhatsApp (Green API)
@@ -569,7 +634,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                 targetChatId,
                 normPhone,
                 cleanDigits,
-                messageText,
+                messageText: effectiveCommandText,
                 fileData: fileMessageData,
                 apiKeys,
                 geminiKey,
@@ -596,11 +661,14 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                     }
                 }
             }
-            catch (_29) { }
-            const selectedButtonId = ((_5 = (_4 = body.messageData) === null || _4 === void 0 ? void 0 : _4.buttonsResponseMessageData) === null || _5 === void 0 ? void 0 : _5.selectedButtonId) ||
-                ((_7 = (_6 = body.messageData) === null || _6 === void 0 ? void 0 : _6.templateButtonReplyMessage) === null || _7 === void 0 ? void 0 : _7.selectedId) ||
+            catch (_47) { }
+            const selectedButtonId = ((_21 = (_20 = body.messageData) === null || _20 === void 0 ? void 0 : _20.interactiveButtonsResponse) === null || _21 === void 0 ? void 0 : _21.selectedButtonId) ||
+                ((_23 = (_22 = body.messageData) === null || _22 === void 0 ? void 0 : _22.interactiveButtonsResponseData) === null || _23 === void 0 ? void 0 : _23.selectedButtonId) ||
+                ((_25 = (_24 = body.messageData) === null || _24 === void 0 ? void 0 : _24.buttonsResponseMessageData) === null || _25 === void 0 ? void 0 : _25.selectedButtonId) ||
+                ((_27 = (_26 = body.messageData) === null || _26 === void 0 ? void 0 : _26.templateButtonReplyMessage) === null || _27 === void 0 ? void 0 : _27.selectedId) ||
                 '';
-            const selectedRowId = ((_9 = (_8 = body.messageData) === null || _8 === void 0 ? void 0 : _8.listResponseMessageData) === null || _9 === void 0 ? void 0 : _9.selectedRowId) || '';
+            const selectedRowId = ((_29 = (_28 = body.messageData) === null || _28 === void 0 ? void 0 : _28.listResponseMessageData) === null || _29 === void 0 ? void 0 : _29.selectedRowId) || '';
+            console.log('[whatsappWebhook] Routing incoming:', { normPhone, messageText, selectedButtonId, selectedRowId, typeMessage: (_30 = body.messageData) === null || _30 === void 0 ? void 0 : _30.typeMessage });
             const handledByServiceTree = await (0, whatsappServiceTreeRouter_1.handleServiceTreeAndManagerGateway)({
                 db,
                 targetChatId,
@@ -626,7 +694,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
             if (chatDoc.exists) {
                 const chatData = chatDoc.data();
                 chatHistory = (chatData === null || chatData === void 0 ? void 0 : chatData.messages) || [];
-                const lastUpdateSec = ((_10 = chatData === null || chatData === void 0 ? void 0 : chatData.lastUpdatedAt) === null || _10 === void 0 ? void 0 : _10.seconds) || 0;
+                const lastUpdateSec = ((_31 = chatData === null || chatData === void 0 ? void 0 : chatData.lastUpdatedAt) === null || _31 === void 0 ? void 0 : _31.seconds) || 0;
                 if (lastUpdateSec > 0) {
                     const diffMs = Date.now() - (lastUpdateSec * 1000);
                     if (diffMs > 30 * 60 * 1000) {
@@ -666,20 +734,9 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                     catch (e) { }
                 }
             }
-            for (const col of botCollections) {
-                try {
-                    const groupSnap = await db.collectionGroup(col).get();
-                    groupSnap.forEach(d => {
-                        const data = d.data();
-                        if (data && data.isActive !== false && !botDocsList.some(b => b.id === (data.id || d.id))) {
-                            botDocsList.push(Object.assign(Object.assign({}, data), { id: data.id || d.id }));
-                        }
-                    });
-                }
-                catch (e) { }
-            }
+            // Cross-tenant collectionGroup bot loading disabled to enforce strict keyword/tenant isolation
             let triggeredBot = null;
-            let activeBotId = !isSessionExpired ? (_11 = chatDoc.data()) === null || _11 === void 0 ? void 0 : _11.botId : null;
+            let activeBotId = !isSessionExpired ? (_32 = chatDoc.data()) === null || _32 === void 0 ? void 0 : _32.botId : null;
             // STEP 3A: Check explicit KEYWORD triggers FIRST!
             for (const bot of botDocsList) {
                 if (bot.triggerType === 'keyword' && (bot.triggerKeywords || bot.keywords)) {
@@ -698,7 +755,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                     const kosaiRulesSnap = await db.collectionGroup('mod_kosai_rules').get();
                     for (const doc of kosaiRulesSnap.docs) {
                         const rule = doc.data();
-                        if ((rule === null || rule === void 0 ? void 0 : rule.isActive) !== false && ((_12 = rule === null || rule === void 0 ? void 0 : rule.whatsappTrigger) === null || _12 === void 0 ? void 0 : _12.enabled)) {
+                        if ((rule === null || rule === void 0 ? void 0 : rule.isActive) !== false && ((_33 = rule === null || rule === void 0 ? void 0 : rule.whatsappTrigger) === null || _33 === void 0 ? void 0 : _33.enabled)) {
                             const trigger = rule.whatsappTrigger;
                             if (trigger.triggerType === 'keyword' && (trigger.keywords || trigger.triggerKeywords)) {
                                 const kws = trigger.keywords || trigger.triggerKeywords;
@@ -709,7 +766,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                                         name: trigger.botDisplayName || rule.name,
                                         systemPrompt: rule.systemPromptAddon || 'אתה נציג שירות ומכירות אינטליגנטי של קושאן.',
                                         model: 'gemini-3.8-flash',
-                                        temperature: ((_14 = (_13 = rule.toneOfVoice) === null || _13 === void 0 ? void 0 : _13.creativity) !== null && _14 !== void 0 ? _14 : 50) / 100
+                                        temperature: ((_35 = (_34 = rule.toneOfVoice) === null || _34 === void 0 ? void 0 : _34.creativity) !== null && _35 !== void 0 ? _35 : 50) / 100
                                     };
                                     break;
                                 }
@@ -725,36 +782,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
             if (!triggeredBot && activeBotId && !isSessionExpired) {
                 triggeredBot = botDocsList.find(b => b.id === activeBotId) || null;
             }
-            // STEP 3D: Check bots configured for 'all' messages
-            if (!triggeredBot) {
-                for (const bot of botDocsList) {
-                    if (bot.triggerType === 'all') {
-                        triggeredBot = bot;
-                        break;
-                    }
-                }
-            }
-            // STEP 3E: Fallback to Kosai 'all' triggers
-            if (!triggeredBot) {
-                try {
-                    const kosaiRulesSnap = await db.collectionGroup('mod_kosai_rules').get();
-                    for (const doc of kosaiRulesSnap.docs) {
-                        const rule = doc.data();
-                        if ((rule === null || rule === void 0 ? void 0 : rule.isActive) !== false && ((_15 = rule === null || rule === void 0 ? void 0 : rule.whatsappTrigger) === null || _15 === void 0 ? void 0 : _15.enabled) && rule.whatsappTrigger.triggerType === 'all') {
-                            const trigger = rule.whatsappTrigger;
-                            triggeredBot = {
-                                id: `kosai_${doc.id}`,
-                                name: trigger.botDisplayName || rule.name,
-                                systemPrompt: rule.systemPromptAddon || 'אתה נציג שירות ומכירות אינטליגנטי של קושאן.',
-                                model: 'gemini-3.8-flash',
-                                temperature: ((_17 = (_16 = rule.toneOfVoice) === null || _16 === void 0 ? void 0 : _16.creativity) !== null && _17 !== void 0 ? _17 : 50) / 100
-                            };
-                            break;
-                        }
-                    }
-                }
-                catch (err) { }
-            }
+            // STEP 3D & 3E disabled: Strict keyword-only or active-session triggering (prevents replying to all messages)
             if (!triggeredBot) {
                 await logWebhookEvent(resolvedTenantId, 'No bot triggered: Awaiting keyword or session expired', {
                     messageText,
@@ -875,12 +903,12 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                     try {
                         await db.collection('tenants').doc(resolvedTenantId).collection('contacts').doc(contactDocId).set(initialContactData, { merge: true });
                     }
-                    catch (_30) { }
+                    catch (_48) { }
                 }
                 try {
                     await db.collection('tenants').doc('_master').collection('contacts').doc(contactDocId).set(initialContactData, { merge: true });
                 }
-                catch (_31) { }
+                catch (_49) { }
             }
             // Count user messages in current active session
             const userMessagesCount = chatHistory.filter(m => m.role === 'user').length + 1;
@@ -895,13 +923,13 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                 if (brandDnaSnap.exists) {
                     const dna = brandDnaSnap.data();
                     brandContext = `\n\n=== רקע על המותג (Brand DNA) ===\n`;
-                    if ((_18 = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _18 === void 0 ? void 0 : _18.name)
+                    if ((_36 = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _36 === void 0 ? void 0 : _36.name)
                         brandContext += `שם המותג: ${dna.identity.name}\n`;
-                    if ((_19 = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _19 === void 0 ? void 0 : _19.description)
+                    if ((_37 = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _37 === void 0 ? void 0 : _37.description)
                         brandContext += `תיאור קצר: ${dna.identity.description}\n`;
-                    if ((_20 = dna === null || dna === void 0 ? void 0 : dna.voice) === null || _20 === void 0 ? void 0 : _20.toneOfVoice)
+                    if ((_38 = dna === null || dna === void 0 ? void 0 : dna.voice) === null || _38 === void 0 ? void 0 : _38.toneOfVoice)
                         brandContext += `סגנון דיבור: ${dna.voice.toneOfVoice}\n`;
-                    if ((_22 = (_21 = dna === null || dna === void 0 ? void 0 : dna.voice) === null || _21 === void 0 ? void 0 : _21.brandValues) === null || _22 === void 0 ? void 0 : _22.length)
+                    if ((_40 = (_39 = dna === null || dna === void 0 ? void 0 : dna.voice) === null || _39 === void 0 ? void 0 : _39.brandValues) === null || _40 === void 0 ? void 0 : _40.length)
                         brandContext += `ערכי מותג: ${dna.voice.brandValues.join(', ')}\n`;
                 }
             }
@@ -964,7 +992,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
             const chatThrottleRef = db.collection('wa_chat_throttles').doc(targetChatId);
             const throttleSnap = await chatThrottleRef.get();
             if (throttleSnap.exists) {
-                const lastReplyTime = ((_23 = throttleSnap.data()) === null || _23 === void 0 ? void 0 : _23.lastReplyTime) || 0;
+                const lastReplyTime = ((_41 = throttleSnap.data()) === null || _41 === void 0 ? void 0 : _41.lastReplyTime) || 0;
                 if (Date.now() - lastReplyTime < 15000) {
                     console.warn(`[whatsappWebhook] Throttling reply to ${targetChatId} to break loop (last reply < 15s ago).`);
                     res.status(200).send('Throttled');
@@ -984,6 +1012,11 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                 ? `[נתוני לקוח: ${contactName}]\n${messageText}`
                 : messageText;
             contents.push({ role: 'user', parts: [{ text: currentMessageWithContext }] });
+            if (!geminiKey) {
+                console.warn('[whatsappWebhook] No Gemini key available for legacy AI bot fallback');
+                res.status(200).send('No Gemini key for AI fallback');
+                return;
+            }
             const genAI = new generative_ai_1.GoogleGenerativeAI(geminiKey);
             let replyText = '';
             try {
@@ -999,7 +1032,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                         thinkingConfig: { thinkingBudget: 0 }
                     }
                 });
-                replyText = ((_24 = result.response.text()) === null || _24 === void 0 ? void 0 : _24.trim()) || '';
+                replyText = ((_42 = result.response.text()) === null || _42 === void 0 ? void 0 : _42.trim()) || '';
                 // Track token usage to platform meter with Context Caching discounts
                 try {
                     const metadata = result.response.usageMetadata;
@@ -1062,14 +1095,21 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                 messages: chatHistory
             };
             await chatDocRef.set(chatDataToSave, { merge: true });
-            // Also mirror to scoped collection for UI tab: tenants/{resolvedTenantId}/kos_whatsup_bot_chats
+            // Mirror to tenant scoped collection AND to _master collection
             if (resolvedTenantId && resolvedTenantId !== '_master') {
                 try {
-                    await db.collection('tenants').doc(resolvedTenantId).collection('kos_whatsup_bot_chats').doc(targetChatId).set(chatDataToSave, { merge: true });
+                    await db.collection('tenants').doc(resolvedTenantId).collection('kos_whatsup_bot_chats').doc(targetChatId).set(Object.assign(Object.assign({}, chatDataToSave), { tenantId: resolvedTenantId }), { merge: true });
                 }
                 catch (scopedChatErr) {
                     console.warn('[whatsappWebhook] Error writing scoped chat:', scopedChatErr);
                 }
+            }
+            try {
+                const masterChatId = resolvedTenantId === '_master' ? targetChatId : `${resolvedTenantId}__${targetChatId}`;
+                await db.collection('tenants').doc('_master').collection('kos_whatsup_bot_chats').doc(masterChatId).set(Object.assign(Object.assign({}, chatDataToSave), { tenantId: resolvedTenantId }), { merge: true });
+            }
+            catch (masterChatErr) {
+                console.warn('[whatsappWebhook] Error writing master chat:', masterChatErr);
             }
             // Auto-register "לידים מהוואטספ" in crm_groups across scopes
             const waGroupDoc = {
@@ -1089,7 +1129,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                 }
                 await db.collection('tenants').doc('_master').collection('crm_groups').doc('grp_leads_whatsapp').set(waGroupDoc, { merge: true });
             }
-            catch (_32) { }
+            catch (_50) { }
             // Also mirror conversation to contact's subcollection if contact exists
             if (contactDocId) {
                 try {
@@ -1119,12 +1159,12 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                         try {
                             await db.collection('tenants').doc(resolvedTenantId).collection('contacts').doc(contactDocId).set(contactUpdates, { merge: true });
                         }
-                        catch (_33) { }
+                        catch (_51) { }
                     }
                     try {
                         await db.collection('tenants').doc('_master').collection('contacts').doc(contactDocId).set(contactUpdates, { merge: true });
                     }
-                    catch (_34) { }
+                    catch (_52) { }
                     const convPayload = {
                         id: `conv_${normPhone}`,
                         contactId: contactDocId,
@@ -1143,12 +1183,12 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                         try {
                             await db.collection('tenants').doc(resolvedTenantId).collection('contacts').doc(contactDocId).collection('conversations').doc(`conv_${normPhone}`).set(convPayload, { merge: true });
                         }
-                        catch (_35) { }
+                        catch (_53) { }
                     }
                     try {
                         await db.collection('tenants').doc('_master').collection('contacts').doc(contactDocId).collection('conversations').doc(`conv_${normPhone}`).set(convPayload, { merge: true });
                     }
-                    catch (_36) { }
+                    catch (_54) { }
                 }
                 catch (subErr) {
                     console.warn('[whatsappWebhook] Error updating contact conversation subcollection:', subErr);
@@ -1166,8 +1206,8 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
             let extractedImageCaption = '';
             const imageTagMatch = replyText.match(/\[SEND_IMAGE:\s*([^\s|\]]+)(?:\s*\|\s*([^\]]+))?\]/);
             if (imageTagMatch) {
-                extractedImageUrl = ((_25 = imageTagMatch[1]) === null || _25 === void 0 ? void 0 : _25.trim()) || '';
-                extractedImageCaption = ((_26 = imageTagMatch[2]) === null || _26 === void 0 ? void 0 : _26.trim()) || '';
+                extractedImageUrl = ((_43 = imageTagMatch[1]) === null || _43 === void 0 ? void 0 : _43.trim()) || '';
+                extractedImageCaption = ((_44 = imageTagMatch[2]) === null || _44 === void 0 ? void 0 : _44.trim()) || '';
                 replyText = replyText.replace(imageTagMatch[0], '').trim();
             }
             // Send message back via Green API using direct cluster host
@@ -1214,7 +1254,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
             if (sendContactRequested) {
                 try {
                     // Resolve real phone: apiKeys -> body.instanceData.wid -> fallback
-                    const instanceWidDigits = String(((_27 = body.instanceData) === null || _27 === void 0 ? void 0 : _27.wid) || '').split('@')[0].replace(/\D/g, '');
+                    const instanceWidDigits = String(((_45 = body.instanceData) === null || _45 === void 0 ? void 0 : _45.wid) || '').split('@')[0].replace(/\D/g, '');
                     const businessPhone = String(apiKeys.businessContactPhone ||
                         apiKeys.adminNotificationPhone ||
                         apiKeys.adminPhone ||
@@ -2983,11 +3023,39 @@ function isBlockedProxyHostname(hostname) {
     return false;
 }
 /**
+ * Compress/convert an image buffer to a JPEG under maxBytes (default 100KB) for OpenGraph previews.
+ */
+async function convertBufferToOgJpg(inputBuffer, maxBytes) {
+    const dimensionSteps = [
+        { width: 1200, height: 630 },
+        { width: 960, height: 504 },
+        { width: 720, height: 378 },
+        { width: 540, height: 284 },
+    ];
+    const qualitySteps = [82, 70, 58, 46, 34];
+    let lastBuffer = inputBuffer;
+    for (const dims of dimensionSteps) {
+        for (const quality of qualitySteps) {
+            const candidate = await sharp(inputBuffer)
+                .rotate()
+                .resize(dims.width, dims.height, { fit: 'inside', withoutEnlargement: true })
+                .flatten({ background: '#ffffff' })
+                .jpeg({ quality, mozjpeg: true, progressive: true })
+                .toBuffer();
+            lastBuffer = candidate;
+            if (candidate.byteLength <= maxBytes) {
+                return candidate;
+            }
+        }
+    }
+    return lastBuffer;
+}
+/**
  * Image Proxy Cloud Function (/api/image-proxy?url=...)
  * Fetches remote images server-side to bypass browser CORS restrictions
- * for client-side Canvas color extraction.
+ * and optionally converts/compresses to JPG under maxKb (e.g. maxKb=100) for OG previews.
  */
-exports.imageProxy = functions.https.onRequest((req, res) => {
+exports.imageProxy = functions.runWith({ timeoutSeconds: 15, memory: '512MB' }).https.onRequest((req, res) => {
     cors(req, res, async () => {
         if (req.method !== 'GET') {
             res.status(405).send('Method Not Allowed');
@@ -3014,6 +3082,11 @@ exports.imageProxy = functions.https.onRequest((req, res) => {
             res.status(403).send('Forbidden host');
             return;
         }
+        const wantJpg = String(req.query.format || '').toLowerCase() === 'jpg' ||
+            String(req.query.format || '').toLowerCase() === 'jpeg' ||
+            String(req.query.og || '') === '1';
+        const rawMaxKb = Number(req.query.maxKb);
+        const maxBytes = Number.isFinite(rawMaxKb) && rawMaxKb > 0 ? Math.min(rawMaxKb, 2048) * 1024 : 100 * 1024;
         try {
             const upstream = await fetch(parsed.toString(), {
                 method: 'GET',
@@ -3034,9 +3107,17 @@ exports.imageProxy = functions.https.onRequest((req, res) => {
                 res.status(413).send('Image size out of allowed bounds');
                 return;
             }
+            const rawBuffer = Buffer.from(arrayBuffer);
+            if (wantJpg) {
+                const jpgBuffer = await convertBufferToOgJpg(rawBuffer, maxBytes);
+                res.setHeader('Content-Type', 'image/jpeg');
+                res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+                res.status(200).send(jpgBuffer);
+                return;
+            }
             res.setHeader('Content-Type', contentType);
             res.setHeader('Cache-Control', 'public, max-age=3600');
-            res.status(200).send(Buffer.from(arrayBuffer));
+            res.status(200).send(rawBuffer);
         }
         catch (err) {
             console.error('[imageProxy] Fetch error:', err);
@@ -3076,7 +3157,14 @@ function escapeHtmlAttr(val) {
 }
 function resolveTenantFromHost(hostHeader) {
     const host = String(hostHeader || '').split(':')[0].trim().toLowerCase();
-    if (!host || host === 'compona.web.app' || host === 'compona.firebaseapp.com' || host === 'kosun.pro' || host === 'www.kosun.pro' || host.includes('localhost')) {
+    if (!host ||
+        host === 'compona.web.app' ||
+        host === 'compona.firebaseapp.com' ||
+        host === 'kosun.pro' ||
+        host === 'www.kosun.pro' ||
+        host.endsWith('.cloudfunctions.net') ||
+        host.endsWith('.run.app') ||
+        host.includes('localhost')) {
         return '_master';
     }
     const parts = host.split('.');
@@ -3092,8 +3180,139 @@ function resolveSlugFromPath(reqPath) {
     const stripped = clean.replace(/^\/(p|preview|page|kosass|kosinfo|kosevent|koscheckout|koscommunity|kosfunrise|koscourse|kosvidio|posts|tube|to)\//i, '/');
     return stripped.replace(/^\/+/, '') || 'home';
 }
+const BOT_USER_AGENT_REGEX = /whatsapp|facebookexternalhit|facebot|telegrambot|twitterbot|linkedinbot|slackbot|discordbot|googlebot|bingbot|applebot|pinterest|skypeuripreview|vkshare|embedly|outbrain|w3c_validator|crawler|spider|bot\b/i;
+function isInternalProxyHost(h) {
+    return (h === 'compona.web.app' ||
+        h === 'compona.firebaseapp.com' ||
+        h.endsWith('.cloudfunctions.net') ||
+        h.endsWith('.run.app'));
+}
+function resolveRequestHost(req) {
+    const candidates = [
+        req.headers['x-fh-requested-host'],
+        req.headers['x-original-host'],
+        req.headers['x-forwarded-host'],
+        req.headers.host,
+    ]
+        .flatMap((v) => String(v || '').split(','))
+        .map((s) => s.split(':')[0].trim().toLowerCase())
+        .filter(Boolean);
+    const nonDefault = candidates.find((h) => !isInternalProxyHost(h));
+    return nonDefault || 'compona.web.app';
+}
+function stripMarkupForMeta(raw) {
+    return String(raw || '')
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/[#*_`>~]+/g, ' ')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+function truncateCleanly(text, maxLen) {
+    const clean = text.replace(/\s+/g, ' ').trim();
+    if (clean.length <= maxLen)
+        return clean;
+    const sliced = clean.slice(0, maxLen).trim();
+    const lastSpace = sliced.lastIndexOf(' ');
+    return (lastSpace > maxLen * 0.6 ? sliced.slice(0, lastSpace) : sliced).trim();
+}
+async function loadServerBrandDna(tenantId) {
+    var _a, _b, _c, _d, _e;
+    if (!tenantId)
+        return null;
+    try {
+        const settingsRef = db.collection('tenants').doc(tenantId).collection('settings');
+        let snap = await settingsRef.doc('kos_branding_dna').get();
+        if (!snap.exists) {
+            snap = await settingsRef.doc('brand_dna').get();
+        }
+        if (!snap.exists)
+            return null;
+        const data = snap.data() || {};
+        if (tenantId !== '_master') {
+            if (((_a = data.identity) === null || _a === void 0 ? void 0 : _a.companyName) === 'קושאן' || ((_b = data.identity) === null || _b === void 0 ? void 0 : _b.companyName) === tenantId) {
+                data.identity.companyName = '';
+            }
+            if (((_c = data.identity) === null || _c === void 0 ? void 0 : _c.logoUrl) === '/images/kosun-logo.svg') {
+                data.identity.logoUrl = '';
+            }
+            if ((_e = (_d = data.identity) === null || _d === void 0 ? void 0 : _d.companyVision) === null || _e === void 0 ? void 0 : _e.includes('קושאן')) {
+                data.identity.companyVision = '';
+            }
+        }
+        return data;
+    }
+    catch (err) {
+        console.warn('[ogMetaProxy] Brand DNA lookup notice:', err);
+        return null;
+    }
+}
+function extractOgDescription(pageData, brandDna, siteName) {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u;
+    const explicitSeo = stripMarkupForMeta((_a = pageData === null || pageData === void 0 ? void 0 : pageData.seoSettings) === null || _a === void 0 ? void 0 : _a.description);
+    if (explicitSeo) {
+        return truncateCleanly(explicitSeo, 160);
+    }
+    const sections = (pageData === null || pageData === void 0 ? void 0 : pageData.sections) || {};
+    const contentCandidates = [
+        (_b = sections === null || sections === void 0 ? void 0 : sections.hero) === null || _b === void 0 ? void 0 : _b.description,
+        (_c = sections === null || sections === void 0 ? void 0 : sections.hero) === null || _c === void 0 ? void 0 : _c.subtitle,
+        (_d = sections === null || sections === void 0 ? void 0 : sections.about) === null || _d === void 0 ? void 0 : _d.description,
+        (_e = sections === null || sections === void 0 ? void 0 : sections.about) === null || _e === void 0 ? void 0 : _e.content,
+        (_f = sections === null || sections === void 0 ? void 0 : sections.article) === null || _f === void 0 ? void 0 : _f.content,
+        (_g = sections === null || sections === void 0 ? void 0 : sections.story) === null || _g === void 0 ? void 0 : _g.content,
+        (_h = sections === null || sections === void 0 ? void 0 : sections.richText) === null || _h === void 0 ? void 0 : _h.content,
+        (_j = sections === null || sections === void 0 ? void 0 : sections.content) === null || _j === void 0 ? void 0 : _j.body,
+        (_k = sections === null || sections === void 0 ? void 0 : sections.cta) === null || _k === void 0 ? void 0 : _k.description,
+        (_l = sections === null || sections === void 0 ? void 0 : sections.cta) === null || _l === void 0 ? void 0 : _l.subtitle,
+        (_m = sections === null || sections === void 0 ? void 0 : sections.cta) === null || _m === void 0 ? void 0 : _m.title,
+        (_o = sections === null || sections === void 0 ? void 0 : sections.hero) === null || _o === void 0 ? void 0 : _o.ctaText,
+        (_p = sections === null || sections === void 0 ? void 0 : sections.cta) === null || _p === void 0 ? void 0 : _p.buttonText,
+        (_q = sections === null || sections === void 0 ? void 0 : sections.smartForm) === null || _q === void 0 ? void 0 : _q.description,
+        (_r = sections === null || sections === void 0 ? void 0 : sections.smartForm) === null || _r === void 0 ? void 0 : _r.title,
+    ];
+    // Also scan any other section objects for description/content/subtitle
+    for (const sec of Object.values(sections)) {
+        if (sec && typeof sec === 'object') {
+            contentCandidates.push(sec.description, sec.content, sec.subtitle, sec.ctaText, sec.buttonText);
+        }
+    }
+    for (const candidate of contentCandidates) {
+        const clean = stripMarkupForMeta(candidate);
+        if (clean.length >= 12) {
+            return truncateCleanly(clean, 100);
+        }
+    }
+    const brandCandidates = [
+        (_s = brandDna === null || brandDna === void 0 ? void 0 : brandDna.identity) === null || _s === void 0 ? void 0 : _s.companyVision,
+        (_t = brandDna === null || brandDna === void 0 ? void 0 : brandDna.audience) === null || _t === void 0 ? void 0 : _t.mainUvp,
+        (_u = brandDna === null || brandDna === void 0 ? void 0 : brandDna.identity) === null || _u === void 0 ? void 0 : _u.slogan,
+    ];
+    for (const candidate of brandCandidates) {
+        const clean = stripMarkupForMeta(candidate);
+        if (clean) {
+            return truncateCleanly(clean, 100);
+        }
+    }
+    return siteName;
+}
+function resolveAbsoluteOgUrl(rawUrl, host) {
+    const clean = String(rawUrl || '').trim();
+    if (!clean || clean.startsWith('data:') || clean.startsWith('blob:'))
+        return '';
+    if (/^https?:\/\//i.test(clean))
+        return clean;
+    if (clean.startsWith('/'))
+        return `https://${host}${clean}`;
+    return '';
+}
+function buildOgCompressedImageUrl(absoluteImageUrl, host) {
+    if (!absoluteImageUrl)
+        return '';
+    return `https://${host}/api/image-proxy?url=${encodeURIComponent(absoluteImageUrl)}&format=jpg&maxKb=100`;
+}
 exports.ogMetaProxy = functions.runWith({ timeoutSeconds: 15, memory: '256MB' }).https.onRequest(async (req, res) => {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q;
     try {
         const reqPath = (req.path || '').toLowerCase();
         if (reqPath.startsWith('/assets/') ||
@@ -3107,10 +3326,16 @@ exports.ogMetaProxy = functions.runWith({ timeoutSeconds: 15, memory: '256MB' })
             return;
         }
         const baseHtml = await getBaseIndexHtml();
-        const host = String(req.headers['x-fh-requested-host'] || req.headers['x-forwarded-host'] || req.headers.host || 'compona.web.app');
-        const tenantId = resolveTenantFromHost(host);
+        const userAgent = String(req.headers['user-agent'] || '');
+        if (!BOT_USER_AGENT_REGEX.test(userAgent)) {
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.status(200).send(baseHtml);
+            return;
+        }
+        let host = resolveRequestHost(req);
+        let tenantId = resolveTenantFromHost(host);
         const slug = resolveSlugFromPath(req.path);
-        const fullUrl = `https://${host}${req.originalUrl || req.path || '/'}`;
         let pageData = null;
         const candidateCollections = ['kos_web_ai_documents', 'mod_pages_documents', 'mod_pagebuilder_pages', 'pages'];
         try {
@@ -3138,16 +3363,21 @@ exports.ogMetaProxy = functions.runWith({ timeoutSeconds: 15, memory: '256MB' })
                 const tenantsSnap = await db.collection('tenants').select().get();
                 const lookups = await Promise.all(tenantsSnap.docs
                     .filter((d) => d.id !== '_master' && d.id !== '_public' && d.id !== '_trash')
-                    .map((d) => d.ref
-                    .collection('kos_web_ai_documents')
-                    .where('slug', '==', slug)
-                    .limit(1)
-                    .get()
-                    .catch(() => null)));
-                for (const resSnap of lookups) {
-                    if (resSnap && !resSnap.empty) {
-                        pageData = resSnap.docs[0].data();
-                        break;
+                    .map(async (d) => {
+                    const snap = await d.ref
+                        .collection('kos_web_ai_documents')
+                        .where('slug', '==', slug)
+                        .limit(1)
+                        .get()
+                        .catch(() => null);
+                    return snap && !snap.empty ? { tenantId: d.id, data: snap.docs[0].data() } : null;
+                }));
+                const found = lookups.find((item) => item !== null);
+                if (found) {
+                    pageData = found.data;
+                    tenantId = found.tenantId;
+                    if (isInternalProxyHost(host)) {
+                        host = `${tenantId}.kosun.pro`;
                     }
                 }
             }
@@ -3155,23 +3385,38 @@ exports.ogMetaProxy = functions.runWith({ timeoutSeconds: 15, memory: '256MB' })
                 console.warn('[ogMetaProxy] Cross-tenant slug lookup notice:', crossErr);
             }
         }
-        if (!pageData) {
+        const brandDna = await loadServerBrandDna(tenantId);
+        if (!pageData && tenantId === '_master') {
             res.setHeader('Content-Type', 'text/html; charset=utf-8');
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
             res.status(200).send(baseHtml);
             return;
         }
-        const siteName = ((_a = pageData === null || pageData === void 0 ? void 0 : pageData.globalSettings) === null || _a === void 0 ? void 0 : _a.companyName) || ((_b = pageData === null || pageData === void 0 ? void 0 : pageData.globalSettings) === null || _b === void 0 ? void 0 : _b.siteTitle) || 'KOSUN';
-        const ogTitle = String(((_c = pageData === null || pageData === void 0 ? void 0 : pageData.seoSettings) === null || _c === void 0 ? void 0 : _c.title) || (pageData === null || pageData === void 0 ? void 0 : pageData.pageTitle) || siteName).trim();
-        const ogDesc = String(((_d = pageData === null || pageData === void 0 ? void 0 : pageData.seoSettings) === null || _d === void 0 ? void 0 : _d.description) ||
-            ((_f = (_e = pageData === null || pageData === void 0 ? void 0 : pageData.sections) === null || _e === void 0 ? void 0 : _e.hero) === null || _f === void 0 ? void 0 : _f.description) ||
-            ((_h = (_g = pageData === null || pageData === void 0 ? void 0 : pageData.sections) === null || _g === void 0 ? void 0 : _g.hero) === null || _h === void 0 ? void 0 : _h.subtitle) ||
-            siteName).replace(/\s+/g, ' ').trim().slice(0, 220);
-        const rawImage = String(((_j = pageData === null || pageData === void 0 ? void 0 : pageData.seoSettings) === null || _j === void 0 ? void 0 : _j.ogImage) ||
-            ((_l = (_k = pageData === null || pageData === void 0 ? void 0 : pageData.sections) === null || _k === void 0 ? void 0 : _k.hero) === null || _l === void 0 ? void 0 : _l.imageSrc) ||
-            ((_m = pageData === null || pageData === void 0 ? void 0 : pageData.globalSettings) === null || _m === void 0 ? void 0 : _m.siteLogoUrl) ||
+        const fullUrl = `https://${host}${req.originalUrl || req.path || '/'}`;
+        const siteName = String(((_a = pageData === null || pageData === void 0 ? void 0 : pageData.globalSettings) === null || _a === void 0 ? void 0 : _a.companyName) ||
+            ((_b = pageData === null || pageData === void 0 ? void 0 : pageData.globalSettings) === null || _b === void 0 ? void 0 : _b.siteTitle) ||
+            ((_c = brandDna === null || brandDna === void 0 ? void 0 : brandDna.identity) === null || _c === void 0 ? void 0 : _c.companyName) ||
+            (tenantId !== '_master' ? tenantId : 'KOSUN')).trim();
+        const ogTitle = String(((_d = pageData === null || pageData === void 0 ? void 0 : pageData.seoSettings) === null || _d === void 0 ? void 0 : _d.title) ||
+            (pageData === null || pageData === void 0 ? void 0 : pageData.pageTitle) ||
+            siteName).trim();
+        const ogDesc = extractOgDescription(pageData, brandDna, siteName);
+        // Primary/hero image takes precedence; tenant logo is the default fallback.
+        // Always serve as a fresh JPG under 100KB via imageProxy.
+        const rawPrimaryImage = String(((_e = pageData === null || pageData === void 0 ? void 0 : pageData.seoSettings) === null || _e === void 0 ? void 0 : _e.ogImage) ||
+            ((_g = (_f = pageData === null || pageData === void 0 ? void 0 : pageData.sections) === null || _f === void 0 ? void 0 : _f.hero) === null || _g === void 0 ? void 0 : _g.imageSrc) ||
+            ((_j = (_h = pageData === null || pageData === void 0 ? void 0 : pageData.sections) === null || _h === void 0 ? void 0 : _h.hero) === null || _j === void 0 ? void 0 : _j.backgroundImage) ||
+            ((_l = (_k = pageData === null || pageData === void 0 ? void 0 : pageData.sections) === null || _k === void 0 ? void 0 : _k.cta) === null || _l === void 0 ? void 0 : _l.imageSrc) ||
+            ((_o = (_m = pageData === null || pageData === void 0 ? void 0 : pageData.sections) === null || _m === void 0 ? void 0 : _m.about) === null || _o === void 0 ? void 0 : _o.imageSrc) ||
             '').trim();
-        const ogImage = /^https?:\/\//i.test(rawImage) ? rawImage : '';
+        const rawBrandLogo = String(((_p = pageData === null || pageData === void 0 ? void 0 : pageData.globalSettings) === null || _p === void 0 ? void 0 : _p.siteLogoUrl) ||
+            ((_q = brandDna === null || brandDna === void 0 ? void 0 : brandDna.identity) === null || _q === void 0 ? void 0 : _q.logoUrl) ||
+            '').trim();
+        const cleanBrandLogo = rawBrandLogo === '/images/kosun-logo.svg' ? '' : rawBrandLogo;
+        const primaryImageUrl = resolveAbsoluteOgUrl(rawPrimaryImage, host);
+        const brandLogoUrl = resolveAbsoluteOgUrl(cleanBrandLogo, host);
+        const chosenSourceImage = primaryImageUrl || brandLogoUrl;
+        const ogImage = buildOgCompressedImageUrl(chosenSourceImage, host);
         const metaBlock = [
             `<title>${escapeHtmlAttr(ogTitle)}</title>`,
             `<meta name="description" content="${escapeHtmlAttr(ogDesc)}" />`,
@@ -3181,6 +3426,7 @@ exports.ogMetaProxy = functions.runWith({ timeoutSeconds: 15, memory: '256MB' })
             `<meta property="og:description" content="${escapeHtmlAttr(ogDesc)}" />`,
             `<meta property="og:site_name" content="${escapeHtmlAttr(siteName)}" />`,
             ogImage ? `<meta property="og:image" content="${escapeHtmlAttr(ogImage)}" />` : '',
+            ogImage ? `<meta property="og:image:type" content="image/jpeg" />` : '',
             ogImage ? `<meta property="og:image:width" content="1200" />` : '',
             ogImage ? `<meta property="og:image:height" content="630" />` : '',
             `<meta name="twitter:card" content="${ogImage ? 'summary_large_image' : 'summary'}" />`,

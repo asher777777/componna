@@ -103,7 +103,7 @@ export const WhatsAppGreenApiMainView: React.FC = () => {
     apiKey: effectiveGeminiKey,
     db,
     tenantId,
-    enabled: true,
+    enabled: false, // Webhook handles incoming messages server-side
   });
 
   // Instance Live State

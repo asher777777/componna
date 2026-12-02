@@ -6,7 +6,6 @@ import {
   ChevronLeft, ChevronRight, Filter, AlertCircle, Sparkles, RefreshCw,
   Building, Mail, Phone, CheckCircle2
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { useTenantProvisioner } from '../hooks/useTenantProvisioner';
 import { AVAILABLE_MODULES_CATALOG } from '../services/tenantProvisionerService';
 import { TenantAccount } from '../types';
@@ -152,8 +151,9 @@ export const TenantTableCardView: React.FC = () => {
   };
 
   // Export to Excel (.xlsx)
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (allTenantsList.length === 0) return;
+    const XLSX = await import('xlsx');
     const rows = allTenantsList.map((t, idx) => ({
       '#': idx + 1,
       'סוג': t.isMaster ? 'דומיין ראשי (Master)' : 'סאב-דומיין',

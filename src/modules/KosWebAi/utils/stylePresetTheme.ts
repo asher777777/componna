@@ -229,3 +229,70 @@ export function resolveEventPosterTheme(
     presetTokens,
   };
 }
+
+function hexLuminance(hex: string): number {
+  const clean = (hex || '').trim();
+  if (!/^#[0-9a-fA-F]{6}$/.test(clean)) return 0.9;
+  const r = parseInt(clean.slice(1, 3), 16) / 255;
+  const g = parseInt(clean.slice(3, 5), 16) / 255;
+  const b = parseInt(clean.slice(5, 7), 16) / 255;
+  const toLin = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+}
+
+function pickReadableOnBg(bgHex: string, preferred?: string): string {
+  const bgL = hexLuminance(bgHex);
+  if (preferred && /^#[0-9a-fA-F]{6}$/.test(preferred)) {
+    const fgL = hexLuminance(preferred);
+    const ratio = (Math.max(bgL, fgL) + 0.05) / (Math.min(bgL, fgL) + 0.05);
+    if (ratio >= 4.5) return preferred;
+  }
+  return bgL > 0.42 ? '#0f172a' : '#f8fafc';
+}
+
+export interface EditorialLandingTheme extends EventPosterThemeTokens {
+  surfaceTextColor: string;
+  cardTextColor: string;
+  primaryButtonTextColor: string;
+  mutedTextColor: string;
+  containerWidthClass: string;
+  cardSurfaceStyle: { backgroundColor: string; color: string; borderColor: string };
+}
+
+export function resolveEditorialLandingTheme(params: {
+  stylePreset?: string;
+  semanticStyle?: Partial<Omit<EventPosterThemeTokens, 'presetTokens'>>;
+  widthMode?: string;
+}): EditorialLandingTheme {
+  const base = resolveEventPosterTheme(params.stylePreset, params.semanticStyle);
+  const surfaceTextColor = pickReadableOnBg(base.surfaceColor, base.textColor);
+  const cardTextColor = pickReadableOnBg(base.cardBgColor, base.textColor);
+  const primaryButtonTextColor = pickReadableOnBg(base.primaryColor);
+  const isDarkSurface = hexLuminance(base.surfaceColor) <= 0.42;
+  const mutedTextColor = isDarkSurface ? 'rgba(248, 250, 252, 0.78)' : 'rgba(15, 23, 42, 0.72)';
+
+  const w = params.widthMode || 'boxed';
+  const containerWidthClass =
+    w === 'full'
+      ? 'w-full max-w-none px-2 sm:px-6'
+      : w === 'wide'
+      ? 'w-full max-w-6xl mx-auto px-3 sm:px-6'
+      : w === 'narrow'
+      ? 'w-full max-w-3xl mx-auto px-3 sm:px-6'
+      : 'w-full max-w-5xl mx-auto px-3 sm:px-6';
+
+  return {
+    ...base,
+    textColor: surfaceTextColor,
+    surfaceTextColor,
+    cardTextColor,
+    primaryButtonTextColor,
+    mutedTextColor,
+    containerWidthClass,
+    cardSurfaceStyle: {
+      backgroundColor: base.cardBgColor,
+      color: cardTextColor,
+      borderColor: base.frameBorderColor,
+    },
+  };
+}

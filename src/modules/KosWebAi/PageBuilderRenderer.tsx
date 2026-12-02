@@ -151,7 +151,7 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
   return (
     <div
       className={clsx(
-        'flex flex-col min-h-screen bg-slate-50 dark:bg-[#0a0a0c] text-slate-900 dark:text-white selection:bg-indigo-500 selection:text-white transition-colors duration-300',
+        'flex flex-col min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 dark:bg-[#0a0a0c] text-slate-900 dark:text-white selection:bg-indigo-500 selection:text-white transition-colors duration-300',
         globalSettings.theme ? `theme-${globalSettings.theme}` : 'theme-modern'
       )}
       style={{

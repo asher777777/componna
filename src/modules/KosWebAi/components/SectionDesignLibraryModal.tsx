@@ -92,6 +92,7 @@ export const SectionDesignLibraryModal: React.FC<SectionDesignLibraryModalProps>
       setDesigns(list);
     } catch (e) {
       console.warn('Failed to load section designs', e);
+      showFeedback('שגיאה בטעינת העיצובים הפומביים מהשרת', 'error');
     } finally {
       setLoading(false);
     }
@@ -149,9 +150,14 @@ export const SectionDesignLibraryModal: React.FC<SectionDesignLibraryModalProps>
   const handleDelete = async (e: React.MouseEvent, designId: string) => {
     e.stopPropagation();
     if (confirm('האם אתה בטוח שברצונך למחוק עיצוב פומבי זה?')) {
-      await SectionDesignRepository.deleteSectionDesign(designId);
-      setDesigns((prev) => prev.filter((d) => d.id !== designId));
-      showFeedback('העיצוב נמחק בהצלחה', 'success');
+      try {
+        await SectionDesignRepository.deleteSectionDesign(designId);
+        setDesigns((prev) => prev.filter((d) => d.id !== designId));
+        showFeedback('העיצוב נמחק בהצלחה', 'success');
+      } catch (err) {
+        console.error('Delete design error:', err);
+        showFeedback('שגיאה במחיקת העיצוב הפומבי', 'error');
+      }
     }
   };
 

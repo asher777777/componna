@@ -86,6 +86,8 @@ import { EventRsvpSection } from '../sections/eventRsvp/EventRsvpSection';
 import { EventRsvpEditor } from '../sections/eventRsvp/EventRsvpEditor';
 import { EventPosterSection } from '../sections/eventPoster/EventPosterSection';
 import { EventPosterEditor } from '../sections/eventPoster/EventPosterEditor';
+import { EditorialLandingSection } from '../sections/editorialLanding/EditorialLandingSection';
+import { EditorialLandingEditor } from '../sections/editorialLanding/EditorialLandingEditor';
 
 
 // Icons
@@ -854,6 +856,34 @@ export const SECTION_REGISTRY: Record<SectionType, SectionDefinition> = {
       addressText: 'מרכז לאה שלום עליכם 34 רמת גן',
       formTitle: 'שמירת מקום ורכישת כרטיסים',
       formSubtitle: 'מלאי את הפרטים מטה להשלמת ההרשמה',
+      submitButtonText: 'שליחה והרשמה',
+    },
+  },
+
+  editorialLanding: {
+    type: 'editorialLanding',
+    name: 'עמוד 2026: נחיתה, כתבה ועדכון מהשטח',
+    category: 'marketing',
+    description: 'אזור מונחה-סגנונות 2026 עם שומר ניגודיות, אייקוני מותג, גלריה וטופס KFS אחיד (מתאים לנחיתה, כתבות ועדכוני שטח)',
+    icon: Sparkles,
+    viewComponent: EditorialLandingSection as any,
+    editorComponent: EditorialLandingEditor as any,
+    defaultConfig: {
+      type: 'editorialLanding',
+      visible: true,
+      anchorId: 'editorial-landing',
+      mode: 'landing',
+      archetype: 'conversion_split',
+      stylePreset: 'standard',
+      widthMode: 'boxed',
+      badge: 'אירוע מיוחד',
+      headline: 'כותרת ראשית חדה וממירה',
+      subtitle: 'תת-כותרת קצרה המדגישה את הערך המרכזי לקורא.',
+      bodyText: '',
+      ctaText: 'לשמירת מקום והרשמה',
+      highlights: [],
+      mediaGallery: [],
+      showEmbeddedForm: true,
       submitButtonText: 'שליחה והרשמה',
     },
   },

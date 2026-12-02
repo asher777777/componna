@@ -6,7 +6,6 @@ import {
   LayoutGrid, Table as TableIcon, Phone, Trash2, Tag, Users, Loader2, Plus,
   FolderInput, ChevronUp, ChevronDown, BarChart3
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { Contact, DynamicColumn } from '../types';
 import { CrmWhatsAppBulkSenderModal } from './CrmWhatsAppBulkSenderModal';
 import { MobileContactFeedCard } from './MobileContactFeedCard';
@@ -158,7 +157,8 @@ export const DynamicAnalyticsTable: React.FC<Props> = ({
   };
 
   // Export to Excel
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const targetList = selectedContactsList.length > 0 ? selectedContactsList : sorted;
     const exportData = targetList.map(c => {
       const row: Record<string, any> = {};

@@ -82,10 +82,10 @@ const KosAccessWidgetInner: React.FC<KosAccessWidgetProps> = ({
 
       {/* 3. Floating Trigger Button */}
       {!hideFloatingTrigger && (
-        <div className={`fixed z-[99980] ${positionClasses} group`}>
+        <div className={`fixed z-[99980] ${positionClasses} max-w-[calc(100vw-0.75rem)] group`}>
           <button
             onClick={toggleToolbar}
-            className={`relative flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-full shadow-2xl transition-all duration-300 focus:outline-none focus:ring-4 focus:ring-yellow-400 focus:ring-offset-2 ${
+            className={`relative flex items-center justify-center w-10 h-10 sm:w-14 sm:h-14 rounded-full shadow-2xl transition-all duration-300 focus:outline-none focus:ring-4 focus:ring-yellow-400 focus:ring-offset-2 ${
               isToolbarOpen
                 ? 'bg-blue-800 text-yellow-300 rotate-90 scale-95 ring-2 ring-yellow-400'
                 : 'bg-gradient-to-tr from-blue-700 via-indigo-700 to-blue-800 hover:from-blue-600 hover:to-indigo-600 text-white hover:scale-105 hover:shadow-blue-500/40 border border-white/20'

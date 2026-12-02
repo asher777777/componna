@@ -3,7 +3,6 @@ import {
   FileSpreadsheet, ExternalLink, RefreshCw, CheckCircle2, AlertCircle, 
   X, Check, Save, Link2, Download, Eye, Layers, Sparkles 
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { FirebaseApp } from 'firebase/app';
 import { getFirestore, collection, doc, writeBatch, getDocs, query, setDoc } from 'firebase/firestore';
 import { eventBus } from '../../../core/bridge/EventBus';
@@ -156,6 +155,7 @@ export const GoogleSheetsSyncModal: React.FC<Props> = ({
       }
 
       // 2. Parse CSV using XLSX parser
+      const XLSX = await import('xlsx');
       const workbook = XLSX.read(csvContent, { type: 'string' });
       const firstSheetName = workbook.SheetNames[0];
       const sheet = workbook.Sheets[firstSheetName];

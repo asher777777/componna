@@ -77,6 +77,7 @@ rules_version = '2';
 //   - /settings/{settingId}: Public read for brand_dna/kos_branding_dna/public; Master admin write
 //   - Public storefront/media/forms/player collections: Public read; Master admin write
 //   - /tenants/{tenantId}/brand_icons/{iconId}: Public read when tenantId == '_public' (or canManageTenant); Master admin write (name, labelHe, archetype, category, keywords, svgUrl, storagePath, updatedAt)
+//   - /tenants/{tenantId}/section_designs/{designId}: Public read when tenantId == '_public' (or canManageTenantOrReseller); Master admin or managing tenant/reseller write (schema-validated, immutable id/authorTenantId/createdAt, non-spoofed isOfficial)
 //   - Public form submissions & session events: Public create; Master admin read/update/delete
 //   - Root CRM/Kesher/WA collections: Master admin only
 //   - Unmatched paths: DENY ALL BY DEFAULT
@@ -324,6 +325,31 @@ service cloud.firestore {
           data.updatedAt == null ||
           (data.updatedAt is number && data.updatedAt >= 0 && data.updatedAt <= 9999999999999) ||
           data.updatedAt is timestamp);
+    }
+
+    function isValidPublicSectionDesign(data) {
+      return data.keys().hasAll([
+          'id', 'sectionType', 'stylePreset', 'name',
+          'authorTenantId', 'createdAt', 'updatedAt', 'designConfig'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'sectionType', 'stylePreset', 'name', 'description',
+          'authorTenantId', 'authorName', 'createdAt', 'updatedAt',
+          'previewThumbnailUrl', 'tags', 'isOfficial', 'designConfig'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 200 &&
+        data.sectionType is string && data.sectionType.size() >= 1 && data.sectionType.size() <= 100 &&
+        data.stylePreset in ['standard', 'feminine', 'masculine', 'spiritual', 'sharp', 'analytical'] &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 300 &&
+        isValidOptionalString(data, 'description', 0, 2000) &&
+        data.authorTenantId is string && data.authorTenantId.size() >= 1 && data.authorTenantId.size() <= 128 &&
+        isValidOptionalString(data, 'authorName', 0, 200) &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64 &&
+        isValidOptionalString(data, 'previewThumbnailUrl', 0, 2048) &&
+        isValidOptionalList(data, 'tags', 30) &&
+        isValidOptionalBool(data, 'isOfficial') &&
+        data.designConfig is map && data.designConfig.keys().size() <= 150;
     }
 
     // KosProjects Domain Validators
@@ -708,6 +734,43 @@ service cloud.firestore {
         allow delete: if isMasterAdmin();
       }
 
+      match /section_designs/{designId} {
+        allow read: if tenantId == '_public' || canManageTenantOrReseller(tenantId);
+        allow create: if isValidPublicSectionDesign(request.resource.data) &&
+          request.resource.data.id == designId && (
+            isMasterAdmin() ||
+            (
+              tenantId == '_public' &&
+              canManageTenantOrReseller(request.resource.data.authorTenantId) &&
+              (!('isOfficial' in request.resource.data) || request.resource.data.isOfficial == false || request.resource.data.isOfficial == null)
+            ) ||
+            (
+              tenantId != '_public' &&
+              canManageTenantOrReseller(tenantId) &&
+              request.resource.data.authorTenantId == tenantId &&
+              (!('isOfficial' in request.resource.data) || request.resource.data.isOfficial == false || request.resource.data.isOfficial == null)
+            )
+          );
+        allow update: if isValidPublicSectionDesign(request.resource.data) && (
+            isMasterAdmin() ||
+            (
+              tenantId == '_public' &&
+              canManageTenantOrReseller(resource.data.authorTenantId) &&
+              areImmutableFieldsUnchanged(['id', 'authorTenantId', 'createdAt']) &&
+              (!('isOfficial' in request.resource.data) || request.resource.data.isOfficial == false || request.resource.data.isOfficial == null)
+            ) ||
+            (
+              tenantId != '_public' &&
+              canManageTenantOrReseller(tenantId) &&
+              areImmutableFieldsUnchanged(['id', 'authorTenantId', 'createdAt']) &&
+              (!('isOfficial' in request.resource.data) || request.resource.data.isOfficial == false || request.resource.data.isOfficial == null)
+            )
+          );
+        allow delete: if isMasterAdmin() ||
+          (tenantId == '_public' && canManageTenantOrReseller(resource.data.authorTenantId)) ||
+          (tenantId != '_public' && canManageTenant(tenantId));
+      }
+
       // 2d. Public-Create / Admin-Read Tenant Form Submissions & Telemetry
       match /mod_form_submissions/{subId} {
         allow read: if canManageTenantOrReseller(tenantId);
@@ -772,15 +835,15 @@ service cloud.firestore {
       }
 
       // 2e. All Other Private Tenant Subcollections (CRM, Kesher, KosAI, WA, Dashboards, etc.)
-      // Explicitly excludes 'settings', 'brand_icons', and schema-validated KosProjects collections so stricter rules
+      // Explicitly excludes 'settings', 'brand_icons', 'section_designs', and schema-validated KosProjects collections so stricter rules
       // cannot be bypassed via wildcard OR-evaluation.
       match /{subcollection}/{docId=**} {
-        allow read: if !(subcollection in ['settings', 'brand_icons', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
+        allow read: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
           canManageTenantOrReseller(tenantId);
-        allow create, update: if !(subcollection in ['settings', 'brand_icons', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
+        allow create, update: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
           canManageTenantOrReseller(tenantId) &&
           isValidContentDoc(request.resource.data);
-        allow delete: if !(subcollection in ['settings', 'brand_icons', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
+        allow delete: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
           canManageTenantOrReseller(tenantId);
       }
     }

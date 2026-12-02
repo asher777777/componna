@@ -20,21 +20,57 @@ export const EventPosterSection: React.FC<EventPosterSectionProps> = ({
   const isPrintExact = hasCustomBg && config.posterBackgroundMode === 'print_exact';
   const showEmbeddedForm = config.showEmbeddedForm !== false;
 
+  // Respect section toolbar widthMode ('full' | 'boxed' | 'narrow') and containerWidth
+  const rawWidthMode = (config as any).widthMode || (config as any).containerWidth || 'narrow';
+  const cardWidthClass =
+    rawWidthMode === 'full'
+      ? 'w-full max-w-none rounded-xl sm:rounded-3xl'
+      : rawWidthMode === 'wide' || rawWidthMode === 'boxed' || rawWidthMode === 'lg'
+      ? 'w-full max-w-5xl mx-auto rounded-[2rem]'
+      : rawWidthMode === 'md'
+      ? 'w-full max-w-3xl mx-auto rounded-[2rem]'
+      : 'w-full max-w-[680px] mx-auto rounded-[2rem]';
+
+  const backdropOpacity =
+    typeof (config as any).posterBackdropOpacity === 'number'
+      ? Math.min(1, Math.max(0.08, (config as any).posterBackdropOpacity))
+      : 0.26;
+
   return (
     <section
       id={config.anchorId || `section-${config.id}`}
       dir="rtl"
-      className={`py-8 md:py-14 px-3 sm:px-6 transition-all ${config.mobileHidden ? 'hidden md:block' : ''}`}
+      className={`w-full max-w-full overflow-x-hidden py-8 md:py-14 ${
+        rawWidthMode === 'full' ? 'px-1 sm:px-4' : 'px-3 sm:px-6'
+      } transition-all ${config.mobileHidden ? 'hidden md:block' : ''}`}
       style={{
         backgroundColor: config.backgroundColor || 'transparent',
         fontFamily: "'Heebo', sans-serif",
       }}
     >
+      <style>{`
+        @keyframes kosPosterFadeUp {
+          from { opacity: 0; transform: translateY(18px) scale(0.985); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .kos-poster-reveal {
+          animation: kosPosterFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+        .kos-poster-d1 { animation-delay: 0.06s; }
+        .kos-poster-d2 { animation-delay: 0.14s; }
+        .kos-poster-d3 { animation-delay: 0.22s; }
+        .kos-poster-d4 { animation-delay: 0.30s; }
+        .kos-poster-d5 { animation-delay: 0.38s; }
+        @media (prefers-reduced-motion: reduce) {
+          .kos-poster-reveal { animation: none !important; }
+        }
+      `}</style>
+
       {/* Main Poster Card */}
       <div
-        className="relative max-w-[680px] mx-auto rounded-[2rem] overflow-hidden shadow-2xl border-2"
+        className={`relative ${cardWidthClass} overflow-hidden shadow-2xl border-2 kos-poster-reveal`}
         style={{
-          backgroundColor: hasCustomBg ? 'transparent' : theme.surfaceColor,
+          backgroundColor: theme.surfaceColor,
           color: theme.textColor,
           borderColor: theme.frameBorderColor,
         }}
@@ -49,17 +85,27 @@ export const EventPosterSection: React.FC<EventPosterSectionProps> = ({
         ) : (
           <div
             className={`relative flex flex-col justify-between ${
-              hasCustomBg ? 'min-h-[860px] sm:min-h-[960px] pb-14' : ''
+              hasCustomBg ? 'min-h-[760px] sm:min-h-[880px] pb-10' : ''
             }`}
-            style={{
-              backgroundImage: hasCustomBg
-                ? `url(${config.posterBackgroundImageUrl})`
-                : undefined,
-              backgroundSize: '100% 100%',
-              backgroundPosition: 'center',
-              backgroundRepeat: 'no-repeat',
-            }}
           >
+            {/* Cleaned Flyer Backdrop with controlled opacity + subtle contrast veil */}
+            {hasCustomBg && (
+              <>
+                <div
+                  className="absolute inset-0 bg-cover bg-center pointer-events-none transition-opacity duration-500"
+                  style={{
+                    backgroundImage: `url(${config.posterBackgroundImageUrl})`,
+                    opacity: backdropOpacity,
+                  }}
+                />
+                <div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background: `linear-gradient(180deg, ${theme.surfaceColor}cc 0%, ${theme.surfaceColor}99 48%, ${theme.surfaceColor}d9 100%)`,
+                  }}
+                />
+              </>
+            )}
             {/* Top-Left Atmospheric Venue Backdrop (only when no full poster background is set) */}
             {!hasCustomBg && config.venueImageUrl && (
               <div
@@ -106,23 +152,23 @@ export const EventPosterSection: React.FC<EventPosterSectionProps> = ({
             </div>
 
             {/* Ornate Headline + Gold Flourish + Date Pill */}
-            <div className="relative z-10 px-6 sm:px-10 pt-1 pb-2 text-center space-y-2.5">
+            <div className="relative z-10 px-4 sm:px-10 pt-1 pb-2 text-center space-y-2.5 kos-poster-reveal kos-poster-d1">
               <div
-                className="w-48 h-[2px] mx-auto rounded-full opacity-80"
+                className="w-48 max-w-[70%] h-[2px] mx-auto rounded-full opacity-80"
                 style={{
                   background: `linear-gradient(90deg, transparent, ${theme.accentColor}, transparent)`,
                 }}
               />
 
               <h1
-                className="text-4xl sm:text-5xl font-black leading-[1.08] tracking-tight drop-shadow-xs"
+                className="text-3xl sm:text-5xl font-black leading-[1.08] tracking-tight drop-shadow-xs break-words"
                 style={{ color: theme.primaryColor }}
               >
                 {config.headline}
               </h1>
 
               <div
-                className="w-64 h-[2px] mx-auto rounded-full opacity-80"
+                className="w-64 max-w-[85%] h-[2px] mx-auto rounded-full opacity-80"
                 style={{
                   background: `linear-gradient(90deg, transparent, ${theme.accentColor}, transparent)`,
                 }}
@@ -158,7 +204,7 @@ export const EventPosterSection: React.FC<EventPosterSectionProps> = ({
             </div>
 
             {/* Split Middle: Highlight Card (Right) + Optional Speaker Portrait (Left) */}
-            <div className="relative z-10 px-6 sm:px-10 py-2 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+            <div className="relative z-10 px-4 sm:px-10 py-2 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center kos-poster-reveal kos-poster-d2">
               <div className="sm:col-span-7 flex flex-col justify-center">
                 <div
                   className={`p-4 sm:p-5 rounded-2xl ${
@@ -215,9 +261,9 @@ export const EventPosterSection: React.FC<EventPosterSectionProps> = ({
 
             {/* Central Ornate Featured Banner */}
             {(config.featuredBannerTopText || config.featuredBannerTitle) && (
-              <div className="relative z-10 px-6 sm:px-10 py-2">
+              <div className="relative z-10 px-4 sm:px-10 py-2 kos-poster-reveal kos-poster-d3">
                 <div
-                  className="relative rounded-3xl px-6 py-4 text-center border-2 shadow-xl flex flex-col sm:flex-row items-center justify-center gap-3"
+                  className="relative rounded-3xl px-5 sm:px-6 py-4 text-center border-2 shadow-xl flex flex-col sm:flex-row items-center justify-center gap-3 transition-transform duration-300 hover:-translate-y-0.5"
                   style={{
                     backgroundColor: theme.primaryColor,
                     borderColor: theme.frameBorderColor,
@@ -284,9 +330,9 @@ export const EventPosterSection: React.FC<EventPosterSectionProps> = ({
             </div>
 
             {/* 3-Column Gold-Bordered Event Details Strip */}
-            <div className="relative z-10 px-6 sm:px-10 py-2">
+            <div className="relative z-10 px-4 sm:px-10 py-2 kos-poster-reveal kos-poster-d4">
               <div
-                className="grid grid-cols-1 sm:grid-cols-3 rounded-2xl border-2 overflow-hidden shadow-sm"
+                className="grid grid-cols-1 sm:grid-cols-3 rounded-2xl border-2 overflow-hidden shadow-sm transition-transform duration-300 hover:-translate-y-0.5"
                 style={{
                   backgroundColor: hasCustomBg ? 'rgba(253, 246, 227, 0.88)' : theme.cardBgColor,
                   borderColor: theme.frameBorderColor,
@@ -350,7 +396,7 @@ export const EventPosterSection: React.FC<EventPosterSectionProps> = ({
         {showEmbeddedForm && (
           <div
             id="event-poster-kfs-form"
-            className="relative z-10 px-4 sm:px-8 py-6 border-t-2"
+            className="relative z-10 px-4 sm:px-8 py-6 border-t-2 kos-poster-reveal kos-poster-d5"
             style={{
               borderColor: theme.frameBorderColor,
               backgroundColor: theme.surfaceColor,

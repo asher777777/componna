@@ -22,7 +22,6 @@ import { db } from '../../../services/firebase';
 import { SmartFormSubmission, SmartFormDefinition, FormAnalyticsStats } from '../types';
 import { DEFAULT_FORMS_COLLECTION, SUBMISSIONS_SUBCOLLECTION } from '../config/constants';
 import { LeadPayload, KOSUN_CRM_FIELD_KEYS } from '../../../core/contracts';
-import * as XLSX from 'xlsx';
 
 /**
  * Get the subcollection path for form submissions: mod_forms/{formId}/submissions
@@ -684,14 +683,16 @@ export function calculateFormAnalytics(
 /**
  * Export Form Submissions directly to Excel (.xlsx)
  */
-export function exportFormSubmissionsToExcel(
+export async function exportFormSubmissionsToExcel(
   form: SmartFormDefinition,
   submissions: SmartFormSubmission[]
-) {
+): Promise<void> {
   if (submissions.length === 0) {
     alert('אין הגשות לייצוא');
     return;
   }
+
+  const XLSX = await import('xlsx');
 
   // Build rows dynamically based on form steps
   const rows = submissions.map((sub, index) => {

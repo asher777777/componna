@@ -135,13 +135,13 @@ export function isContactInGroup(contact: ContactRecord, group: SmartGroup): boo
   return tags.includes(group.name) || tags.includes(group.id) || contact.community === group.name;
 }
 
-import * as XLSX from 'xlsx';
-
 /**
  * Export filtered contacts to an Excel (.xlsx) file
  */
-export function exportContactsToExcel(contacts: ContactRecord[], groupName: string) {
+export async function exportContactsToExcel(contacts: ContactRecord[], groupName: string): Promise<void> {
   if (contacts.length === 0) return;
+
+  const XLSX = await import('xlsx');
 
   const data = contacts.map((c) => ({
     'שם איש קשר': c.conta_name || '',

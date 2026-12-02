@@ -4,7 +4,7 @@
  * and exports structured Gantt workplans to Excel (.xlsx).
  */
 
-import * as XLSX from 'xlsx';
+import type * as XLSXTypes from 'xlsx';
 import {
   ProjectImportResult,
   ProjectRecord,
@@ -66,7 +66,11 @@ function resolveColumnMap(headers: string[]): Partial<Record<ColumnKey, string>>
   return map;
 }
 
-function parseExcelOrStringDate(raw: any, fallbackIso: string): string {
+function parseExcelOrStringDate(
+  raw: any,
+  fallbackIso: string,
+  ssf?: typeof XLSXTypes.SSF
+): string {
   if (raw === null || raw === undefined || raw === '') return fallbackIso;
 
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
@@ -74,8 +78,8 @@ function parseExcelOrStringDate(raw: any, fallbackIso: string): string {
   }
 
   // Excel serial date number
-  if (typeof raw === 'number' && raw > 20000 && raw < 90000) {
-    const parsed = XLSX.SSF.parse_date_code(raw);
+  if (typeof raw === 'number' && raw > 20000 && raw < 90000 && ssf) {
+    const parsed = ssf.parse_date_code(raw);
     if (parsed && parsed.y && parsed.m && parsed.d) {
       const m = String(parsed.m).padStart(2, '0');
       const d = String(parsed.d).padStart(2, '0');
@@ -151,6 +155,7 @@ export async function parseProjectTasksFromFile(
   file: File,
   defaultStartDate?: string
 ): Promise<ProjectImportResult> {
+  const XLSX = await import('xlsx');
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
   const firstSheetName = workbook.SheetNames[0];
@@ -186,12 +191,12 @@ export async function parseProjectTasksFromFile(
 
     const fallbackStart = addDaysIso(baseDate, index * 3);
     const startDate = colMap.startDate
-      ? parseExcelOrStringDate(row[colMap.startDate], fallbackStart)
+      ? parseExcelOrStringDate(row[colMap.startDate], fallbackStart, XLSX.SSF)
       : fallbackStart;
 
     const fallbackEnd = addDaysIso(startDate, 4);
     let endDate = colMap.endDate
-      ? parseExcelOrStringDate(row[colMap.endDate], fallbackEnd)
+      ? parseExcelOrStringDate(row[colMap.endDate], fallbackEnd, XLSX.SSF)
       : fallbackEnd;
 
     if (endDate < startDate) {
@@ -243,7 +248,8 @@ export async function parseProjectTasksFromFile(
 /**
  * Export a project's Gantt workplan to a downloadable .xlsx file
  */
-export function exportProjectGanttToExcel(project: ProjectRecord, tasks: ProjectTask[]): void {
+export async function exportProjectGanttToExcel(project: ProjectRecord, tasks: ProjectTask[]): Promise<void> {
+  const XLSX = await import('xlsx');
   const sorted = [...tasks].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.startDate.localeCompare(b.startDate));
 
   const rows = sorted.map((t, idx) => ({

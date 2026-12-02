@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import * as XLSX from 'xlsx';
 import {
   FileText,
   Search,
@@ -249,6 +248,7 @@ export const KesherTransactionsLogTab: React.FC<Props> = ({ refreshTrigger }) =>
     setSyncResult(null);
 
     try {
+      const XLSX = await import('xlsx');
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: 'array' });
       if (!workbook.SheetNames || workbook.SheetNames.length === 0) {

@@ -8,7 +8,6 @@ export * from './components/CrmAnalyticsMainView';
 export * from './components/KosCrmDynamicGroupsPage';
 export * from './services/crmDynamicGroupsEngine';
 export * from './components/AnalyticsSummaryCards';
-export * from './components/AnalyticsChartsView';
 export * from './components/DynamicAnalyticsTable';
 export * from './components/MobileContactFeedCard';
 export * from './components/MobileQuickActionsFab';

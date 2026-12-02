@@ -3,7 +3,7 @@ import {
   FileSpreadsheet, Upload, Check, X, AlertTriangle, ArrowRight, ArrowLeft, 
   RefreshCw, CheckCircle2, ChevronDown, Eye, HelpCircle, Sparkles, Layers 
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import type { WorkBook } from 'xlsx';
 import { FirebaseApp } from 'firebase/app';
 import { getFirestore, collection, doc, writeBatch, setDoc, getDocs, query } from 'firebase/firestore';
 import { Contact } from '../types';
@@ -137,8 +137,9 @@ export const ExcelImportModal: React.FC<Props> = ({
 
   const parseExcelWorkbook = (excelFile: File) => {
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
+        const XLSX = await import('xlsx');
         const bstr = evt.target?.result;
         const workbook = XLSX.read(bstr, { type: 'binary', cellDates: true });
         
@@ -150,7 +151,7 @@ export const ExcelImportModal: React.FC<Props> = ({
         setSheetNames(workbook.SheetNames);
         const firstSheet = workbook.SheetNames[0];
         setSelectedSheet(firstSheet);
-        parseSheetData(workbook, firstSheet);
+        await parseSheetData(workbook, firstSheet);
       } catch (err: any) {
         console.error('Error reading Excel workbook:', err);
         setErrorMessage('אירעה שגיאה בעת קריאת קובץ האקסל. ודא שהקובץ אינו פגום או נעול.');
@@ -159,10 +160,11 @@ export const ExcelImportModal: React.FC<Props> = ({
     reader.readAsBinaryString(excelFile);
   };
 
-  const parseSheetData = (workbook: XLSX.WorkBook, sheetName: string) => {
+  const parseSheetData = async (workbook: WorkBook, sheetName: string) => {
     const worksheet = workbook.Sheets[sheetName];
     if (!worksheet) return;
 
+    const XLSX = await import('xlsx');
     const jsonRows = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet, { defval: '' });
     if (jsonRows.length === 0) {
       setErrorMessage(`הגיליון "${sheetName}" ריק מנתונים.`);
@@ -199,10 +201,11 @@ export const ExcelImportModal: React.FC<Props> = ({
     if (!file) return;
     setSelectedSheet(newSheet);
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
+      const XLSX = await import('xlsx');
       const bstr = evt.target?.result;
       const workbook = XLSX.read(bstr, { type: 'binary', cellDates: true });
-      parseSheetData(workbook, newSheet);
+      await parseSheetData(workbook, newSheet);
     };
     reader.readAsBinaryString(file);
   };

@@ -1062,6 +1062,58 @@ export interface EventPosterSectionConfig extends BaseSectionConfig {
   submitButtonText?: string;
 }
 
+export type EditorialLandingMode = 'landing' | 'article' | 'field_update';
+export type EditorialLandingArchetype =
+  | 'conversion_split'
+  | 'editorial_article'
+  | 'field_journal'
+  | 'hero_immersive';
+
+export interface EditorialHighlightItem {
+  id: string;
+  title: string;
+  description: string;
+  iconName?: string;
+}
+
+export interface EditorialMediaItem {
+  id: string;
+  type: 'image' | 'video';
+  url: string;
+  alt?: string;
+  caption?: string;
+}
+
+export interface EditorialLandingSectionConfig extends BaseSectionConfig {
+  type: 'editorialLanding';
+  mode?: EditorialLandingMode;
+  archetype?: EditorialLandingArchetype;
+  stylePreset?: string;
+  semanticStyle?: Partial<EventPosterSemanticStyle>;
+  widthMode?: 'narrow' | 'boxed' | 'wide' | 'full';
+  badge?: string;
+  headline: string;
+  subtitle?: string;
+  bodyText?: string;
+  authorName?: string;
+  publishDate?: string;
+  locationLabel?: string;
+  timeLabel?: string;
+  priceLabel?: string;
+  ctaText?: string;
+  heroImageUrl?: string;
+  heroImageAlt?: string;
+  backdropImageUrl?: string;
+  backdropOpacity?: number;
+  highlights?: EditorialHighlightItem[];
+  mediaGallery?: EditorialMediaItem[];
+  formId?: string;
+  showEmbeddedForm?: boolean;
+  formTitle?: string;
+  formSubtitle?: string;
+  submitButtonText?: string;
+}
+
 export interface KosvidioComment {
   id: string;
   authorName: string;

@@ -1,11 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { 
   TrendingUp, BarChart2, BarChart3, ChevronDown, ChevronUp, Filter, RefreshCw, Layers, Plus, Database, Sparkles, CheckCircle2, GitMerge, FileSpreadsheet, Link2, Table as TableIcon, DownloadCloud, FolderInput 
 } from 'lucide-react';
 import { useCrmAnalyticsContext } from '../context/CrmAnalyticsContext';
 import { Contact, DatabaseConnectionProfile } from '../types';
 import { AnalyticsSummaryCards } from './AnalyticsSummaryCards';
-import { AnalyticsChartsView } from './AnalyticsChartsView';
+const AnalyticsChartsView = React.lazy(() =>
+  import('./AnalyticsChartsView').then((m) => ({ default: m.AnalyticsChartsView }))
+);
 import { DynamicAnalyticsTable } from './DynamicAnalyticsTable';
 import { AdvancedFilterDrawer } from './AdvancedFilterDrawer';
 import { SavedViewsBar } from './SavedViewsBar';
@@ -845,11 +847,13 @@ export const CrmAnalyticsMainView: React.FC = () => {
 
           {/* Core Visual Charts */}
           {data && (
-            <AnalyticsChartsView
-              data={data}
-              onTagClick={handleTagClick}
-              onCommunityClick={handleCommunityClick}
-            />
+            <Suspense fallback={null}>
+              <AnalyticsChartsView
+                data={data}
+                onTagClick={handleTagClick}
+                onCommunityClick={handleCommunityClick}
+              />
+            </Suspense>
           )}
 
           {/* Custom BI Charts & AI Generator Section (Requirement ג) */}

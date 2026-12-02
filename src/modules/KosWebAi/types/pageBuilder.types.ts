@@ -29,6 +29,7 @@ export type SectionType =
   | 'customHtml'
   | 'eventRsvp'
   | 'eventPoster'
+  | 'editorialLanding'
   | 'kosvidio'
   | 'kosvidioGallery'
   | 'videoEngagement'

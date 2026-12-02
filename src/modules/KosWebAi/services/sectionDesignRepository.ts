@@ -54,10 +54,11 @@ export class SectionDesignRepository {
       try {
         const docRef = doc(db, PUBLIC_SECTION_DESIGNS_COLLECTION, designId);
         await setDoc(docRef, template, { merge: true });
+        this.saveToLocalCache(template);
         console.log(`[SectionDesignRepository] Saved public design ${designId} to Firestore`);
       } catch (err) {
-        console.warn(`[SectionDesignRepository] Firestore save failed, using local storage fallback:`, err);
-        this.saveToLocalCache(template);
+        console.error(`[SectionDesignRepository] Firestore save failed:`, err);
+        throw err;
       }
     } else {
       this.saveToLocalCache(template);
@@ -87,18 +88,20 @@ export class SectionDesignRepository {
           results.push(d.data() as PublicSectionDesignTemplate);
         });
       } catch (err) {
-        console.warn('[SectionDesignRepository] Firestore getDocs failed, fallback to local cache:', err);
-        results = this.loadFromLocalCache();
+        console.error('[SectionDesignRepository] Firestore getDocs failed:', err);
+        throw err;
       }
     } else {
       results = this.loadFromLocalCache();
     }
 
-    // Merge with any locally saved items
-    const local = this.loadFromLocalCache();
-    for (const item of local) {
-      if (!results.some((r) => r.id === item.id)) {
-        results.push(item);
+    // Merge with locally cached items only when offline / no Firestore db
+    if (!db) {
+      const local = this.loadFromLocalCache();
+      for (const item of local) {
+        if (!results.some((r) => r.id === item.id)) {
+          results.push(item);
+        }
       }
     }
 
@@ -127,7 +130,8 @@ export class SectionDesignRepository {
         const docRef = doc(db, PUBLIC_SECTION_DESIGNS_COLLECTION, designId);
         await deleteDoc(docRef);
       } catch (err) {
-        console.warn('[SectionDesignRepository] Firestore delete failed:', err);
+        console.error('[SectionDesignRepository] Firestore delete failed:', err);
+        throw err;
       }
     }
     this.removeFromLocalCache(designId);
