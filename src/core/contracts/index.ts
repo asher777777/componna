@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Global Core Contracts (חוזים וממשקים משותפים)
  * All modules must import only contracts from this file, never implementation from sibling modules.
  */
@@ -2443,6 +2443,182 @@ export interface KosProjectsContract {
   createTask?: (task: Omit<ProjectTaskSummary, 'id'>) => Promise<{ success: boolean; taskId?: string; error?: string }>;
   updateTaskStatus?: (taskId: string, status: ProjectTaskStatus | string) => Promise<boolean>;
 }
+
+// ============================================================================
+// Digital Employees & Living Office Contract (KosWorkers Monopoly)
+// ============================================================================
+
+export type WorkerExpression =
+  | 'greeting'
+  | 'enthusiastic'
+  | 'listening'
+  | 'empathy'
+  | 'explaining'
+  | 'closing';
+
+export type WorkerAgentKey =
+  | 'office_base'
+  | 'branding_agent'
+  | 'crm_agent'
+  | 'private_whatsapp_addon'
+  | 'accounting_agent'
+  | 'expenses_addon'
+  | 'product_agent'
+  | 'projects_agent';
+
+export interface WorkerThemeDTO {
+  primaryHex: string;
+  secondaryHex: string;
+  accentHex: string;
+  backdropHex: string;
+  surfaceHex: string;
+  textOnAccentHex: string;
+  glowRgba: string;
+  scrimCss: string;
+}
+
+export interface WorkerQuickActionDTO {
+  id: string;
+  labelHe: string;
+  iconKey: string;
+  borderHex: string;
+  bgHex: string;
+  targetSegmentId: string;
+  functionCallName: string;
+  toolType: string;
+  promptHint: string;
+  whatsappCommand?: string;
+}
+
+export interface WorkerSubtitleCardDTO {
+  id: string;
+  text: string;
+  timeOffsetSec: number;
+  actionType: string;
+  targetSegmentId: string;
+  badgeHint?: string;
+}
+
+export interface WorkerSegmentDTO {
+  segmentId: string;
+  title: string;
+  sceneRole: string;
+  spokenText: string;
+  imageUrl: string;
+  iconUrl?: string;
+  audioUrl?: string;
+  videoUrl?: string;
+  directorMode?: string;
+  actingDirection?: string;
+  idleBehavior?: string;
+  subtitleCards?: WorkerSubtitleCardDTO[];
+}
+
+export interface WorkerJourneyStepDTO {
+  id: string;
+  widgetType: 'entry' | 'cards' | 'upsells' | 'capsule' | 'upload' | 'proposal';
+  titleHe: string;
+  descriptionHe: string;
+  presenterImage: string;
+  audioUrl?: string;
+  saveKey?: string;
+  ctaLabel?: string;
+  skipLabel?: string;
+  placeholderHe?: string;
+  exampleTitle?: string;
+  exampleText?: string;
+  multiple?: boolean;
+  condition?: string;
+  options?: Array<{ value: string; title: string; subtitle?: string }>;
+}
+
+export interface WorkerCommercialDTO {
+  agentId: WorkerAgentKey;
+  monthlyPriceILS: number;
+  includedActionsLabelHe: string;
+  storageBonusGB: number;
+  requiresAgentId?: WorkerAgentKey;
+  includedInBundles: string[];
+}
+
+export interface WorkerHandoffDTO {
+  targetAgentId: WorkerAgentKey;
+  targetWorkerNameHe: string;
+  triggerScenarioHe: string;
+  handoffMessageHe: string;
+}
+
+export interface WorkerSystemPromptsDTO {
+  corePersonaPrompt: string;
+  userQaPrompt: string;
+  objectionPrompt: string;
+  handoffPrompt: string;
+}
+
+export interface WorkerKnowledgeCollectionItemDTO {
+  id: string;
+  titleHe: string;
+  contentHe: string;
+  tags?: string[];
+}
+
+export interface WorkerBundleDTO {
+  workerId: string;
+  schemaVersion: string;
+  status: 'active' | 'draft';
+  ownerTenantId?: string;
+  displayMode?: {
+    hasDisplayPage: boolean;
+    displayPageTitleHe?: string;
+    displayRoute?: string;
+  };
+  backofficeMode?: {
+    enabled: boolean;
+    capabilitiesHe?: string[];
+  };
+  identity: {
+    nameHe: string;
+    nameEn: string;
+    roleTitleHe: string;
+    roleTitleEn?: string;
+    department: string;
+    gender: 'male' | 'female';
+    tagline: string;
+    bio: string;
+    motto: string;
+    voiceName: string;
+    ttsModel: string;
+    headerTitle: string;
+    availabilityLabel: string;
+    welcomeTitleLine1: string;
+    welcomeTitleLine2: string;
+    welcomeSubtitle: string;
+    primaryCtaLabel: string;
+    voicePlaceholder: string;
+  };
+  theme: WorkerThemeDTO;
+  media: {
+    avatarImageUrl: string;
+    officeBackgroundUrl: string;
+    shots: Record<WorkerExpression, string>;
+    scenes: string[];
+    designIcons: Record<string, string>;
+  };
+  painPoints: string[];
+  uniqueMechanism: string;
+  commercial: WorkerCommercialDTO;
+  interAgentHandoffs: WorkerHandoffDTO[];
+  quickServerActions: WorkerQuickActionDTO[];
+  segments: WorkerSegmentDTO[];
+  journeySteps: WorkerJourneyStepDTO[];
+  knowledgeCollections: Record<string, WorkerKnowledgeCollectionItemDTO[]>;
+  systemPrompts: WorkerSystemPromptsDTO;
+  updatedAtIso: string;
+}
+
+export const KOSWORKERS_STAGE_CAPABILITY = 'kosworkers-live-stage';
+export const KOSWORKERS_HUB_CAPABILITY = 'kosworkers-office-hub';
+export const KOSWORKERS_CONTRACT_CAPABILITY = 'kosworkers-deal-ceremony';
 
 export * from './collections';
 

@@ -78,6 +78,10 @@ rules_version = '2';
 //   - Public storefront/media/forms/player collections: Public read; Master admin write
 //   - /tenants/{tenantId}/brand_icons/{iconId}: Public read when tenantId == '_public' (or canManageTenant); Master admin write (name, labelHe, archetype, category, keywords, svgUrl, storagePath, updatedAt)
 //   - /tenants/{tenantId}/section_designs/{designId}: Public read when tenantId == '_public' (or canManageTenantOrReseller); Master admin or managing tenant/reseller write (schema-validated, immutable id/authorTenantId/createdAt, non-spoofed isOfficial)
+//   - /tenants/{tenantId}/workers/{workerId}: KosWorkers monopoly catalog; public read when tenantId == '_public', or for active workers (status == 'active') on any tenant (Office Broadcast Mode), or all statuses for canManageTenant; Master admin write for '_public' (or canManageTenant for tenant-scoped overrides), schema-validated (workerId, identity map, commercial map, immutable workerId)
+//   - /tenants/{tenantId}/worker_conversations/{sessionId}: KosWorkers conversational session persistence; list/delete for canManageTenantOrReseller(tenantId) (and list own uid); get/create/update for tenant managers, authenticated owners, or guest sessions by unguessable sessionId (>= 12 chars), strictly schema-validated
+//   - /tenants/{tenantId}/contracts/{contractId}: Signed office billing contracts; read for canManageTenant(tenantId) only; client writes strictly denied (server Admin SDK only)
+//   - /tenants/{tenantId}/ledger/{entryId}: Office billing ledger entries; read for canManageTenant(tenantId) only; client writes strictly denied (server Admin SDK only)
 //   - Public form submissions & session events: Public create; Master admin read/update/delete
 //   - Root CRM/Kesher/WA collections: Master admin only
 //   - Unmatched paths: DENY ALL BY DEFAULT
@@ -218,6 +222,12 @@ service cloud.firestore {
         (data[field] is list && data[field].size() <= maxSize);
     }
 
+    function isValidOptionalMap(data, field, maxKeys) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is map && data[field].keys().size() <= maxKeys);
+    }
+
     function isValidEmail(email) {
       return email is string &&
         email.size() <= 254 &&
@@ -350,6 +360,81 @@ service cloud.firestore {
         isValidOptionalList(data, 'tags', 30) &&
         isValidOptionalBool(data, 'isOfficial') &&
         data.designConfig is map && data.designConfig.keys().size() <= 150;
+    }
+
+    function isValidKosWorker(data) {
+      return data.keys().hasAll(['workerId', 'identity', 'commercial']) &&
+        data.keys().size() <= 40 &&
+        data.workerId is string && data.workerId.size() >= 1 && data.workerId.size() <= 128 &&
+        isValidOptionalString(data, 'schemaVersion', 0, 50) &&
+        (!('status' in data) || data.status == null || data.status in ['active', 'draft', 'archived']) &&
+        data.identity is map && data.identity.keys().size() <= 40 &&
+        isValidOptionalString(data.identity, 'nameHe', 0, 200) &&
+        isValidOptionalString(data.identity, 'nameEn', 0, 200) &&
+        isValidOptionalString(data.identity, 'roleTitleHe', 0, 200) &&
+        isValidOptionalString(data.identity, 'roleTitleEn', 0, 200) &&
+        isValidOptionalString(data.identity, 'department', 0, 200) &&
+        (!('gender' in data.identity) || data.identity.gender == null || data.identity.gender in ['male', 'female']) &&
+        isValidOptionalString(data.identity, 'tagline', 0, 500) &&
+        isValidOptionalString(data.identity, 'bio', 0, 5000) &&
+        isValidOptionalString(data.identity, 'motto', 0, 500) &&
+        isValidOptionalString(data.identity, 'voiceName', 0, 100) &&
+        isValidOptionalString(data.identity, 'ttsModel', 0, 100) &&
+        isValidOptionalString(data.identity, 'headerTitle', 0, 300) &&
+        isValidOptionalString(data.identity, 'availabilityLabel', 0, 200) &&
+        isValidOptionalString(data.identity, 'welcomeTitleLine1', 0, 300) &&
+        isValidOptionalString(data.identity, 'welcomeTitleLine2', 0, 300) &&
+        isValidOptionalString(data.identity, 'welcomeSubtitle', 0, 1000) &&
+        isValidOptionalString(data.identity, 'primaryCtaLabel', 0, 200) &&
+        isValidOptionalString(data.identity, 'voicePlaceholder', 0, 300) &&
+        data.commercial is map && data.commercial.keys().size() <= 30 &&
+        isValidOptionalString(data.commercial, 'agentId', 0, 100) &&
+        isValidOptionalNumber(data.commercial, 'monthlyPriceILS', 0, 1000000) &&
+        isValidOptionalNumber(data.commercial, 'storageBonusGB', 0, 100000) &&
+        isValidOptionalString(data.commercial, 'includedActionsLabelHe', 0, 1000) &&
+        isValidOptionalString(data.commercial, 'requiresAgentId', 0, 100) &&
+        isValidOptionalList(data.commercial, 'includedInBundles', 20) &&
+        isValidOptionalMap(data, 'theme', 30) &&
+        isValidOptionalMap(data, 'media', 30) &&
+        isValidOptionalList(data, 'painPoints', 50) &&
+        isValidOptionalString(data, 'uniqueMechanism', 0, 5000) &&
+        isValidOptionalList(data, 'interAgentHandoffs', 50) &&
+        isValidOptionalList(data, 'quickServerActions', 50) &&
+        isValidOptionalList(data, 'segments', 100) &&
+        isValidOptionalList(data, 'journeySteps', 100) &&
+        isValidOptionalMap(data, 'knowledgeCollections', 50) &&
+        isValidOptionalMap(data, 'systemPrompts', 20) &&
+        isValidOptionalString(data, 'updatedAtIso', 0, 64);
+    }
+
+    function isValidWorkerConversation(data, tenantId, sessionId) {
+      return data.keys().hasAll([
+          'sessionId', 'tenantId', 'workerId', 'actionId', 'toolType',
+          'currentStepId', 'stepIndex', 'totalSteps', 'progressPercent',
+          'answers', 'stepHistory', 'completed', 'updatedAtIso', 'createdAtIso'
+        ]) &&
+        data.keys().hasOnly([
+          'sessionId', 'tenantId', 'workerId', 'actionId', 'toolType',
+          'currentStepId', 'stepIndex', 'totalSteps', 'progressPercent',
+          'answers', 'stepHistory', 'completed', 'outputSummary',
+          'updatedAtIso', 'createdAtIso', 'uid'
+        ]) &&
+        data.sessionId is string && data.sessionId == sessionId && data.sessionId.size() >= 8 && data.sessionId.size() <= 128 &&
+        data.tenantId is string && data.tenantId == tenantId && data.tenantId.size() >= 1 && data.tenantId.size() <= 100 &&
+        data.workerId is string && data.workerId.size() >= 1 && data.workerId.size() <= 128 &&
+        data.actionId is string && data.actionId.size() >= 1 && data.actionId.size() <= 128 &&
+        data.toolType is string && data.toolType.size() >= 1 && data.toolType.size() <= 100 &&
+        data.currentStepId is string && data.currentStepId.size() >= 1 && data.currentStepId.size() <= 128 &&
+        data.stepIndex is number && data.stepIndex >= 0 && data.stepIndex <= 500 &&
+        data.totalSteps is number && data.totalSteps >= 0 && data.totalSteps <= 500 &&
+        data.progressPercent is number && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+        data.answers is map && data.answers.keys().size() <= 100 &&
+        data.stepHistory is list && data.stepHistory.size() <= 500 &&
+        data.completed is bool &&
+        isValidOptionalString(data, 'outputSummary', 0, 20000) &&
+        data.updatedAtIso is string && data.updatedAtIso.size() >= 1 && data.updatedAtIso.size() <= 64 &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 64 &&
+        isValidOptionalString(data, 'uid', 1, 128);
     }
 
     // KosProjects Domain Validators
@@ -771,6 +856,62 @@ service cloud.firestore {
           (tenantId != '_public' && canManageTenant(tenantId));
       }
 
+      match /workers/{workerId} {
+        allow read: if tenantId == '_public' ||
+          canManageTenant(tenantId) ||
+          (resource != null && resource.data.status == 'active');
+        allow create: if (
+            (tenantId == '_public' && isMasterAdmin()) ||
+            (tenantId != '_public' && canManageTenant(tenantId))
+          ) &&
+          request.resource.data.workerId == workerId &&
+          isValidKosWorker(request.resource.data);
+        allow update: if (
+            (tenantId == '_public' && isMasterAdmin()) ||
+            (tenantId != '_public' && canManageTenant(tenantId))
+          ) &&
+          request.resource.data.workerId == workerId &&
+          areImmutableFieldsUnchanged(['workerId']) &&
+          isValidKosWorker(request.resource.data);
+        allow delete: if (tenantId == '_public' && isMasterAdmin()) ||
+          (tenantId != '_public' && canManageTenant(tenantId));
+      }
+
+      // 2c-bis. KosWorkers Conversational Session Persistence (/tenants/{tenantId}/worker_conversations/{sessionId})
+      match /worker_conversations/{sessionId} {
+        allow list: if canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid);
+        allow get: if canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && (resource == null || !('uid' in resource.data) || resource.data.uid == request.auth.uid)) ||
+          (sessionId.size() >= 12 && (resource == null || !('uid' in resource.data)));
+        allow create: if isValidWorkerConversation(request.resource.data, tenantId, sessionId) && (
+          canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && uidUnchanged()) ||
+          (!('uid' in request.resource.data) && sessionId.size() >= 12)
+        );
+        allow update: if isValidWorkerConversation(request.resource.data, tenantId, sessionId) &&
+          areImmutableFieldsUnchanged(['sessionId', 'tenantId', 'workerId', 'actionId', 'createdAtIso']) && (
+          canManageTenantOrReseller(tenantId) ||
+          (
+            isAuthenticated() &&
+            uidNotModified() &&
+            (!('uid' in resource.data) ? uidUnchanged() : resource.data.uid == request.auth.uid)
+          ) ||
+          (!('uid' in resource.data) && !('uid' in request.resource.data) && sessionId.size() >= 12)
+        );
+        allow delete: if canManageTenantOrReseller(tenantId);
+      }
+
+      match /contracts/{contractId} {
+        allow read: if canManageTenant(tenantId);
+        allow create, update, delete: if false;
+      }
+
+      match /ledger/{entryId} {
+        allow read: if canManageTenant(tenantId);
+        allow create, update, delete: if false;
+      }
+
       // 2d. Public-Create / Admin-Read Tenant Form Submissions & Telemetry
       match /mod_form_submissions/{subId} {
         allow read: if canManageTenantOrReseller(tenantId);
@@ -835,15 +976,15 @@ service cloud.firestore {
       }
 
       // 2e. All Other Private Tenant Subcollections (CRM, Kesher, KosAI, WA, Dashboards, etc.)
-      // Explicitly excludes 'settings', 'brand_icons', 'section_designs', and schema-validated KosProjects collections so stricter rules
-      // cannot be bypassed via wildcard OR-evaluation.
+      // Explicitly excludes 'settings', 'brand_icons', 'section_designs', 'workers', 'worker_conversations',
+      // 'contracts', 'ledger', and schema-validated KosProjects collections so stricter rules cannot be bypassed via wildcard OR-evaluation.
       match /{subcollection}/{docId=**} {
-        allow read: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
+        allow read: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'workers', 'worker_conversations', 'contracts', 'ledger', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
           canManageTenantOrReseller(tenantId);
-        allow create, update: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
+        allow create, update: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'workers', 'worker_conversations', 'contracts', 'ledger', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
           canManageTenantOrReseller(tenantId) &&
           isValidContentDoc(request.resource.data);
-        allow delete: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
+        allow delete: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'workers', 'worker_conversations', 'contracts', 'ledger', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
           canManageTenantOrReseller(tenantId);
       }
     }
@@ -1042,6 +1183,21 @@ service cloud.firestore {
     }
 
     match /mod_crm_leads/{leadId} {
+      allow read, delete: if isMasterAdmin();
+      allow create, update: if isMasterAdmin() && isValidContentDoc(request.resource.data);
+    }
+
+    match /crm_interactions/{interactionId} {
+      allow read, delete: if isMasterAdmin();
+      allow create, update: if isMasterAdmin() && isValidContentDoc(request.resource.data);
+    }
+
+    match /crm_chat_messages/{messageId} {
+      allow read, delete: if isMasterAdmin();
+      allow create, update: if isMasterAdmin() && isValidContentDoc(request.resource.data);
+    }
+
+    match /mod_crm_campaigns/{campaignId} {
       allow read, delete: if isMasterAdmin();
       allow create, update: if isMasterAdmin() && isValidContentDoc(request.resource.data);
     }

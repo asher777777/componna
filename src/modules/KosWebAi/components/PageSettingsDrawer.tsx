@@ -1037,6 +1037,84 @@ export const PageSettingsDrawer: React.FC<PageSettingsDrawerProps> = ({
               <div className={`p-3 border-t space-y-2 text-xs animate-fadeIn ${
                 isDarkMode ? 'bg-[#111] border-white/5' : 'bg-white border-slate-200'
               }`}>
+                {/* Owner-only Office / Agent Broadcast Toggle */}
+                <div className={`rounded-xl border p-2.5 space-y-2 ${
+                  formDataGlobal.officeBroadcast?.enabled
+                    ? 'border-amber-500/60 bg-amber-500/10'
+                    : isDarkMode
+                      ? 'border-white/10 bg-white/5'
+                      : 'border-slate-200 bg-slate-50'
+                }`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-bold text-amber-500">מצב תצוגת עמוד (משרד סוכן חי)</div>
+                      <div className={`text-[10px] ${isDarkMode ? 'text-zinc-400' : 'text-slate-500'}`}>
+                        מסתיר את אזורי בונה האתרים ומשדר נטו את הסוכן מרכיב העובדים (שומר על העמוד הקיים ברקע)
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleGlobalChange('officeBroadcast', {
+                          ...(formDataGlobal.officeBroadcast || {}),
+                          enabled: !formDataGlobal.officeBroadcast?.enabled,
+                          officeScope: formDataGlobal.officeBroadcast?.officeScope || 'main_office',
+                        })
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer transition ${
+                        formDataGlobal.officeBroadcast?.enabled
+                          ? 'bg-amber-500 text-slate-950'
+                          : isDarkMode
+                            ? 'bg-white/10 text-zinc-200 hover:bg-white/20'
+                            : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                      }`}
+                    >
+                      {formDataGlobal.officeBroadcast?.enabled ? 'שידור משרד פעיל' : 'תצוגת אתר רגילה'}
+                    </button>
+                  </div>
+
+                  {formDataGlobal.officeBroadcast?.enabled && (
+                    <div className="grid grid-cols-2 gap-2 pt-1 border-t border-amber-500/20">
+                      <div className="space-y-0.5">
+                        <label className="text-[10px] font-bold text-amber-500 block">נקודת כניסה</label>
+                        <select
+                          value={formDataGlobal.officeBroadcast?.officeScope || 'main_office'}
+                          onChange={(e) =>
+                            handleGlobalChange('officeBroadcast', {
+                              ...(formDataGlobal.officeBroadcast || { enabled: true }),
+                              officeScope: e.target.value as 'main_office' | 'worker_office',
+                            })
+                          }
+                          className={`w-full border rounded-lg px-2 py-1 text-[11px] font-medium ${
+                            isDarkMode ? 'bg-[#18181b] border-amber-500/40 text-white' : 'bg-white border-amber-500/40 text-slate-900'
+                          }`}
+                        >
+                          <option value="main_office">משרד ראשי (כל הסוכנים)</option>
+                          <option value="worker_office">משרד סוכן ספציפי</option>
+                        </select>
+                      </div>
+                      <div className="space-y-0.5">
+                        <label className="text-[10px] font-bold text-amber-500 block">מזהה סוכן (אופציונלי)</label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={formDataGlobal.officeBroadcast?.workerId || ''}
+                          onChange={(e) =>
+                            handleGlobalChange('officeBroadcast', {
+                              ...(formDataGlobal.officeBroadcast || { enabled: true }),
+                              workerId: e.target.value.trim() || undefined,
+                            })
+                          }
+                          placeholder="למשל: itay_reception"
+                          className={`w-full border rounded-lg px-2 py-1 text-[11px] font-mono ${
+                            isDarkMode ? 'bg-[#18181b] border-amber-500/40 text-white placeholder-zinc-500' : 'bg-white border-amber-500/40 text-slate-900'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="space-y-0.5">
                   <label className="text-[10px] font-bold text-amber-500 block">שם האתר / ארגון</label>
                   <input

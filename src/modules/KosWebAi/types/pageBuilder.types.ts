@@ -115,6 +115,15 @@ export interface GlobalPageSettings {
   footerText?: string;
   customCss?: string;
   brandDnaSynced?: boolean;
+  /**
+   * Pure KosWorkers Broadcast Mode:
+   * When enabled, hides all PageBuilder sections/chrome and broadcasts ONLY the KosWorkers office/agent via CapabilitySlot.
+   */
+  officeBroadcast?: {
+    enabled: boolean;
+    officeScope?: 'main_office' | 'worker_office';
+    workerId?: string;
+  };
 }
 
 export interface GeoSeoSettings {

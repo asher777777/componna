@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.handleWhatsAppFlyerLanding = exports.callGeminiJson = exports.downloadAndStoreMedia = exports.matchSelectedTenant = exports.resolveSenderTenantScope = exports.sendGreenApiTenantButtons = exports.sendGreenApiFileByUrl = exports.sendGreenApiText = void 0;
+exports.handleWhatsAppFlyerLanding = exports.callGeminiJson = exports.downloadAndStoreMedia = exports.matchSelectedTenant = exports.resolveSenderTenantScope = exports.verifyGreenApiContactPresence = exports.sendGreenApiContact = exports.sendGreenApiTenantButtons = exports.sendGreenApiFileByUrl = exports.sendGreenApiText = void 0;
 const admin = require("firebase-admin");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const sharpMod = require('sharp');
@@ -67,69 +67,109 @@ async function sendGreenApiTenantButtons(instanceId, token, chatId, question, te
     const host = instStr.length >= 4
         ? `https://${instStr.slice(0, 4)}.api.greenapi.com`
         : 'https://api.green-api.com';
-    // Split tenants into chunks of 3 (WhatsApp / Green API max clickable buttons per message = 3)
-    const chunks = [];
-    for (let i = 0; i < tenants.length; i += 3) {
-        chunks.push(tenants.slice(i, i + 3));
-    }
-    let allButtonsSent = chunks.length > 0;
-    for (let idx = 0; idx < chunks.length; idx++) {
-        const chunk = chunks[idx];
-        const bodyText = idx === 0
-            ? question
-            : `אפשרויות נוספות (${idx + 1}/${chunks.length}):`;
-        const buttonsPayload = chunk.map((t) => ({
+    // Use clickable interactive buttons ONLY for compact 2-3 button confirmations (e.g. "🚀 הפק את העמוד" / "✏️ יש לי כמה השגות" / onboarding Yes/No)
+    if ((buttonPrefix === 'confirm:' || buttonPrefix.startsWith('onb_')) && tenants.length > 0 && tenants.length <= 3) {
+        const buttonsPayload = tenants.map((t) => ({
             buttonId: `${buttonPrefix}${t.id}`,
             buttonText: t.label.slice(0, 20),
         }));
-        let sentChunk = false;
         try {
             const resp = await fetch(`${host}/waInstance${instStr}/sendInteractiveButtonsReply/${token}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    chatId,
-                    body: bodyText,
-                    buttons: buttonsPayload,
-                }),
+                body: JSON.stringify({ chatId, body: question, buttons: buttonsPayload }),
             });
-            if (resp.ok) {
-                sentChunk = true;
-            }
+            if (resp.ok)
+                return;
         }
-        catch (err) {
-            console.warn('[waFlyerLanding] sendInteractiveButtonsReply failed:', err);
+        catch (_a) { }
+        try {
+            const resp2 = await fetch(`${host}/waInstance${instStr}/sendButtons/${token}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chatId, message: question, buttons: buttonsPayload }),
+            });
+            if (resp2.ok)
+                return;
         }
-        if (!sentChunk) {
-            try {
-                const resp2 = await fetch(`${host}/waInstance${instStr}/sendButtons/${token}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        chatId,
-                        message: bodyText,
-                        buttons: buttonsPayload,
-                    }),
-                });
-                if (resp2.ok) {
-                    sentChunk = true;
-                }
-            }
-            catch (err) {
-                console.warn('[waFlyerLanding] sendButtons failed:', err);
-            }
-        }
-        if (!sentChunk) {
-            allButtonsSent = false;
-            break;
-        }
+        catch (_b) { }
     }
-    if (allButtonsSent)
-        return;
-    const numbered = tenants.map((t, i) => `${i + 1}. *${t.label}* (${t.id})`).join('\n');
-    await sendGreenApiText(instanceId, token, chatId, `${question}\n\n${numbered}\n\nניתן להשיב עם שם הטננט, המזהה שלו או המספר הסידורי.`);
+    // Single clean numbered list message (no multi-message button spam)
+    const numbered = tenants.map((t, i) => `*${i + 1}.* ${t.label}`).join('\n');
+    await sendGreenApiText(instanceId, token, chatId, `${question}\n━━━━━━━━━━━━━━━━━━\n${numbered}\n━━━━━━━━━━━━━━━━━━\n👇 *השב עם המספר הרצוי* (או כתוב את השם).`);
 }
 exports.sendGreenApiTenantButtons = sendGreenApiTenantButtons;
+async function sendGreenApiContact(instanceId, token, chatId, contact) {
+    const instStr = String(instanceId || '').trim();
+    const host = instStr.length >= 4
+        ? `https://${instStr.slice(0, 4)}.api.greenapi.com`
+        : 'https://api.green-api.com';
+    try {
+        const resp = await fetch(`${host}/waInstance${instStr}/sendContact/${token}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                chatId,
+                contact,
+            }),
+        });
+        if (!resp.ok) {
+            const errText = await resp.text().catch(() => '');
+            console.error(`[GreenAPI] sendContact failed (${resp.status}):`, errText);
+            return false;
+        }
+        return true;
+    }
+    catch (err) {
+        console.error('[GreenAPI] sendContact error:', err);
+        return false;
+    }
+}
+exports.sendGreenApiContact = sendGreenApiContact;
+async function verifyGreenApiContactPresence(instanceId, token, chatId) {
+    const instStr = String(instanceId || '').trim();
+    const host = instStr.length >= 4
+        ? `https://${instStr.slice(0, 4)}.api.greenapi.com`
+        : 'https://api.green-api.com';
+    const phoneDigits = Number(String(chatId || '').replace(/\D/g, ''));
+    let contactInfo = null;
+    let existsWhatsapp = false;
+    try {
+        const [infoResp, checkResp] = await Promise.all([
+            fetch(`${host}/waInstance${instStr}/getContactInfo/${token}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chatId }),
+            }),
+            phoneDigits > 0
+                ? fetch(`${host}/waInstance${instStr}/checkWhatsapp/${token}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ phoneNumber: phoneDigits }),
+                })
+                : Promise.resolve(null),
+        ]);
+        if (infoResp.ok) {
+            contactInfo = (await infoResp.json().catch(() => null));
+        }
+        if (checkResp && checkResp.ok) {
+            const checkJson = (await checkResp.json().catch(() => null));
+            existsWhatsapp = Boolean(checkJson === null || checkJson === void 0 ? void 0 : checkJson.existsWhatsapp);
+        }
+    }
+    catch (err) {
+        console.error('[GreenAPI] verifyGreenApiContactPresence error:', err);
+    }
+    const isBlocked = Boolean(contactInfo === null || contactInfo === void 0 ? void 0 : contactInfo.isBlocked);
+    const hasContactRecord = Boolean((contactInfo === null || contactInfo === void 0 ? void 0 : contactInfo.chatId) || existsWhatsapp);
+    return {
+        ok: hasContactRecord && !isBlocked,
+        isBlocked,
+        existsWhatsapp,
+        contactInfo,
+    };
+}
+exports.verifyGreenApiContactPresence = verifyGreenApiContactPresence;
 async function resolveSenderTenantScope(db, normPhone, apiKeys) {
     var _a;
     const masterPhones = new Set();
@@ -459,15 +499,74 @@ Make sure the Hebrew text is crisp, legible, balanced, and centered in a refined
                     });
                     await fileRef.makePublic().catch(() => { });
                     const designedFlyerUrl = `https://storage.googleapis.com/${STORAGE_BUCKET}/${storagePath}`;
-                    const cleaned = await cleanFlyerTextWithGemini(geminiKey, { base64: imgPart.inlineData.data, mimeType: outMime }, tenantId, db);
+                    const cleanHero = await generateCleanHeroArtwork(geminiKey, report, tenantId, db);
                     return {
                         designedFlyerUrl,
-                        cleanBackdropUrl: cleaned || designedFlyerUrl,
+                        cleanBackdropUrl: cleanHero || designedFlyerUrl,
                     };
                 }
             }
             catch (err) {
                 console.warn(`[waFlyerLanding] generateDesignedFlyerFromScratch (${model}) notice:`, err);
+            }
+        }
+    }
+    return null;
+}
+async function generateCleanHeroArtwork(geminiKey, report, tenantId, db) {
+    var _a, _b, _c, _d;
+    const candidateKeys = [];
+    const pushKey = (k) => {
+        const clean = String(k || '').trim();
+        if (clean.length > 10 && !candidateKeys.includes(clean))
+            candidateKeys.push(clean);
+    };
+    if (db) {
+        try {
+            const masterSnap = await db.collection('tenants').doc('_master').collection('settings').doc('api_keys').get();
+            if (masterSnap.exists) {
+                const d = masterSnap.data() || {};
+                pushKey(d.googleAiApiKey || d.geminiApiKey);
+            }
+        }
+        catch (_e) { }
+    }
+    pushKey(process.env.GEMINI_API_KEY);
+    pushKey(geminiKey);
+    const design = (report === null || report === void 0 ? void 0 : report.designDirection) || {};
+    const artPrompt = `Create a rich, full-bleed, high-end editorial hero illustration / photograph (4:3 landscape composition) representing the theme: "${(report === null || report === void 0 ? void 0 : report.title) || ''} - ${(report === null || report === void 0 ? void 0 : report.subtitle) || ''}".
+Visual style: ${design.visualStyle || 'יוקרתי ומזמין'}, color palette with ${design.primaryColor || '#d4a24c'} and ${design.backgroundColor || '#090a0f'}.
+IMPORTANT: Fill the ENTIRE canvas with expressive central artwork, warm lighting, and depth. Do NOT draw a poster frame, do NOT leave an empty blank center, and strictly NO text, NO letters, NO numbers, NO words anywhere.`;
+    const imageModels = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image'];
+    for (const effectiveKey of candidateKeys) {
+        for (const model of imageModels) {
+            try {
+                const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+                const res = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': effectiveKey },
+                    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: artPrompt }] }] }),
+                });
+                if (!res.ok)
+                    continue;
+                const data = await res.json();
+                const candidateParts = ((_c = (_b = (_a = data === null || data === void 0 ? void 0 : data.candidates) === null || _a === void 0 ? void 0 : _a[0]) === null || _b === void 0 ? void 0 : _b.content) === null || _c === void 0 ? void 0 : _c.parts) || [];
+                const imgPart = candidateParts.find((p) => { var _a, _b; return (_b = (_a = p.inlineData) === null || _a === void 0 ? void 0 : _a.mimeType) === null || _b === void 0 ? void 0 : _b.startsWith('image/'); });
+                if ((_d = imgPart === null || imgPart === void 0 ? void 0 : imgPart.inlineData) === null || _d === void 0 ? void 0 : _d.data) {
+                    const outMime = imgPart.inlineData.mimeType || 'image/png';
+                    const outExt = outMime.includes('jpeg') || outMime.includes('jpg') ? 'jpg' : 'png';
+                    const storagePath = `tenants/${tenantId || '_master'}/flyers/hero_${Date.now()}.${outExt}`;
+                    const bucket = admin.storage().bucket(STORAGE_BUCKET);
+                    const fileRef = bucket.file(storagePath);
+                    await fileRef.save(Buffer.from(imgPart.inlineData.data, 'base64'), {
+                        metadata: { contentType: outMime },
+                    });
+                    await fileRef.makePublic().catch(() => { });
+                    return `https://storage.googleapis.com/${STORAGE_BUCKET}/${storagePath}`;
+                }
+            }
+            catch (err) {
+                console.warn(`[waFlyerLanding] generateCleanHeroArtwork (${model}) notice:`, err);
             }
         }
     }
@@ -582,15 +681,18 @@ function formatReportForWhatsApp(report, slug, tenantId) {
         ]
             .filter(Boolean)
             .join(', ') || 'לידים'})`,
-        `*כתובת מתוכננת (תיווצר רק לאחר שתכתוב "אשר"):* https://${host}/p/${slug}`,
-        `\n*מה תרצה לעשות עכשיו?*`,
-        `- כתוב הוראות עריכה ודיוק (למשל: "שנה כותרת ל...", "הוסף קוד קופון VIP20")`,
-        `- שלח תמונה נוספת אם תרצה להחליף את תמונת ה-Hero`,
-        `- כתוב *"אשר"* או *"צור דף"* כדי לבנות את העמוד מכמה אזורים + הטופס ב-KOSWEB`,
-        `- כתוב *"בטל"* לביטול`,
+        `*כתובת מתוכננת:* https://${host}/p/${slug}`,
     ]
         .filter(Boolean)
         .join('\n');
+}
+async function sendReportSummaryAndConfirmButtons(params) {
+    const { greenApiInstanceId, greenApiToken, targetChatId, report, slug, effectiveTenantId } = params;
+    await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, formatReportForWhatsApp(report, slug, effectiveTenantId));
+    await sendGreenApiTenantButtons(greenApiInstanceId, greenApiToken, targetChatId, 'האם להפיק את העמוד או שתרצה לדייק משהו?', [
+        { id: 'approve_publish', label: '🚀 הפק את העמוד' },
+        { id: 'refine_report', label: '✏️ יש לי כמה השגות' },
+    ], 'confirm:');
 }
 /**
  * Handles WhatsApp Green API flyer -> report -> refine -> KOSAI HTML + SmartForm flow for authorized admins.
@@ -677,7 +779,14 @@ async function handleWhatsAppFlyerLanding(input) {
             createdFromScratch: !storedMedia,
             updatedAtMs: Date.now(),
         });
-        await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, formatReportForWhatsApp(report, uniqueSlug, effectiveTenantId));
+        await sendReportSummaryAndConfirmButtons({
+            greenApiInstanceId,
+            greenApiToken,
+            targetChatId,
+            report,
+            slug: uniqueSlug,
+            effectiveTenantId,
+        });
     };
     try {
         // STEP 0: Start trigger -> ask tenant first if Master OR admin owns >1 tenant; skip question if admin owns 1 tenant
@@ -712,12 +821,13 @@ async function handleWhatsAppFlyerLanding(input) {
                 updatedAtMs: Date.now(),
             });
             await sendGreenApiTenantButtons(greenApiInstanceId, greenApiToken, targetChatId, 'אין בעיה בוס! איך נתחיל לבנות את העמוד?', [
-                { id: 'has_flyer', label: 'יש לי פלייר' },
-                { id: 'from_scratch', label: 'צור מ-0 (ללא פלייר)' },
+                { id: 'has_flyer', label: '📄 יש לי פלייר (אעלה עכשיו)' },
+                { id: 'from_scratch', label: '✨ צור עמוד מ-0 (כולל הפקת פלייר)' },
+                { id: 'article_update', label: '📰 כתבה / עדכון מהשטח' },
             ], 'flyermode:');
             return true;
         }
-        // STEP 0.5: User clicked a tenant button / poll option or typed tenant name/number
+        // STEP 0.5: User selected a tenant number/name
         if (isSessionFresh && (sessionData === null || sessionData === void 0 ? void 0 : sessionData.stage) === 'awaiting_tenant') {
             const options = Array.isArray(sessionData.availableTenants) && sessionData.availableTenants.length > 0
                 ? sessionData.availableTenants
@@ -742,54 +852,148 @@ async function handleWhatsAppFlyerLanding(input) {
                 updatedAtMs: Date.now(),
             });
             await sendGreenApiTenantButtons(greenApiInstanceId, greenApiToken, targetChatId, `מעולה, נמשיך תחת *${matched.label}*.\nאיך נתחיל לבנות את העמוד?`, [
-                { id: 'has_flyer', label: 'יש לי פלייר' },
-                { id: 'from_scratch', label: 'צור מ-0 (ללא פלייר)' },
+                { id: 'has_flyer', label: '📄 יש לי פלייר (אעלה עכשיו)' },
+                { id: 'from_scratch', label: '✨ צור עמוד מ-0 (כולל הפקת פלייר)' },
+                { id: 'article_update', label: '📰 כתבה / עדכון מהשטח' },
             ], 'flyermode:');
             return true;
         }
         const effectiveTenantId = (sessionData === null || sessionData === void 0 ? void 0 : sessionData.targetTenantId) ||
             (scopedTenants.length === 1 && !isMaster ? scopedTenants[0].id : tenantId);
-        // CASE A: Admin sends flyer/instructions or clicks mode button while in awaiting_flyer
+        const askPageGoalQuestion = async (modeType, extraFields = {}) => {
+            await sessionRef.set(Object.assign(Object.assign({ stage: 'awaiting_page_goal', creationMode: modeType }, extraFields), { updatedAtMs: Date.now() }), { merge: true });
+            await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, '🎯 *מה המטרה המרכזית של העמוד?*\n(לדוגמה: הרשמה לסדנה, מכירת כרטיסים, עדכון לקהילה, חשיפת מאמר מקצועי)');
+        };
+        // CASE A: Admin picks creation mode (1/2/3) or sends flyer directly
         if (isSessionFresh && (sessionData === null || sessionData === void 0 ? void 0 : sessionData.stage) === 'awaiting_flyer') {
-            if (!(fileData === null || fileData === void 0 ? void 0 : fileData.downloadUrl) &&
-                (trimmed === 'flyermode:from_scratch' ||
-                    /^(צור מ-0|צור מ0|מ-0|מ0|ללא פלייר|אין לי פלייר)/.test(lower))) {
-                await sessionRef.set({
-                    stage: 'awaiting_scratch_details',
-                    updatedAtMs: Date.now(),
-                }, { merge: true });
-                await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, 'בשמחה! ספר לי בקצרה על העמוד שנבנה מ-0:\nמה הנושא או שם האירוע/השירות, למי הוא מיועד, תאריך/שעה/מיקום/מחיר (אם יש), ומה תרצה שהגולש יעשה (הרשמה/תשלום).\n\nבסיום אפיק לך גם *פלייר מעוצב לשיתוף* וגם *עמוד נחיתה חדש*!');
+            if (fileData === null || fileData === void 0 ? void 0 : fileData.downloadUrl) {
+                let storedMedia;
+                storedMedia = await downloadAndStoreMedia(fileData.downloadUrl, effectiveTenantId, fileData.fileName, fileData.mimeType);
+                await askPageGoalQuestion('has_flyer', {
+                    pendingContentText: trimmed || '',
+                    pendingStoredMediaUrl: storedMedia.publicUrl,
+                    pendingStoredMediaMime: storedMedia.mimeType,
+                    pendingFileData: fileData,
+                });
                 return true;
             }
-            if (!(fileData === null || fileData === void 0 ? void 0 : fileData.downloadUrl) &&
-                (trimmed === 'flyermode:has_flyer' || /^(יש לי פלייר|אעלה פלייר)$/.test(lower))) {
-                await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, 'מצוין! שלח לי עכשיו את הפלייר (תמונה או PDF) ואפשר לצרף גם הערות.');
+            if (trimmed === '1' || trimmed === 'flyermode:has_flyer' || /^(יש לי פלייר|אעלה פלייר)$/.test(lower)) {
+                await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, '📄 מצוין! שלח לי עכשיו את הפלייר (תמונה או PDF) ואפשר לצרף גם הערות.');
                 return true;
             }
-            if (!(fileData === null || fileData === void 0 ? void 0 : fileData.downloadUrl) && !trimmed) {
-                return false;
+            if (trimmed === '2' ||
+                trimmed === 'flyermode:from_scratch' ||
+                /^(צור מ-0|צור מ0|מ-0|מ0|ללא פלייר|אין לי פלייר)/.test(lower)) {
+                await sessionRef.set({ stage: 'awaiting_scratch_details', creationMode: 'from_scratch', updatedAtMs: Date.now() }, { merge: true });
+                await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, '✨ בשמחה! ספר לי בקצרה על נושא העמוד (שם האירוע/השירות, קהל היעד, תאריך/שעה/מיקום/מחיר אם יש).\nבסיום אפיק לך גם *פלייר מעוצב לשיתוף* וגם *עמוד נחיתה חדש*!');
+                return true;
             }
-            await processFlyerAndSendReport({
-                effectiveTenantId,
-                promptText: trimmed,
-                mediaFile: fileData,
-            });
-            return true;
+            if (trimmed === '3' || trimmed === 'flyermode:article_update' || /(כתבה|עדכון מהשטח|מאמר)/.test(lower)) {
+                await sessionRef.set({ stage: 'awaiting_scratch_details', creationMode: 'article_update', updatedAtMs: Date.now() }, { merge: true });
+                await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, '📰 מעולה! כתוב לי בקצרה את תוכן הכתבה או העדכון מהשטח (ואפשר גם לצרף תמונה מהשטח).');
+                return true;
+            }
+            if (trimmed) {
+                await askPageGoalQuestion('from_scratch', { pendingContentText: trimmed });
+                return true;
+            }
+            return false;
         }
-        // CASE A2: Admin describes the page from scratch -> generate report
+        // CASE A2: Admin describes page from scratch or article/field update -> ask Page Goal
         if (isSessionFresh && (sessionData === null || sessionData === void 0 ? void 0 : sessionData.stage) === 'awaiting_scratch_details') {
             if (!trimmed && !(fileData === null || fileData === void 0 ? void 0 : fileData.downloadUrl))
                 return false;
+            await askPageGoalQuestion(sessionData.creationMode || 'from_scratch', {
+                pendingContentText: trimmed || '',
+                pendingFileData: (fileData === null || fileData === void 0 ? void 0 : fileData.downloadUrl) ? fileData : null,
+            });
+            return true;
+        }
+        // CASE A3: Admin answers Page Goal -> ask whether a form is needed
+        if (isSessionFresh && (sessionData === null || sessionData === void 0 ? void 0 : sessionData.stage) === 'awaiting_page_goal') {
+            if (!trimmed)
+                return false;
+            await sessionRef.set({
+                stage: 'awaiting_need_form',
+                pageGoal: trimmed,
+                updatedAtMs: Date.now(),
+            }, { merge: true });
+            await sendGreenApiTenantButtons(greenApiInstanceId, greenApiToken, targetChatId, '📋 *האם בכלל צריך טופס בעמוד הזה?*', [
+                { id: 'yes', label: 'כן — צריך טופס בעמוד' },
+                { id: 'no', label: 'לא — עמוד מידע/כתבה ללא טופס' },
+            ], 'needform:');
+            return true;
+        }
+        // CASE A4: Admin answers Need Form (1/2) -> if yes ask Form Goal, if no generate Report
+        if (isSessionFresh && (sessionData === null || sessionData === void 0 ? void 0 : sessionData.stage) === 'awaiting_need_form') {
+            const wantsNo = trimmed === '2' ||
+                trimmed === 'needform:no' ||
+                /^(לא|בלי טופס|ללא טופס|אין צורך)/.test(lower);
+            const wantsYes = trimmed === '1' ||
+                trimmed === 'needform:yes' ||
+                /^(כן|צריך טופס|בטח)/.test(lower);
+            if (!wantsNo && !wantsYes) {
+                await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, 'השב *1* אם צריך טופס בעמוד, או *2* אם זה עמוד ללא טופס.');
+                return true;
+            }
+            if (wantsYes) {
+                await sessionRef.set({
+                    stage: 'awaiting_form_goal',
+                    needForm: true,
+                    updatedAtMs: Date.now(),
+                }, { merge: true });
+                await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, '📝 *מה מטרת הטופס ואיזה פרטים תרצה לאסוף?*\n(לדוגמה: הרשמה עם שם, טלפון ומספר משתתפים / סליקה / השארת פניה לחזרה)');
+                return true;
+            }
+            // No form needed -> proceed directly to Report generation
+            await sessionRef.set({ needForm: false }, { merge: true });
+            const combinedPrompt = [
+                sessionData.pendingContentText ? `תיאור/תוכן: ${sessionData.pendingContentText}` : '',
+                sessionData.pageGoal ? `מטרת העמוד: ${sessionData.pageGoal}` : '',
+                sessionData.creationMode === 'article_update' ? 'סוג עמוד מבוקש: כתבה / עדכון מהשטח (article או field_update).' : '',
+                'חשוב: ללא טופס בעמוד (includeForm: false).',
+            ]
+                .filter(Boolean)
+                .join('\n');
             await processFlyerAndSendReport({
                 effectiveTenantId,
-                promptText: trimmed,
-                mediaFile: fileData,
+                promptText: combinedPrompt,
+                mediaFile: sessionData.pendingFileData || null,
             });
+            await sessionRef.set({ needForm: false }, { merge: true });
+            return true;
+        }
+        // CASE A5: Admin answers Form Goal -> generate Report
+        if (isSessionFresh && (sessionData === null || sessionData === void 0 ? void 0 : sessionData.stage) === 'awaiting_form_goal') {
+            if (!trimmed)
+                return false;
+            const combinedPrompt = [
+                sessionData.pendingContentText ? `תיאור/תוכן: ${sessionData.pendingContentText}` : '',
+                sessionData.pageGoal ? `מטרת העמוד: ${sessionData.pageGoal}` : '',
+                `מטרת הטופס ושדות מבוקשים: ${trimmed}`,
+                sessionData.creationMode === 'article_update' ? 'סוג עמוד מבוקש: כתבה / עדכון מהשטח.' : '',
+            ]
+                .filter(Boolean)
+                .join('\n');
+            await processFlyerAndSendReport({
+                effectiveTenantId,
+                promptText: combinedPrompt,
+                mediaFile: sessionData.pendingFileData || null,
+            });
+            await sessionRef.set({ needForm: true, formGoal: trimmed }, { merge: true });
+            return true;
+        }
+        // CASE B0: User clicked "✏️ יש לי כמה השגות" on confirmation buttons
+        if (isSessionFresh &&
+            (sessionData === null || sessionData === void 0 ? void 0 : sessionData.stage) === 'report_ready' &&
+            (trimmed === 'confirm:refine_report' || /^(יש לי כמה השגות|השגות|ערוך|תקן)$/.test(lower))) {
+            await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, '✏️ בשמחה! כתוב לי מה תרצה לדייק, לשנות או להוסיף בדוח (או שלח תמונה חלופית):');
             return true;
         }
         // CASE B: Active session -> Approve & Generate Multi-Section Page + Form with KOSAI
         if (sessionData.stage === 'report_ready' &&
-            /^(אשר|אישור|צור דף|בנה דף|פרסם|קדימה)$/.test(lower)) {
+            (trimmed === 'confirm:approve_publish' ||
+                /^(🚀\s*)?(הפק את העמוד|אשר|אישור|צור דף|בנה דף|פרסם|קדימה)$/.test(lower))) {
             await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, 'שולח ל-KOSAI לבניית תבנית מרובת-אזורים ב-KOSWEB + הטופס החכם...');
             let finalHeroImageUrl = sessionData.heroImageUrl || '';
             let designedFlyerToSendUrl = '';
@@ -829,6 +1033,7 @@ async function handleWhatsAppFlyerLanding(input) {
                 slug: finalSlug,
                 heroImageUrl: finalHeroImageUrl,
                 flyerPreviewUrl: designedFlyerToSendUrl || sessionData.flyerPreviewUrl || '',
+                needForm: sessionData.needForm !== false,
             });
             await sessionRef.set({
                 stage: 'published',
@@ -886,7 +1091,14 @@ ${JSON.stringify(sessionData.report, null, 2)}
                 heroImageUrl: nextHeroUrl,
                 updatedAtMs: Date.now(),
             }, { merge: true });
-            await sendGreenApiText(greenApiInstanceId, greenApiToken, targetChatId, formatReportForWhatsApp(updatedReport, nextSlug, effectiveTenantId));
+            await sendReportSummaryAndConfirmButtons({
+                greenApiInstanceId,
+                greenApiToken,
+                targetChatId,
+                report: updatedReport,
+                slug: nextSlug,
+                effectiveTenantId,
+            });
             return true;
         }
         if (sessionData.stage === 'published') {
@@ -986,16 +1198,22 @@ async function fetchTenantAssetsForAi(db, tenantId) {
     const effTenant = tenantId && tenantId !== '_master' ? tenantId : '_master';
     const iconNames = [];
     const mediaItems = [];
-    try {
-        const iconsSnap = await db.collection('tenants').doc(effTenant).collection('brand_icons').limit(25).get();
-        iconsSnap.forEach((d) => {
-            var _a, _b;
-            const n = String(((_a = d.data()) === null || _a === void 0 ? void 0 : _a.name) || ((_b = d.data()) === null || _b === void 0 ? void 0 : _b.iconName) || d.id).trim();
-            if (n)
-                iconNames.push(n);
-        });
+    // Fetch icons from shared public collection (`tenants/_public/brand_icons`) and tenant icons
+    for (const iconOwner of ['_public', effTenant]) {
+        try {
+            const iconsSnap = await db.collection('tenants').doc(iconOwner).collection('brand_icons').limit(40).get();
+            iconsSnap.forEach((d) => {
+                const data = d.data() || {};
+                const n = String(data.name || data.iconName || d.id).trim();
+                const labelHe = String(data.labelHe || '').trim();
+                const arch = String(data.archetype || '').trim();
+                const entry = arch ? `${n}${labelHe ? ` (${labelHe})` : ''} [${arch}]` : n;
+                if (n && !iconNames.includes(entry))
+                    iconNames.push(entry);
+            });
+        }
+        catch (_a) { }
     }
-    catch (_a) { }
     for (const colName of ['media_items', 'cloud_store_media']) {
         if (mediaItems.length >= 10)
             break;
@@ -1019,7 +1237,7 @@ async function fetchTenantAssetsForAi(db, tenantId) {
 }
 async function generateAndPersistLanding(params) {
     var _a, _b, _c, _d, _e, _f, _g, _h;
-    const { db, tenantId, geminiKey, report, refinements, existingSections, slug, existingPageId, existingFormId, heroImageUrl, } = params;
+    const { db, tenantId, geminiKey, report, refinements, existingSections, slug, existingPageId, existingFormId, heroImageUrl, needForm = true, } = params;
     const design = (report === null || report === void 0 ? void 0 : report.designDirection) || {};
     const primaryColor = design.primaryColor || '#0f5c66';
     const backgroundColor = design.backgroundColor || '#fdf9ef';
@@ -1089,7 +1307,7 @@ ${existingSections ? `קונפיגורציה קודמת לעדכון:\n${JSON.st
 }`;
     const generated = await callGeminiJson(geminiKey, aiPrompt, undefined, db);
     const now = new Date().toISOString();
-    const formId = existingFormId || `form_lp_${Date.now()}`;
+    const formId = needForm ? (existingFormId || `form_lp_${Date.now()}`) : '';
     const formsColl = db.collection('tenants').doc(effTenant).collection('mod_forms');
     const rawForm = generated.form || {};
     const formDoc = {
@@ -1113,7 +1331,9 @@ ${existingSections ? `קונפיגורציה קודמת לעדכון:\n${JSON.st
         updatedAt: now,
         createdBy: 'KOSAI WhatsApp Agent',
     };
-    await formsColl.doc(formId).set(formDoc, { merge: true });
+    if (needForm && formId) {
+        await formsColl.doc(formId).set(formDoc, { merge: true });
+    }
     const e = generated.editorialConfig || {};
     const seo = generated.seo || {};
     const focusSlug = sanitizeSlug(seo.focusSlug || slug) || slug;
@@ -1166,8 +1386,8 @@ ${existingSections ? `קונפיגורציה קודמת לעדכון:\n${JSON.st
         backdropOpacity: 0.14,
         highlights: Array.isArray(e.highlights) ? e.highlights : [],
         mediaGallery: [],
-        formId,
-        showEmbeddedForm: true,
+        formId: needForm ? formId : '',
+        showEmbeddedForm: needForm,
         formTitle: formDoc.title,
         formSubtitle: formDoc.description,
         submitButtonText: e.ctaText || (report === null || report === void 0 ? void 0 : report.ctaText) || 'שליחה והרשמה',
@@ -1193,6 +1413,7 @@ ${existingSections ? `קונפיגורציה קודמת לעדכון:\n${JSON.st
             [editorialSecId]: editorialSection,
         },
         globalSettings: {
+            hideHeader: true,
             theme: editorialSection.stylePreset || 'standard',
             primaryColor: editorialSection.semanticStyle.primaryColor || primaryColor,
             backgroundColor: editorialSection.semanticStyle.surfaceColor || backgroundColor,

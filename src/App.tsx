@@ -19,6 +19,9 @@ const KosWebAiHostBridge = lazy(() =>
 const CrmAnalyticsHostBridge = lazy(() =>
   import('./modules/KosCrm').then((m) => ({ default: m.CrmAnalyticsHostBridge }))
 );
+const KosWorkersHostBridge = lazy(() =>
+  import('./modules/KosWorkers').then((m) => ({ default: m.KosWorkersHostBridge }))
+);
 const FloatingKosaiButton = lazy(() =>
   import('./modules/KosAi').then((m) => ({ default: m.FloatingKosaiButton }))
 );
@@ -65,6 +68,7 @@ export const App: React.FC = () => {
                         <MediaPickerHostBridge />
                         <KosWebAiHostBridge />
                         <CrmAnalyticsHostBridge />
+                        <KosWorkersHostBridge />
                       </Suspense>
                       {mountFloatingWidgets && (
                         <Suspense fallback={null}>

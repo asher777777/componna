@@ -35,6 +35,7 @@ export const DEFAULT_SUBDOMAIN_MODULES: string[] = [
   'KoSeoPowerEngin',
   'KosLive',
   'KosProjects',
+  'KosWorkers',
 ];
 
 /** Mapping of all legacy route aliases to their canonical KOSUN26 module IDs */
@@ -159,6 +160,10 @@ export const MODULE_ALIAS_MAP: Record<string, string> = {
   // KosProjects
   'projects': 'KosProjects',
   'kosprojects': 'KosProjects',
+
+  // KosWorkers
+  'workers': 'KosWorkers',
+  'kosworkers': 'KosWorkers',
 };
 
 export function toCanonicalModuleId(id: string): string {

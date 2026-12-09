@@ -1,11 +1,14 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
-import { Calendar, Clock, Coins, MapPin, User, ArrowDown } from 'lucide-react';
+import { Calendar, Clock, Coins, MapPin, User, ChevronDown, ChevronUp, X, Sparkles } from 'lucide-react';
 import { EditorialLandingSectionConfig } from '../../types/sectionConfigs';
 import { resolveEditorialLandingTheme } from '../../utils/stylePresetTheme';
 import { CapabilitySlot } from '../../../../core/bridge/CapabilitySlot';
 import { eventBus } from '../../../../core/bridge/EventBus';
 import { DynamicBrandIcon } from '../../../../core/ui/BrandIconPicker';
+import { fetchPublicBrandIcons, PublicBrandIconItem } from '../../../../core/ui/publicBrandIconsService';
+import { useSystemConnection } from '../../../../core/connection/SystemConnectionContext';
+import { TenantStylePreset } from '../../../../core/contracts';
 
 export interface EditorialLandingSectionProps {
   config: EditorialLandingSectionConfig;
@@ -16,6 +19,7 @@ export const EditorialLandingSection: React.FC<EditorialLandingSectionProps> = (
   config,
   onLeadSubmit,
 }) => {
+  const { db } = useSystemConnection();
   const mode = config.mode || 'landing';
   const archetype =
     config.archetype ||
@@ -37,15 +41,74 @@ export const EditorialLandingSection: React.FC<EditorialLandingSectionProps> = (
   const mediaGallery = Array.isArray(config.mediaGallery) ? config.mediaGallery : [];
   const showForm = config.showEmbeddedForm !== false && Boolean(config.formId || mode === 'landing');
 
-  const resolveIconNode = (iconName?: string) => (
-    <span style={{ color: theme.primaryColor }}>
-      <DynamicBrandIcon name={iconName || 'Sparkles'} className="w-5 h-5" />
-    </span>
-  );
+  const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const [showStickyCta, setShowStickyCta] = useState(false);
+  const [isBodyExpanded, setIsBodyExpanded] = useState(false);
+  const [publicIcons, setPublicIcons] = useState<PublicBrandIconItem[]>([]);
+  const heroCtaRef = useRef<HTMLDivElement | null>(null);
 
-  const scrollToForm = () => {
-    const el = document.getElementById(`editorial-kfs-form-${config.id}`);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // Load style icons from `tenants/_public/brand_icons`
+  useEffect(() => {
+    let active = true;
+    const preset = (config.stylePreset || 'standard') as TenantStylePreset;
+    fetchPublicBrandIcons(db, preset)
+      .then((list) => {
+        if (active && list.length > 0) {
+          setPublicIcons(list);
+          return;
+        }
+        return fetchPublicBrandIcons(db);
+      })
+      .then((fallbackList) => {
+        if (active && Array.isArray(fallbackList) && fallbackList.length > 0) {
+          setPublicIcons(fallbackList);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [db, config.stylePreset]);
+
+  // Show sticky bottom CTA once user scrolls past the Hero CTA
+  useEffect(() => {
+    if (!showForm || !heroCtaRef.current || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      ([entry]) => {
+        setShowStickyCta(!entry.isIntersecting && entry.boundingClientRect.top < 0);
+      },
+      { threshold: 0.1 }
+    );
+    obs.observe(heroCtaRef.current);
+    return () => obs.disconnect();
+  }, [showForm]);
+
+  const resolveIconNode = (iconName?: string, idx = 0) => {
+    const cleanName = String(iconName || '').trim().toLowerCase();
+    const matched =
+      publicIcons.find(
+        (p) =>
+          p.name.toLowerCase() === cleanName ||
+          p.labelHe.toLowerCase() === cleanName ||
+          p.id.toLowerCase() === cleanName
+      ) || publicIcons[idx % Math.max(1, publicIcons.length)];
+
+    if (matched?.svgUrl) {
+      return (
+        <img
+          src={matched.svgUrl}
+          alt={matched.labelHe || matched.name}
+          className="w-8 h-8 object-contain"
+          loading="lazy"
+        />
+      );
+    }
+
+    return (
+      <span style={{ color: theme.primaryColor }}>
+        <DynamicBrandIcon name={iconName || 'Sparkles'} className="w-8 h-8" />
+      </span>
+    );
   };
 
   const metaChips = [
@@ -57,15 +120,18 @@ export const EditorialLandingSection: React.FC<EditorialLandingSectionProps> = (
   ].filter(Boolean) as Array<{ icon: React.ComponentType<any>; text: string }>;
 
   const isSplitHero =
-    hasHeroImage &&
-    (archetype === 'conversion_split' || archetype === 'field_journal');
+    hasHeroImage && (archetype === 'conversion_split' || archetype === 'field_journal');
+
+  const bodyText = String(config.bodyText || '').trim();
+  const isLongBody = bodyText.length > 220 || bodyText.split('\n').length > 3;
+  const previewBody = isLongBody ? `${bodyText.slice(0, 210).trim()}...` : bodyText;
 
   return (
     <section
       id={config.anchorId || `section-${config.id}`}
       dir="rtl"
       className={clsx(
-        'relative w-full max-w-full overflow-x-hidden py-8 md:py-14 transition-colors',
+        'relative w-full max-w-full overflow-x-hidden pt-3 md:pt-6 pb-20 transition-colors',
         theme.presetTokens.sectionWrapperClass,
         config.mobileHidden && 'hidden md:block'
       )}
@@ -82,7 +148,7 @@ export const EditorialLandingSection: React.FC<EditorialLandingSectionProps> = (
             className="absolute inset-0 bg-cover bg-center pointer-events-none"
             style={{
               backgroundImage: `url(${config.backdropImageUrl})`,
-              opacity: typeof config.backdropOpacity === 'number' ? config.backdropOpacity : 0.18,
+              opacity: typeof config.backdropOpacity === 'number' ? config.backdropOpacity : 0.16,
             }}
           />
           <div
@@ -95,7 +161,7 @@ export const EditorialLandingSection: React.FC<EditorialLandingSectionProps> = (
       )}
 
       <div className={clsx('relative z-10 space-y-8 md:space-y-10', theme.containerWidthClass)}>
-        {/* HERO BLOCK (Adaptive: split when image + split archetype, centered/editorial otherwise) */}
+        {/* HERO BLOCK */}
         <div
           className={clsx(
             'grid gap-6 md:gap-10 items-center',
@@ -162,13 +228,13 @@ export const EditorialLandingSection: React.FC<EditorialLandingSectionProps> = (
               </div>
             )}
 
-            {mode === 'landing' && config.ctaText && showForm && (
-              <div className="pt-2">
+            {showForm && (
+              <div ref={heroCtaRef} className="pt-2">
                 <button
                   type="button"
-                  onClick={scrollToForm}
+                  onClick={() => setIsFormModalOpen(true)}
                   className={clsx(
-                    'inline-flex items-center gap-2 px-6 py-3.5 text-sm sm:text-base font-black transition-transform hover:-translate-y-0.5 cursor-pointer',
+                    'inline-flex items-center gap-2 px-7 py-3.5 text-sm sm:text-base font-black transition-all duration-300 hover:-translate-y-0.5 shadow-xl cursor-pointer',
                     theme.presetTokens.buttonClass
                   )}
                   style={{
@@ -176,8 +242,8 @@ export const EditorialLandingSection: React.FC<EditorialLandingSectionProps> = (
                     color: theme.primaryButtonTextColor,
                   }}
                 >
-                  <span>{config.ctaText}</span>
-                  <ArrowDown className="w-4 h-4" />
+                  <Sparkles className="w-4 h-4" />
+                  <span>{config.ctaText || 'לשמירת מקום והרשמה'}</span>
                 </button>
               </div>
             )}
@@ -194,46 +260,100 @@ export const EditorialLandingSection: React.FC<EditorialLandingSectionProps> = (
                   alt={config.heroImageAlt || config.headline}
                   loading="eager"
                   decoding="async"
-                  className="w-full h-auto max-h-[480px] object-cover block"
+                  className="w-full h-auto max-h-[480px] object-contain mx-auto block"
                 />
               </div>
             </div>
           )}
         </div>
 
-        {/* MARKETING / EDITORIAL BODY */}
-        {config.bodyText && (
+        {/* MARKETING / EDITORIAL BODY WITH MODERN EXPANDABLE READ-MORE & STICKY CLOSE */}
+        {bodyText && (
           <div
             className={clsx(
-              'p-6 sm:p-8 border',
+              'relative p-6 sm:p-8 border transition-all duration-300',
               theme.presetTokens.cardClass,
               archetype === 'editorial_article' && 'max-w-3xl mx-auto'
             )}
             style={theme.cardSurfaceStyle}
           >
-            <div className="text-base sm:text-lg leading-relaxed whitespace-pre-line">
-              {config.bodyText}
-            </div>
+            {!isLongBody ? (
+              <div className="text-base sm:text-lg leading-relaxed whitespace-pre-line">{bodyText}</div>
+            ) : (
+              <div className="space-y-4">
+                {!isBodyExpanded && (
+                  <div className="text-base sm:text-lg leading-relaxed whitespace-pre-line">
+                    {previewBody}
+                  </div>
+                )}
+
+                <div
+                  className={clsx(
+                    'grid transition-all duration-500 ease-out',
+                    isBodyExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                  )}
+                >
+                  <div className="overflow-hidden">
+                    <div className="text-base sm:text-lg leading-relaxed whitespace-pre-line pb-2">
+                      {bodyText}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className={clsx(
+                    'flex justify-center',
+                    isBodyExpanded && 'sticky bottom-20 z-20 pt-2'
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setIsBodyExpanded((prev) => !prev)}
+                    className="inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs sm:text-sm font-black border shadow-lg backdrop-blur-md transition-all hover:scale-[1.02] cursor-pointer"
+                    style={{
+                      backgroundColor: theme.primaryColor,
+                      color: theme.primaryButtonTextColor,
+                      borderColor: theme.frameBorderColor,
+                    }}
+                  >
+                    {isBodyExpanded ? (
+                      <>
+                        <ChevronUp className="w-4 h-4" />
+                        <span>סגור תוכן</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-4 h-4" />
+                        <span>קרא עוד</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {/* BENTO HIGHLIGHTS WITH TENANT BRAND ICONS */}
+        {/* BENTO HIGHLIGHTS — 4 PER ROW DESKTOP, 1 PER ROW MOBILE, LARGE CENTERED ICON */}
         {highlights.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {highlights.map((item) => (
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+            {highlights.map((item, idx) => (
               <div
-                key={item.id}
-                className={clsx('p-5 border flex flex-col gap-2.5', theme.presetTokens.cardClass)}
+                key={item.id || idx}
+                className={clsx(
+                  'p-6 border flex flex-col items-center text-center gap-3',
+                  theme.presetTokens.cardClass
+                )}
                 style={theme.cardSurfaceStyle}
               >
                 <div
-                  className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border"
+                  className="w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 border shadow-sm"
                   style={{
                     backgroundColor: `${theme.primaryColor}14`,
                     borderColor: `${theme.primaryColor}33`,
                   }}
                 >
-                  {resolveIconNode(item.iconName)}
+                  {resolveIconNode(item.iconName, idx)}
                 </div>
                 <h3 className="text-base sm:text-lg font-black">{item.title}</h3>
                 {item.description && (
@@ -278,49 +398,116 @@ export const EditorialLandingSection: React.FC<EditorialLandingSectionProps> = (
             ))}
           </div>
         )}
-
-        {/* UNIFIED KFS FORM SLOT (Inherits Exact Page & Section Palette) */}
-        {showForm && (
-          <div
-            id={`editorial-kfs-form-${config.id}`}
-            className={clsx('p-5 sm:p-8 border max-w-3xl mx-auto', theme.presetTokens.featuredCardClass)}
-            style={theme.cardSurfaceStyle}
-          >
-            <CapabilitySlot
-              name="form-renderer"
-              props={{
-                formId: config.formId || undefined,
-                submitButtonText: config.submitButtonText || config.ctaText || 'שליחה והרשמה',
-                submitButtonBgColor: theme.primaryColor,
-                submitButtonTextColor: theme.primaryButtonTextColor,
-                themeOverride: {
-                  primaryColor: theme.primaryColor,
-                  accentColor: theme.accentColor,
-                  cardBackground: theme.cardBgColor,
-                  backgroundColor: theme.surfaceColor,
-                  textColor: theme.cardTextColor,
-                  displayMode: 'standard_card',
-                },
-                onComplete: (answers: Record<string, any>, submissionId: string) => {
-                  eventBus.publish('smart_form:submitted', {
-                    formId: config.formId || `form_${config.id}`,
-                    formTitle: config.formTitle || config.headline,
-                    submissionId,
-                    data: answers,
-                    submittedAt: new Date().toISOString(),
-                  });
-                  onLeadSubmit?.(answers);
-                },
-              }}
-              fallback={
-                <div className="p-5 text-center text-sm opacity-80">
-                  בחר טופס KFS בעורך האזור כדי להציג כאן טופס הרשמה מסונכרן.
-                </div>
-              }
-            />
-          </div>
-        )}
       </div>
+
+      {/* STICKY BOTTOM CTA BAR (Appears with smooth expand effect when user scrolls past Hero CTA) */}
+      {showForm && (
+        <div
+          className={clsx(
+            'fixed bottom-4 inset-x-4 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-40 transition-all duration-300 pointer-events-none',
+            showStickyCta ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-6 scale-90'
+          )}
+        >
+          <button
+            type="button"
+            onClick={() => setIsFormModalOpen(true)}
+            className={clsx(
+              'pointer-events-auto w-full sm:w-auto sm:min-w-[340px] flex items-center justify-center gap-2.5 px-7 py-3.5 text-sm sm:text-base font-black shadow-2xl border transition-all duration-300 hover:scale-[1.02] cursor-pointer',
+              theme.presetTokens.buttonClass
+            )}
+            style={{
+              backgroundColor: theme.primaryColor,
+              color: theme.primaryButtonTextColor,
+              borderColor: theme.frameBorderColor,
+            }}
+          >
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <span>{config.ctaText || 'לשמירת מקום והרשמה'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* REGISTRATION MODAL WITH UNIFIED PAGE COLORS & STRICT CONTRAST */}
+      {showForm && isFormModalOpen && (
+        <div
+          className="fixed inset-0 z-[140] bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-in fade-in duration-200"
+          dir="rtl"
+          onClick={() => setIsFormModalOpen(false)}
+        >
+          <div
+            className={clsx(
+              'relative w-full max-w-2xl border shadow-2xl overflow-hidden my-auto',
+              theme.presetTokens.featuredCardClass
+            )}
+            style={{
+              backgroundColor: theme.cardBgColor,
+              color: theme.cardTextColor,
+              borderColor: theme.frameBorderColor,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="px-5 py-4 border-b flex items-center justify-between gap-3"
+              style={{ borderColor: `${theme.frameBorderColor}55` }}
+            >
+              <div>
+                <h2 className="text-lg font-black" style={{ color: theme.cardTextColor }}>
+                  {config.formTitle || config.headline}
+                </h2>
+                {config.formSubtitle && (
+                  <p className="text-xs opacity-80" style={{ color: theme.cardTextColor }}>
+                    {config.formSubtitle}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsFormModalOpen(false)}
+                className="p-2 rounded-xl hover:bg-black/10 transition-colors cursor-pointer"
+                style={{ color: theme.cardTextColor }}
+                aria-label="סגור"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-6">
+              <CapabilitySlot
+                name="form-renderer"
+                props={{
+                  formId: config.formId || undefined,
+                  submitButtonText: config.submitButtonText || config.ctaText || 'שליחה והרשמה',
+                  submitButtonBgColor: theme.primaryColor,
+                  submitButtonTextColor: theme.primaryButtonTextColor,
+                  themeOverride: {
+                    primaryColor: theme.primaryColor,
+                    accentColor: theme.accentColor,
+                    cardBackground: theme.cardBgColor,
+                    backgroundColor: theme.cardBgColor,
+                    textColor: theme.cardTextColor,
+                    displayMode: 'standard_card',
+                  },
+                  onComplete: (answers: Record<string, any>, submissionId: string) => {
+                    eventBus.publish('smart_form:submitted', {
+                      formId: config.formId || `form_${config.id}`,
+                      formTitle: config.formTitle || config.headline,
+                      submissionId,
+                      data: answers,
+                      submittedAt: new Date().toISOString(),
+                    });
+                    onLeadSubmit?.(answers);
+                  },
+                }}
+                fallback={
+                  <div className="p-5 text-center text-sm" style={{ color: theme.cardTextColor }}>
+                    בחר טופס KFS בעורך האזור כדי להציג כאן טופס הרשמה מסונכרן.
+                  </div>
+                }
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

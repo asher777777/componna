@@ -324,6 +324,19 @@ export const ContactWhatsAppTab: React.FC<Props> = ({ formData }) => {
         </div>
 
         <div className="flex items-center gap-2">
+          {typeof (formData as any)?.contactSavedVerified === 'boolean' && (
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                (formData as any).contactSavedVerified
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
+                  : 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30'
+              }`}
+            >
+              {(formData as any).contactSavedVerified
+                ? 'אומת באנשי הקשר (Green API) ✓'
+                : 'טרם אומת באנשי הקשר ⏳'}
+            </span>
+          )}
           <button
             type="button"
             onClick={fetchConversations}

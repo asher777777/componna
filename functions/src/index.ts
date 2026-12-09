@@ -5,8 +5,23 @@ import * as corsLib from 'cors';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const sharpMod = require('sharp');
 const sharp: (input?: Buffer) => import('sharp').Sharp = sharpMod.default || sharpMod;
-import { handleWhatsAppFlyerLanding } from './whatsappFlyerLanding';
+import { handleWhatsAppFlyerLanding, sendGreenApiText } from './whatsappFlyerLanding';
 import { handleWhatsAppContentEditor } from './whatsappContentEditor';
+import { handleWhatsAppOnboarding } from './whatsappOnboarding';
+import { handleWhatsAppCustomerServiceBot } from './whatsappCustomerServiceBot';
+import {
+  AGENTS_CATALOG,
+  BUNDLES_CATALOG,
+  OFFICE_BASE_RENT,
+  OVERTIME_PACKS,
+  AgentId,
+} from './pricingCatalog';
+import {
+  chargeKesherAndTopupWallet,
+  getTenantOfficeOverview,
+  purchaseOfficeOrAgent,
+  runDailyBillingAndLifecycleCron,
+} from './billingGateway';
 import {
   handleWhatsAppCapabilityDiscovery,
   resolveCapabilityQuickActionCommand,
@@ -624,24 +639,67 @@ export const whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: 
       return;
     }
 
-    // 1.40 Capability Discovery Menu & Quick-Action Button Resolution
-    const handledByDiscovery = await handleWhatsAppCapabilityDiscovery({
+    // 1.35 WhatsApp Interactive Onboarding ("קושאן זה נכון שאנטרקציה זה נכס")
+    const handledByOnboarding = await handleWhatsAppOnboarding({
       db,
       tenantId: resolvedTenantId,
       targetChatId,
       normPhone,
+      cleanDigits,
       messageText,
       apiKeys,
       greenApiInstanceId,
       greenApiToken,
     });
-    if (handledByDiscovery) {
+    if (handledByOnboarding) {
+      await logWebhookEvent(resolvedTenantId, 'Handled: WhatsApp Onboarding Flow', { normPhone });
+      res.status(200).send('Handled by WhatsApp Onboarding');
+      return;
+    }
+
+    // 1.37 Customer Service Bot (Server-only JSON Q&A, no Gemini; triggers ONLY on "קושאן שירות לקוחות", resets on "טרלול")
+    const csSelectedButtonId =
+      body.messageData?.interactiveButtonsResponse?.selectedButtonId ||
+      body.messageData?.interactiveButtonsResponseData?.selectedButtonId ||
+      body.messageData?.buttonsResponseMessageData?.selectedButtonId ||
+      body.messageData?.templateButtonReplyMessage?.selectedId ||
+      '';
+    const handledByCustomerServiceBot = await handleWhatsAppCustomerServiceBot({
+      db,
+      tenantId: resolvedTenantId,
+      targetChatId,
+      normPhone,
+      messageText,
+      selectedButtonId: csSelectedButtonId,
+      greenApiInstanceId,
+      greenApiToken,
+    });
+    if (handledByCustomerServiceBot) {
+      await logWebhookEvent(resolvedTenantId, 'Handled: WhatsApp Customer Service Bot (JSON)', { normPhone });
+      res.status(200).send('Handled by Customer Service Bot');
+      return;
+    }
+
+    // 1.40 Capability Discovery Menu & Numbered Selector Resolution
+    const discoveryRes = await handleWhatsAppCapabilityDiscovery({
+      db,
+      tenantId: resolvedTenantId,
+      targetChatId,
+      normPhone,
+      cleanDigits,
+      messageText,
+      apiKeys,
+      greenApiInstanceId,
+      greenApiToken,
+    });
+    if (discoveryRes.handled) {
       await logWebhookEvent(resolvedTenantId, 'Handled: WhatsApp Capability Discovery Menu', { normPhone });
       res.status(200).send('Handled by Capability Discovery');
       return;
     }
 
-    const effectiveCommandText = resolveCapabilityQuickActionCommand(messageText) || messageText;
+    const effectiveCommandText =
+      discoveryRes.resolvedCommand || resolveCapabilityQuickActionCommand(messageText) || messageText;
 
     // 1.45 Admin Page / Form Editor & Add-Form-to-Page Flow via WhatsApp
     const handledByContentEditor = await handleWhatsAppContentEditor({
@@ -3716,6 +3774,522 @@ export const ogMetaProxy = functions.runWith({ timeoutSeconds: 15, memory: '256M
     res.redirect(302, '/index.html');
   }
 });
+
+const RESERVED_ONBOARDING_SUBDOMAINS = new Set([
+  'www', 'app', 'api', 'admin', 'master', '_master', '_public', 'onboarding', 'login', 'kosun', 'mail', 'ftp',
+]);
+
+function toCanonicalGrantPhone(rawPhone: string): string {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('972')) return digits;
+  if (digits.startsWith('0') && digits.length >= 9) return `972${digits.slice(1)}`;
+  return digits;
+}
+
+/**
+ * Fetch WhatsApp Onboarding Token Details (/getWhatsAppOnboardingSession?token=...)
+ */
+export const getWhatsAppOnboardingSession = functions.https.onRequest((req, res) => {
+  cors(req, res, async () => {
+    if (req.method === 'OPTIONS') {
+      res.status(204).send('');
+      return;
+    }
+    try {
+      const token = String(req.query.token || req.body?.token || '').trim();
+      if (!token) {
+        res.status(400).json({ success: false, error: 'Missing onboarding token' });
+        return;
+      }
+
+      const tokenSnap = await db.collection('wa_onboarding_tokens').doc(token).get();
+      if (!tokenSnap.exists) {
+        res.status(404).json({ success: false, error: 'הקישור לא נמצא או שפג תוקפו.' });
+        return;
+      }
+
+      const data = tokenSnap.data() || {};
+      if (data.expiresAtMs && Date.now() > Number(data.expiresAtMs)) {
+        res.status(410).json({ success: false, error: 'תוקף הקישור פג. שלח הודעה חדשה בוואטסאפ כדי להתחיל מחדש.' });
+        return;
+      }
+
+      const kosunPhone = String(data.kosunPhone || '972544567299').replace(/\D/g, '');
+      const canonicalPhone = toCanonicalGrantPhone(String(data.cleanDigits || data.phone || ''));
+      let effectiveStatus = String(data.status || 'pending');
+      let effectiveSubdomain = String(data.subdomain || '');
+
+      if (effectiveStatus !== 'completed' && canonicalPhone) {
+        const grantSnap = await db.collection('wa_coin_grants').doc(canonicalPhone).get();
+        if (grantSnap.exists) {
+          const g = grantSnap.data() || {};
+          if (g.subdomain) {
+            effectiveStatus = 'completed';
+            effectiveSubdomain = String(g.subdomain);
+          }
+        }
+      }
+
+      res.status(200).json({
+        success: true,
+        name: data.name || '',
+        phone: data.phone || '',
+        coins: Number(data.coins || 100),
+        status: effectiveStatus,
+        subdomain: effectiveSubdomain,
+        username: data.username || effectiveSubdomain || '',
+        waReturnUrl: `https://wa.me/${kosunPhone}`,
+      });
+    } catch (err: any) {
+      console.error('[getWhatsAppOnboardingSession] Error:', err);
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+});
+
+/**
+ * Complete WhatsApp Onboarding (/completeWhatsAppOnboarding)
+ * Creates the digital office tenant with 100 coins (no negative balance), sets credentials,
+ * notifies the user on WhatsApp, and returns the WhatsApp chat return URL.
+ */
+export const completeWhatsAppOnboarding = functions.https.onRequest((req, res) => {
+  cors(req, res, async () => {
+    if (req.method === 'OPTIONS') {
+      res.status(204).send('');
+      return;
+    }
+    if (req.method !== 'POST') {
+      res.status(405).json({ success: false, error: 'Method not allowed' });
+      return;
+    }
+
+    try {
+      const body = req.body || {};
+      const token = String(body.token || '').trim();
+      const rawUsername = String(body.username || '').trim().toLowerCase();
+      const password = String(body.password || '').trim();
+
+      if (!token || !rawUsername || !password) {
+        res.status(400).json({ success: false, error: 'נא למלא שם משתמש וסיסמה.' });
+        return;
+      }
+
+      const cleanSub = rawUsername.replace(/[^a-z0-9-]/g, '');
+      if (cleanSub.length < 3 || cleanSub.length > 30 || RESERVED_ONBOARDING_SUBDOMAINS.has(cleanSub)) {
+        res.status(400).json({
+          success: false,
+          error: 'שם המשתמש חייב להכיל 3–30 תווים באנגלית (אותיות קטנות, ספרות או מקף) ושלא יהיה שמור במערכת.',
+        });
+        return;
+      }
+
+      if (password.length < 6) {
+        res.status(400).json({ success: false, error: 'הסיסמה חייבת להכיל לפחות 6 תווים.' });
+        return;
+      }
+
+      const tokenRef = db.collection('wa_onboarding_tokens').doc(token);
+      const preTokenSnap = await tokenRef.get();
+      if (!preTokenSnap.exists) {
+        res.status(404).json({ success: false, error: 'קישור ההרשמה לא נמצא.' });
+        return;
+      }
+
+      const preTokenData = preTokenSnap.data() || {};
+      const kosunPhone = String(preTokenData.kosunPhone || '972544567299').replace(/\D/g, '');
+      const waReturnUrl = `https://wa.me/${kosunPhone}`;
+      const canonicalPhone = toCanonicalGrantPhone(String(preTokenData.cleanDigits || preTokenData.phone || ''));
+      if (!canonicalPhone) {
+        res.status(400).json({ success: false, error: 'לא זוהה מספר טלפון תקין לאימות המענק.' });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const nowMs = Date.now();
+      const coins = Number(preTokenData.coins || 100);
+      const clientName = String(preTokenData.name || cleanSub).trim();
+      const ownerPhone = String(preTokenData.phone || '').trim();
+      const fullDomain = `${cleanSub}.kosun.pro`;
+
+      const grantRef = db.collection('wa_coin_grants').doc(canonicalPhone);
+      const tenantRef = db.collection('tenants').doc(cleanSub);
+
+      // Atomic Firestore Transaction: guarantees 100 coins can only ever be granted ONCE per phone number
+      const txResult = await db.runTransaction(async (tx) => {
+        const [freshTokenSnap, grantSnap, existingTenantSnap] = await Promise.all([
+          tx.get(tokenRef),
+          tx.get(grantRef),
+          tx.get(tenantRef),
+        ]);
+
+        if (!freshTokenSnap.exists) {
+          return { kind: 'error' as const, status: 404, error: 'קישור ההרשמה לא נמצא.' };
+        }
+        const tData = freshTokenSnap.data() || {};
+        if (tData.status === 'completed' && tData.subdomain) {
+          return { kind: 'alreadyCompleted' as const, subdomain: String(tData.subdomain) };
+        }
+        if (tData.expiresAtMs && Date.now() > Number(tData.expiresAtMs)) {
+          return { kind: 'error' as const, status: 410, error: 'תוקף הקישור פג.' };
+        }
+        if (grantSnap.exists) {
+          const g = grantSnap.data() || {};
+          return {
+            kind: 'error' as const,
+            status: 409,
+            error: `מספר טלפון זה כבר קיבל את מענק 100 המטבעות ופתח משרד דיגיטלי (${g.fullDomain || ''}). ניתן לקבל את המענק פעם אחת בלבד.`,
+          };
+        }
+        if (existingTenantSnap.exists) {
+          return { kind: 'error' as const, status: 409, error: 'כתובת המשרד / שם המשתמש הזה כבר תפוסים. בחר שם אחר.' };
+        }
+
+        tx.set(grantRef, {
+          canonicalPhone,
+          ownerPhone,
+          subdomain: cleanSub,
+          fullDomain,
+          name: clientName,
+          coins,
+          token,
+          grantedAtMs: nowMs,
+          grantedAtIso: nowIso,
+        });
+
+        tx.set(tenantRef, {
+          id: cleanSub,
+          subdomain: cleanSub,
+          fullDomain,
+          clientName,
+          ownerEmail: `${cleanSub}@kosun.pro`,
+          ownerPhone,
+          adminUsername: cleanSub,
+          adminPassword: password,
+          activeModules: ['KosBranding', 'KosWebAi', 'KosCrm', 'KosWhatsUp', 'KosForms', 'KosAi'],
+          collectionPrefix: `tenant_${cleanSub}_mod_`,
+          billingPlan: 'coins_starter',
+          coins,
+          coinBalance: coins,
+          noNegativeBalance: true,
+          status: 'active',
+          createdVia: 'whatsapp_onboarding',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        }, { merge: true });
+
+        tx.set(tokenRef, {
+          status: 'completed',
+          subdomain: cleanSub,
+          username: cleanSub,
+          completedAtMs: nowMs,
+        }, { merge: true });
+
+        return { kind: 'created' as const, tokenData: tData };
+      });
+
+      if (txResult.kind === 'error') {
+        res.status(txResult.status).json({ success: false, error: txResult.error });
+        return;
+      }
+
+      if (txResult.kind === 'alreadyCompleted') {
+        res.status(200).json({
+          success: true,
+          alreadyCompleted: true,
+          subdomain: txResult.subdomain,
+          fullDomain: `${txResult.subdomain}.kosun.pro`,
+          coins,
+          waReturnUrl,
+        });
+        return;
+      }
+
+      const tokenData = txResult.tokenData;
+
+      await Promise.all([
+        db.collection('tenants').doc(cleanSub).collection('settings').doc('auth_credentials').set({
+          subdomain: cleanSub,
+          username: cleanSub,
+          plainPassword: password,
+          updatedAt: nowIso,
+        }, { merge: true }),
+        db.collection('tenants').doc(cleanSub).collection('settings').doc('wallet').set({
+          coins,
+          balance: coins,
+          allowNegative: false,
+          autoCloseOnZero: true,
+          grantedFrom: 'whatsapp_onboarding',
+          updatedAt: nowIso,
+        }, { merge: true }),
+        db.collection('tenants').doc(cleanSub).collection('settings').doc('api_keys').set({
+          geminiModel: 'gemini-3.8-flash',
+          createdAt: nowMs,
+          updatedAt: nowMs,
+        }, { merge: true }),
+        db.collection('tenants').doc('_master').collection('contacts').doc(`tenant_admin_${cleanSub}`).set({
+          id: `tenant_admin_${cleanSub}`,
+          status: 'active',
+          contact_type: 'contact',
+          isUser: true,
+          isSubdomainAdmin: true,
+          subdomain: cleanSub,
+          fullDomain,
+          adminUsername: cleanSub,
+          adminPassword: password,
+          conta_name: clientName,
+          conta_phone: ownerPhone,
+          coinBalance: coins,
+          updatedAt: nowIso,
+        }, { merge: true }),
+        tokenRef.set({
+          status: 'completed',
+          subdomain: cleanSub,
+          username: cleanSub,
+          completedAtMs: nowMs,
+        }, { merge: true }),
+        tokenData.sessionId
+          ? db.collection('wa_onboarding_sessions').doc(String(tokenData.sessionId)).set({
+              stage: 'completed',
+              subdomain: cleanSub,
+              updatedAtMs: nowMs,
+            }, { merge: true })
+          : Promise.resolve(),
+      ]);
+
+      // Notify the user back on WhatsApp
+      try {
+        const sourceTenant = String(tokenData.tenantId || '_master').trim() || '_master';
+        const [tenantKeysSnap, masterKeysSnap] = await Promise.all([
+          db.doc(`tenants/${sourceTenant}/settings/api_keys`).get(),
+          db.doc('tenants/_master/settings/api_keys').get(),
+        ]);
+        const apiKeys = {
+          ...(masterKeysSnap.exists ? masterKeysSnap.data() : {}),
+          ...(tenantKeysSnap.exists ? tenantKeysSnap.data() : {}),
+        } as Record<string, any>;
+
+        if (apiKeys.greenApiInstanceId && apiKeys.greenApiToken && tokenData.chatId) {
+          await sendGreenApiText(
+            String(apiKeys.greenApiInstanceId),
+            String(apiKeys.greenApiToken),
+            String(tokenData.chatId),
+            [
+              `ברוך הבא למשרד הדיגיטלי שלך, ${clientName}! 🎉`,
+              `🪙 יתרת המטבעות שלך: *${coins} מטבעות*`,
+              '',
+              '📌 *פרטי הכניסה לחשבון שלך:*',
+              `🌐 כתובת המשרד: https://${fullDomain}`,
+              `🔐 כניסה לניהול: https://${fullDomain}/?admin=true`,
+              `👤 שם משתמש: *${cleanSub}*`,
+              `🔑 סיסמה: *${password}*`,
+              '',
+              'מכאן אפשר להתחיל להקים סוכני מיתוג ושיווק, מחקרי שוק, אתר בית ומזכירה חכמה. במה נתחיל?',
+            ].join('\n')
+          );
+        }
+      } catch (waErr) {
+        console.warn('[completeWhatsAppOnboarding] WhatsApp notification failed:', waErr);
+      }
+
+      res.status(200).json({
+        success: true,
+        subdomain: cleanSub,
+        fullDomain,
+        coins,
+        waReturnUrl,
+      });
+    } catch (err: any) {
+      console.error('[completeWhatsAppOnboarding] Error:', err);
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+});
+
+/**
+ * Returns the full Office Billing Overview, Wallet Balance, Staff Roster, Ledger,
+ * Signed Contracts, and Server Pricing Catalog for a tenant.
+ */
+export const getTenantOfficeBillingOverview = functions.https.onRequest((req, res) => {
+  cors(req, res, async () => {
+    if (req.method === 'OPTIONS') {
+      res.status(204).send('');
+      return;
+    }
+    try {
+      const tenantId = String(req.query.tenantId || req.body?.tenantId || '').trim().toLowerCase();
+      if (!tenantId) {
+        res.status(400).json({ success: false, error: 'Missing tenantId' });
+        return;
+      }
+      const overview = await getTenantOfficeOverview(db, tenantId);
+      res.status(200).json({
+        success: true,
+        ...overview,
+        catalog: {
+          officeBaseRent: OFFICE_BASE_RENT,
+          agents: AGENTS_CATALOG,
+          bundles: BUNDLES_CATALOG,
+          overtimePacks: OVERTIME_PACKS,
+        },
+      });
+    } catch (err: any) {
+      console.error('[getTenantOfficeBillingOverview] Error:', err);
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+});
+
+/**
+ * Purchases a Bundle, Digital Employee, Office Rent, or Overtime Pack from the tenant's wallet,
+ * generates a signed 2-page KOSUN PDF contract, saves it to Storage/Firestore, and sends it to WhatsApp.
+ */
+export const purchaseOfficeItemWithContract = functions
+  .runWith({ timeoutSeconds: 60, memory: '512MB' })
+  .https.onRequest((req, res) => {
+    cors(req, res, async () => {
+      if (req.method === 'OPTIONS') {
+        res.status(204).send('');
+        return;
+      }
+      if (req.method !== 'POST') {
+        res.status(405).json({ success: false, error: 'Method not allowed' });
+        return;
+      }
+      try {
+        const body = req.body || {};
+        const tenantId = String(body.tenantId || '').trim().toLowerCase();
+        const kind = String(body.kind || '') as 'bundle' | 'agent' | 'office_rent' | 'overtime_pack';
+        const itemId = String(body.itemId || '').trim();
+        const signatureDataUrl = body.signatureDataUrl ? String(body.signatureDataUrl) : undefined;
+        const enableOvertime = typeof body.enableOvertime === 'boolean' ? body.enableOvertime : undefined;
+
+        if (!tenantId || !kind || !itemId) {
+          res.status(400).json({ success: false, error: 'Missing tenantId, kind, or itemId' });
+          return;
+        }
+
+        const result = await purchaseOfficeOrAgent({
+          db,
+          tenantId,
+          kind,
+          itemId,
+          signatureDataUrl,
+          enableOvertime,
+        });
+        res.status(200).json(result);
+      } catch (err: any) {
+        const msg = err?.message || String(err);
+        const status = msg.startsWith('INSUFFICIENT_BALANCE') ? 402 : msg.startsWith('MISSING_DEPENDENCY') ? 400 : 500;
+        res.status(status).json({ success: false, error: msg });
+      }
+    });
+  });
+
+/**
+ * Processes a Kesher credit-card payment using Master Kesher credentials,
+ * tops up the tenant's wallet, and delivers a signed PDF contract/receipt to WhatsApp.
+ */
+export const kesherWalletTopup = functions
+  .runWith({ timeoutSeconds: 60, memory: '512MB' })
+  .https.onRequest((req, res) => {
+    cors(req, res, async () => {
+      if (req.method === 'OPTIONS') {
+        res.status(204).send('');
+        return;
+      }
+      if (req.method !== 'POST') {
+        res.status(405).json({ success: false, error: 'Method not allowed' });
+        return;
+      }
+      try {
+        const body = req.body || {};
+        const tenantId = String(body.tenantId || '').trim().toLowerCase();
+        const amountILS = Number(body.amountILS || 0);
+        const kesherPayload = body.kesherPayload || {};
+        const signatureDataUrl = body.signatureDataUrl ? String(body.signatureDataUrl) : undefined;
+        const purchaseDescriptionHe = body.purchaseDescriptionHe ? String(body.purchaseDescriptionHe) : undefined;
+
+        const result = await chargeKesherAndTopupWallet({
+          db,
+          tenantId,
+          amountILS,
+          kesherPayload,
+          signatureDataUrl,
+          purchaseDescriptionHe,
+        });
+        res.status(result.success ? 200 : 402).json(result);
+      } catch (err: any) {
+        console.error('[kesherWalletTopup] Error:', err);
+        res.status(500).json({ success: false, error: err?.message || String(err) });
+      }
+    });
+  });
+
+/**
+ * Toggles automatic overtime approval for a hired digital employee.
+ */
+export const toggleAgentOvertime = functions.https.onRequest((req, res) => {
+  cors(req, res, async () => {
+    if (req.method === 'OPTIONS') {
+      res.status(204).send('');
+      return;
+    }
+    if (req.method !== 'POST') {
+      res.status(405).json({ success: false, error: 'Method not allowed' });
+      return;
+    }
+    try {
+      const body = req.body || {};
+      const tenantId = String(body.tenantId || '').trim().toLowerCase();
+      const agentId = String(body.agentId || '').trim() as AgentId;
+      const overtimeEnabled = Boolean(body.overtimeEnabled);
+
+      if (!tenantId || !agentId) {
+        res.status(400).json({ success: false, error: 'Missing tenantId or agentId' });
+        return;
+      }
+
+      const rosterRef = db.collection('tenants').doc(tenantId).collection('settings').doc('staff_roster');
+      const snap = await rosterRef.get();
+      if (!snap.exists || !snap.data()?.hiredAgents?.[agentId]) {
+        res.status(404).json({ success: false, error: 'העובד אינו מגויס במשרד זה' });
+        return;
+      }
+
+      await rosterRef.set(
+        {
+          hiredAgents: {
+            [agentId]: {
+              ...snap.data()!.hiredAgents[agentId],
+              overtimeEnabled,
+            },
+          },
+          updatedAtIso: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+
+      res.status(200).json({ success: true, agentId, overtimeEnabled });
+    } catch (err: any) {
+      console.error('[toggleAgentOvertime] Error:', err);
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+});
+
+/**
+ * Daily automated office billing, 3-day renewal WhatsApp warning, and zero-balance suspension.
+ */
+export const dailyOfficeBillingCron = functions.pubsub
+  .schedule('every 24 hours')
+  .timeZone('Asia/Jerusalem')
+  .onRun(async () => {
+    const summary = await runDailyBillingAndLifecycleCron(db);
+    console.log('[dailyOfficeBillingCron] Completed:', summary);
+  });
+
+
 
 
 

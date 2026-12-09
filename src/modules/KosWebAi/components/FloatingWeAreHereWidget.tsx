@@ -67,12 +67,7 @@ export const FloatingWeAreHereWidget: React.FC<FloatingWeAreHereWidgetProps> = (
     return () => window.removeEventListener('kosun_tenant_auth_changed', syncTenantAuth);
   }, [tenantId]);
 
-  const isUserLoggedIn = isFirebaseAuthed || isTenantAuthed;
-
   const widgetSettings = pageConfigSettings?.floatingContactWidget || {};
-
-  // Hide the "אנחנו כאן" floating widget whenever a user/admin is logged in (unless actively editing the page)
-  if (isUserLoggedIn && !isEditing) return null;
 
   // Check if widget is enabled (default to true per user spec)
   const isEnabled = widgetSettings.enabled !== false;

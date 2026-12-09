@@ -1,0 +1,845 @@
+{
+    "schemaVersion": "1.0",
+    "workerId": "itay_reception",
+    "fallbackAnswerId": "a_fallback",
+    "answers": [
+        {
+            "id": "a_01",
+            "questionId": "q_01",
+            "heatScore": 3,
+            "heatDeltaOnView": 1,
+            "keywords": ["מערכת", "משרד דיגיטלי", "נכסים"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "זה ממש לא צ'אטבוט רגיל שעונה טקסט ונעלם. זה משרד דיגיטלי חי עם צוות עובדים שמייצרים בפועל דפי נחיתה, מיתוג, סריקות שוק, ניהול לידים וגבייה — וכל פעולה הופכת לנכס שנשמר אצלך."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "כמו שהסברתי על המשרד הדיגיטלי, ",
+                    "textHe": "במקום להסתפק בתשובות טקסט, איתי והצוות מפעילים כלים עסקיים אמיתיים בכתובת האישית שלך (name.kosun.pro)."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_01_1", "labelHe": "מה נשאר אצלי בסוף השיחה?", "cardType": "question", "nextQuestionId": "q_03", "targetHeatScore": 4 },
+                { "id": "fc_01_2", "labelHe": "מה אפשר לנסות בחינם עכשיו?", "cardType": "question", "nextQuestionId": "q_04", "targetHeatScore": 7 }
+            ]
+        },
+        {
+            "id": "a_02",
+            "questionId": "q_02",
+            "heatScore": 4,
+            "heatDeltaOnView": 1,
+            "keywords": ["ניתוב", "צוות", "איתי לוי"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "greeting", "imageSlotKey": "greeting" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "איתי לוי הוא פקיד הקבלה ומנהל המשרד: הוא מקבל את הפנייה, מרכז את התמונה המלאה, ומנתב בלחיצה למומחה הנכון — סוכן המיתוג, סוכן ה-CRM, מנהל החשבון או מנהל הפרויקטים."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "בהמשך לתפקיד של איתי במשרד, ",
+                    "textHe": "אתה לא צריך לעבוד מול כל עובד בנפרד אם לא בא לך — איתי שומר על הסדר ומעביר את ההקשר המלא ביניהם."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_02_1", "labelHe": "מה כלול בחבילות הצוות?", "cardType": "question", "nextQuestionId": "q_08", "targetHeatScore": 8 },
+                { "id": "fc_02_2", "labelHe": "אפשר להתחיל קטן ולשדרג?", "cardType": "question", "nextQuestionId": "q_30", "targetHeatScore": 9 }
+            ]
+        },
+        {
+            "id": "a_03",
+            "questionId": "q_03",
+            "heatScore": 5,
+            "heatDeltaOnView": 1,
+            "keywords": ["נכס", "אינטראקציה", "תוצר"],
+            "answerExpression": "enthusiastic",
+            "expressionVariants": [
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "במערכות רגילות שיחה מסתיימת ונשכחת. בקושאן כל שיחה או פלייר הופכים לנכס חי: עמוד נחיתה פעיל, מסמך סריקת שוק, ערכת מיתוג, או הסכם PDF חתום — והכול נשמר במשרד שלך."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "מעבר לרעיון של נכס דיגיטלי, ",
+                    "textHe": "כל דף, ליד וחוזה שנולדים משיחה עם העובדים נשארים זמינים ומניבים לך תוצאות גם כשהמשרד סגור."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_03_1", "labelHe": "בוא נבנה עמוד נחיתה לדוגמה", "cardType": "quick_action", "quickActionId": "qa_landing_asset", "targetHeatScore": 8 },
+                { "id": "fc_03_2", "labelHe": "האם הנכסים נשארים בבעלותי?", "cardType": "question", "nextQuestionId": "q_28", "targetHeatScore": 7 }
+            ]
+        },
+        {
+            "id": "a_04",
+            "questionId": "q_04",
+            "heatScore": 7,
+            "heatDeltaOnView": 2,
+            "keywords": ["חינם", "אורח", "בדיקה"],
+            "answerExpression": "enthusiastic",
+            "expressionVariants": [
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+                { "expression": "closing", "imageSlotKey": "closing" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "ברגע שנרשמים (בלי להזין אשראי) כרטיס הביקור הדיגיטלי שלך כבר נוצר אוטומטית, ואתה מקבל 100 מטבעות להתנסות. איתם תוכל לבנות את המיתוג לעסק, אתר שמציג את השירותים שלך, אוטומציות בוואטסאפ או מערכת ניהול לקוחות וגבייה."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "חוץ מההתנסות הפתוחה כאן באורח, ",
+                    "textHe": "הדרך המהירה ביותר לראות את המשרד בפעולה היא להתחבר ולקבל מיד 100 מטבעות להתחלה."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_04_1", "labelHe": "איך מממשים את ה-100 מטבעות?", "cardType": "question", "nextQuestionId": "q_05", "targetHeatScore": 9 },
+                { "id": "fc_04_2", "labelHe": "נסה עכשיו סריקת שוק ומתחרים", "cardType": "quick_action", "quickActionId": "qa_market_intel", "targetHeatScore": 8 }
+            ]
+        },
+        {
+            "id": "a_05",
+            "questionId": "q_05",
+            "heatScore": 9,
+            "heatDeltaOnView": 2,
+            "keywords": ["100 מטבעות", "ללא אשראי", "וואטסאפ"],
+            "answerExpression": "closing",
+            "expressionVariants": [
+                { "expression": "closing", "imageSlotKey": "closing" },
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "פשוט לוחצים על 'התחברות' ומאמתים מספר וואטסאפ — כרטיס הביקור שלך נוצר מיד, ובחשבון מחכים לך 100 מטבעות מתנה (בלי אשראי). איתם תוכל להתחיל במיתוג, אתר שירותים, אוטומציות וואטסאפ או ניהול לקוחות וחשבוניות."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "כמו שציינתי לגבי המענק, ",
+                    "textHe": "תוך פחות מדקה יש לך משרד פעיל עם 100 מטבעות לניסיון, בלי התחייבות ובלי אשראי."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_05_1", "labelHe": "התחבר וקבל 100 מטבעות עכשיו", "cardType": "action_auth", "targetHeatScore": 10 },
+                { "id": "fc_05_2", "labelHe": "כמה עולה המשרד אחרי ההיכרות?", "cardType": "question", "nextQuestionId": "q_06", "targetHeatScore": 8 }
+            ]
+        },
+        {
+            "id": "a_06",
+            "questionId": "q_06",
+            "heatScore": 7,
+            "heatDeltaOnView": 1,
+            "keywords": ["89", "שכירות משרד", "עובד"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "empathy", "imageSlotKey": "empathy" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "שכירות המשרד הדיגיטלי (89 ש\"ח/חודש) היא התשתית שלך: סאב-דומיין name.kosun.pro, כרטיס ביקור חי, משרד ניהול ו-1GB אחסון. מעליה אתה מגייס רק את העובדים המקצועיים שאתה צריך — או בוחר חבילה שכבר כוללת אותם בהנחה."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "לגבי החלוקה בין המשרד לעובדים, ",
+                    "textHe": "המשרד הוא הבית הדיגיטלי של העסק, והעובדים הם אנשי המקצוע שעובדים בתוכו עבורך."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_06_1", "labelHe": "איזו חבילה הכי משתלמת לי?", "cardType": "question", "nextQuestionId": "q_08", "targetHeatScore": 8 },
+                { "id": "fc_06_2", "labelHe": "פתח משרד בסיס (89 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "office_base", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_07",
+            "questionId": "q_07",
+            "heatScore": 7,
+            "heatDeltaOnView": 1,
+            "keywords": ["חובה", "89", "בסיס"],
+            "answerExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "כן, המשרד הדיגיטלי (89 ש\"ח) הוא בסיס החובה כי בו יושבים הדומיין, האחסון והניהול של כל הנכסים. עם זאת, אם תבחר חבילה כמו Starter (249 ש\"ח) — שכירות המשרד כבר כלולה בפנים במחיר מוזל."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "בהמשך לשאלה על התשלום החודשי, ",
+                    "textHe": "אין שום התחייבות מתמשכת, והחבילות חוסכות לך כסף לעומת גיוס נפרד של משרד + עובד."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_07_1", "labelHe": "הראה לי את חבילות המשרד", "cardType": "question", "nextQuestionId": "q_08", "targetHeatScore": 8 },
+                { "id": "fc_07_2", "labelHe": "איך מבטלים אם אני רוצה לעצור?", "cardType": "question", "nextQuestionId": "q_10", "targetHeatScore": 8 }
+            ]
+        },
+        {
+            "id": "a_08",
+            "questionId": "q_08",
+            "heatScore": 8,
+            "heatDeltaOnView": 2,
+            "keywords": ["Starter", "Growth", "Pro", "All-In"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "closing", "imageSlotKey": "closing" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "לעסק שרק בונה נוכחות: Starter (249 ש\"ח) כוללת משרד + סוכן מיתוג. אם חשובים לך גם דפי נחיתה ולידים בוואטסאפ: Growth (379 ש\"ח). לעסק שרוצה קו וואטסאפ פרטי וסליקה: Pro (649 ש\"ח). ולכל 7 העובדים: All-In (949 ש\"ח)."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "כדי לחדד את הבחירה בין החבילות: ",
+                    "textHe": "רוב העסקים המתחילים לוקחים Starter או Growth, ותמיד אפשר לשדרג בלחיצה בלי לאבד אף נכס."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_08_1", "labelHe": "גייס חבילת Starter (249 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "starter", "targetHeatScore": 10 },
+                { "id": "fc_08_2", "labelHe": "גייס חבילת Growth (379 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "growth", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_09",
+            "questionId": "q_09",
+            "heatScore": 7,
+            "heatDeltaOnView": 1,
+            "keywords": ["יתרה", "ללא מינוס", "ארנק"],
+            "answerExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "בקושאן אין כניסה למינוס ואין הפתעות בחיוב. אם היתרה בארנק נגמרת, המשרד עובר למצב התראה והנכסים שלך שמורים בבטחה — עד שתטען מחדש דרך קשר לפי הרצון שלך."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "לגבי הגנת היתרה שדיברנו עליה, ",
+                    "textHe": "אתה שולט ב-100% בתקציב — שום חיוב לא יורד אוטומטית בלי אישור שלך."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_09_1", "labelHe": "איך מבטלים או מקפיאים עובד?", "cardType": "question", "nextQuestionId": "q_10", "targetHeatScore": 8 },
+                { "id": "fc_09_2", "labelHe": "התחבר וקבל 100 מטבעות מתנה", "cardType": "action_auth", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_10",
+            "questionId": "q_10",
+            "heatScore": 8,
+            "heatDeltaOnView": 2,
+            "keywords": ["ללא התחייבות", "הקפאה", "הסכם"],
+            "answerExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "closing", "imageSlotKey": "closing" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "החתימה הדיגיטלית מתעדת את מה שהזמנת לאותו חודש בלבד (נשלח אליך כ-PDF לוואטסאפ), בלי כבילה לשנה. אפשר להקפיא עובד או להפסיק בכל סוף חודש, וכל המסמכים והנכסים נשארים שלך."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "בהקשר של חופש הפעולה בהסכם: ",
+                    "textHe": "הכוח תמיד אצלך — אין קנסות יציאה ואין חיובים נסתרים."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_10_1", "labelHe": "הנכסים נשארים אצלי אם עוזבים?", "cardType": "question", "nextQuestionId": "q_28", "targetHeatScore": 8 },
+                { "id": "fc_10_2", "labelHe": "התחבר לפתיחת משרד ללא התחייבות", "cardType": "action_auth", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_11",
+            "questionId": "q_11",
+            "heatScore": 7,
+            "heatDeltaOnView": 1,
+            "keywords": ["סוכן מיתוג", "לוגו", "דפים"],
+            "answerExpression": "enthusiastic",
+            "expressionVariants": [
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "הוא מבצע בפועל: מפיק שפה חזותית, פלטת צבעים, תמונות אווירה, ובונה דפי תדמית מלאים שנפרסים ישירות באתר שלך. החבילה שלו כוללת עד 80 פעולות תוכן ועיצוב, עד 20 תמונות איכות ו-2GB אחסון מדיה."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "מעבר לרעיונות טקסט, ",
+                    "textHe": "סוכן המיתוג מעצב ופורס דפים חיים מוכנים לשיתוף עם הלקוחות שלך."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_11_1", "labelHe": "נסה עכשיו שדרוג שפה חזותית", "cardType": "quick_action", "quickActionId": "qa_visual_brand", "targetHeatScore": 8 },
+                { "id": "fc_11_2", "labelHe": "גייס חבילת Starter עם סוכן מיתוג", "cardType": "action_ceremony", "ceremonyItemId": "starter", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_12",
+            "questionId": "q_12",
+            "heatScore": 8,
+            "heatDeltaOnView": 2,
+            "keywords": ["עמוד נחיתה", "מהיר", "פלייר"],
+            "answerExpression": "enthusiastic",
+            "expressionVariants": [
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+                { "expression": "closing", "imageSlotKey": "closing" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "בתוך שניות עד דקה! אתה נותן רעיון קצר, קהל יעד או פלייר — והמערכת מייצרת עמוד נחיתה ממיר עם הצעת ערך, טופס השארת פרטים ומבנה מוכן לפרסום."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "כמו שאמרתי על קצב הבנייה: ",
+                    "textHe": "במקום לחכות שבועות למעצב, תוכל לבדוק דף חי עוד היום."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_12_1", "labelHe": "הפעל בניית עמוד נחיתה עכשיו", "cardType": "quick_action", "quickActionId": "qa_landing_asset", "targetHeatScore": 9 },
+                { "id": "fc_12_2", "labelHe": "איך נאספים הלידים מהטופס?", "cardType": "question", "nextQuestionId": "q_16", "targetHeatScore": 8 }
+            ]
+        },
+        {
+            "id": "a_13",
+            "questionId": "q_13",
+            "heatScore": 6,
+            "heatDeltaOnView": 1,
+            "keywords": ["סריקת שוק", "מתחרים", "מחקר"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "listening", "imageSlotKey": "listening" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "המערכת מנתחת את תחום העיסוק שלך, משווה הצעות ערך של מתחרים דומים ומזהה פערים שאפשר לנצל מיד כדי לבדל את העסק שלך — והכול מותאם לשוק המקומי."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "בנוסף ליכולת ההשוואה שציינתי, ",
+                    "textHe": "התוצאה נכתבת מיד כהמלצות מעשיות שאפשר להפוך לעמוד נחיתה בלחיצה."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_13_1", "labelHe": "הרץ סריקת שוק על העסק שלי", "cardType": "quick_action", "quickActionId": "qa_market_intel", "targetHeatScore": 8 },
+                { "id": "fc_13_2", "labelHe": "מי אחראי על הלידים והוואטסאפ?", "cardType": "question", "nextQuestionId": "q_16", "targetHeatScore": 7 }
+            ]
+        },
+        {
+            "id": "a_14",
+            "questionId": "q_14",
+            "heatScore": 6,
+            "heatDeltaOnView": 1,
+            "keywords": ["מנהל מוצר", "מנהל פרויקטים", "ניהול"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "greeting", "imageSlotKey": "greeting" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "מנהל המוצר (133 ש\"ח) בונה לך קטלוג מוצרים, חבילות תמחור והצעות ערך מדויקות (עד 200 פעולות). מנהל הפרויקטים (111 ש\"ח) עוקב אחרי משימות, לוחות זמנים ותזכורות מול לקוחות וספקים (עד 500 עדכונים)."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "במילים פשוטות לגבי שני המנהלים: ",
+                    "textHe": "אחד דואג שמה שאתה מוכר ייראה ויתומחר נכון, והשני דואג שמה שהבטחת יבוצע בזמן."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_14_1", "labelHe": "מה כוללת חבילת ה-All-In?", "cardType": "question", "nextQuestionId": "q_08", "targetHeatScore": 8 },
+                { "id": "fc_14_2", "labelHe": "אפשר להוסיף עובדים בהדרגה?", "cardType": "question", "nextQuestionId": "q_30", "targetHeatScore": 9 }
+            ]
+        },
+        {
+            "id": "a_15",
+            "questionId": "q_15",
+            "heatScore": 6,
+            "heatDeltaOnView": 1,
+            "keywords": ["מכסה", "שעות נוספות", "תקציב"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "empathy", "imageSlotKey": "empathy" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "אתה שולט בזה! בכל עובד יש מתג 'שעות נוספות' לבחירתך. אם המתג כבוי, העבודה עוצרת ב-100% מכסה בלי לחייב שקל נוסף; אם הדלקת אותו או רכשת בנק שעות נוספות (החל מ-74 ש\"ח + 5GB), העובד ממשיך לעבוד ברצף."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "בהמשך לנושא המכסות, ",
+                    "textHe": "שום חיוב חריג לא קורה מאחורי גבך — רק אם אישרת שעות נוספות."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_15_1", "labelHe": "כמה אחסון כלול במשרד?", "cardType": "question", "nextQuestionId": "q_27", "targetHeatScore": 6 },
+                { "id": "fc_15_2", "labelHe": "פתח משרד עם 100 מטבעות מתנה", "cardType": "action_auth", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_16",
+            "questionId": "q_16",
+            "heatScore": 7,
+            "heatDeltaOnView": 1,
+            "keywords": ["CRM", "מוקדנית פרטית", "וואטסאפ"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "סוכן ה-CRM (141 ש\"ח) בונה דפי נחיתה, אוסף לידים ומפעיל אוטומציות דרך מרכזיית קושאן (עד 800 פעולות). מוקדנית הוואטסאפ הפרטית (185 ש\"ח, תוסף לסוכן ה-CRM) מחברת קו וואטסאפ עסקי ייעודי משלך לשידורים, סטטוסים ומענה ישיר."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "החלוקה ביניהם פשוטה: ",
+                    "textHe": "סוכן ה-CRM מנהל את הלידים והטפסים, והמוקדנית הפרטית מביאה את הקו העסקי הייעודי שלך."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_16_1", "labelHe": "אפשר לחבר מספר וואטסאפ קיים?", "cardType": "question", "nextQuestionId": "q_17", "targetHeatScore": 8 },
+                { "id": "fc_16_2", "labelHe": "איך עובדת הסליקה והקבלות?", "cardType": "question", "nextQuestionId": "q_18", "targetHeatScore": 8 }
+            ]
+        },
+        {
+            "id": "a_17",
+            "questionId": "q_17",
+            "heatScore": 7,
+            "heatDeltaOnView": 1,
+            "keywords": ["מספר קיים", "היסטוריה", "וואטסאפ"],
+            "answerExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "בחיבור מוקדנית הוואטסאפ הפרטית ניתן להגדיר קו עסקי ייעודי בלי לשבש את העבודה השוטפת שלך. חשוב לוודא בתהליך החיבור אם משייכים מספר עסקי חדש או קיים כדי לשמור על רציפות ההיסטוריה."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "לגבי שמירה על היסטוריית הוואטסאפ, ",
+                    "textHe": "השיחות החדשות מתועדות אוטומטית ב-CRM שלך, כך שכל ליד נשמר מסודר מהרגע הראשון."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_17_1", "labelHe": "אילו פקודות וואטסאפ יש?", "cardType": "question", "nextQuestionId": "q_20", "targetHeatScore": 6 },
+                { "id": "fc_17_2", "labelHe": "בדוק את חבילת Pro עם מוקדנית", "cardType": "action_ceremony", "ceremonyItemId": "pro", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_18",
+            "questionId": "q_18",
+            "heatScore": 8,
+            "heatDeltaOnView": 2,
+            "keywords": ["קשר", "סליקה", "קבלות"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "closing", "imageSlotKey": "closing" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "מנהל החשבון והגבייה (111 ש\"ח, עד 500 פעולות) מתחבר לסליקת 'קשר', מאפשר להוסיף תשלום ישירות לעמודים, לשלוח קישורי גבייה ולהפיק קבלות אוטומטיות על כל תקבול."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "כמו שהזכרתי על מנהל החשבון, ",
+                    "textHe": "הוא סוגר לך את המעגל מליד לתשלום ולקבלה בלי שתצטרך להפיק מסמכים ידנית."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_18_1", "labelHe": "איזו חבילה כוללת גם סליקה?", "cardType": "question", "nextQuestionId": "q_08", "targetHeatScore": 9 },
+                { "id": "fc_18_2", "labelHe": "התחבר לפתיחת משרד עם 100 מטבעות", "cardType": "action_auth", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_19",
+            "questionId": "q_19",
+            "heatScore": 6,
+            "heatDeltaOnView": 1,
+            "keywords": ["דומיין", "kosun.pro", "כתובת"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "greeting", "imageSlotKey": "greeting" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "ביום הראשון אתה מקבל מיד כתובת מקצועית מהירה על name.kosun.pro בלי כאב ראש של שרתים. בהמשך ניתן לחבר דומיין אישי משלך כך שהכול יפנה לנכסים שלך."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "לגבי כתובת האתר, ",
+                    "textHe": "היתרון של name.kosun.pro הוא שהמשרד והדפים שלך עולים לאוויר בדקה הראשונה בלי הגדרות DNS."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_19_1", "labelHe": "בוא נבנה דף נחיתה לדוגמה", "cardType": "quick_action", "quickActionId": "qa_landing_asset", "targetHeatScore": 8 },
+                { "id": "fc_19_2", "labelHe": "פתח משרד עם 100 מטבעות", "cardType": "action_auth", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_20",
+            "questionId": "q_20",
+            "heatScore": 6,
+            "heatDeltaOnView": 1,
+            "keywords": ["פקודות", "וואטסאפ", "שפה טבעית"],
+            "answerExpression": "enthusiastic",
+            "expressionVariants": [
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+                { "expression": "greeting", "imageSlotKey": "greeting" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "יש מילות קיצור מהירות כמו 'תפריט', 'מצב משרד', 'צור עמוד', 'מחקר שוק' או 'קישור תשלום' — אבל אתה ממש לא חייב לשנן אותן. אפשר לכתוב חופשי בעברית טבעית והצוות מבין ומבצע."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "בקשר להפעלה בוואטסאפ: ",
+                    "textHe": "כותבים או מקליטים הודעה רגילה, והעובד המתאים מתרגם אותה לפעולה במשרד."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_20_1", "labelHe": "קבל 100 מטבעות חינם בוואטסאפ", "cardType": "action_auth", "targetHeatScore": 10 },
+                { "id": "fc_20_2", "labelHe": "מה ההבדל בין CRM למוקדנית?", "cardType": "question", "nextQuestionId": "q_16", "targetHeatScore": 7 }
+            ]
+        },
+        {
+            "id": "a_21",
+            "questionId": "q_21",
+            "heatScore": 7,
+            "heatDeltaOnView": 1,
+            "keywords": ["סקירת נכסים", "בעל משרד", "אורח"],
+            "answerExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "closing", "imageSlotKey": "closing" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "מסך 'סקירת הנכסים ויתרת המשרד' מציג מידע עסקי רגיש: יתרת שקלים, אחוזי ניצול עובדים וחוזי PDF חתומים. כדי לשמור על הפרטיות, הוא נפתח ברגע שמתחברים ופותחים משרד אישי (עם 100 מטבעות היכרות)."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "כמו שהסברתי על סקירת הנכסים: ",
+                    "textHe": "ברגע שתתחבר בוואטסאפ, הנתונים של המשרד האישי שלך יופיעו שם באופן מלא."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_21_1", "labelHe": "התחבר לפתיחת סקירת הנכסים שלך", "cardType": "action_auth", "targetHeatScore": 10 },
+                { "id": "fc_21_2", "labelHe": "איך הנתונים מופרדים מעסקים אחרים?", "cardType": "question", "nextQuestionId": "q_29", "targetHeatScore": 7 }
+            ]
+        },
+        {
+            "id": "a_22",
+            "questionId": "q_22",
+            "heatScore": 3,
+            "heatDeltaOnView": 1,
+            "keywords": ["קול", "השתקה", "וידאו", "שמע"],
+            "answerExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "דפדפנים בנייד משתיקים וידאו כברירת מחדל עד ללחיצה יזומה. לחץ על אייקון הרמקול שעל מסך הווידאו כדי לבטל השתקה (Unmute), וודא שעוצמת המדיה במכשיר פתוחה."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "לגבי השמע בווידאו: ",
+                    "textHe": "לחיצה אחת על אייקון הרמקול פותחת את הקול של איתי ושל שאר העובדים."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_22_1", "labelHe": "מה אפשר לנסות בחינם במצב אורח?", "cardType": "question", "nextQuestionId": "q_04", "targetHeatScore": 7 },
+                { "id": "fc_22_2", "labelHe": "מה המחירים והחבילות?", "cardType": "question", "nextQuestionId": "q_08", "targetHeatScore": 8 }
+            ]
+        },
+        {
+            "id": "a_23",
+            "questionId": "q_23",
+            "heatScore": 4,
+            "heatDeltaOnView": 1,
+            "keywords": ["מיקרופון", "הרשאות", "דיבור"],
+            "answerExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "listening", "imageSlotKey": "listening" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "בדוק שני דברים: 1) שאישרת הרשאת מיקרופון לדפדפן (בסרגל הכתובת למעלה), 2) שאתה גולש בדפדפן תומך זיהוי דיבור בעברית (כמו Chrome). תמיד אפשר גם להקליד ישירות בתיבת הטקסט."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "אם המיקרופון עדיין לא מגיב, ",
+                    "textHe": "כתיבה מהירה בתיבת השאלות או לחיצה על הכרטיסיות למטה תיתן לך תשובה מיידית."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_23_1", "labelHe": "נסה בניית עמוד נחיתה בכתיבה", "cardType": "quick_action", "quickActionId": "qa_landing_asset", "targetHeatScore": 7 },
+                { "id": "fc_23_2", "labelHe": "איך מתחברים עם 100 מטבעות?", "cardType": "question", "nextQuestionId": "q_05", "targetHeatScore": 9 }
+            ]
+        },
+        {
+            "id": "a_24",
+            "questionId": "q_24",
+            "heatScore": 4,
+            "heatDeltaOnView": 1,
+            "keywords": ["שגיאה", "תקשורת", "שמירה"],
+            "answerExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "הצוות שומר תהליכי עבודה מקומית ובשרת כדי שלא תאבד התקדמות. אם היה רגע של עומס תקשורת, נסה לשלוח שוב או לבחור אחת מכרטסיות הפעולה המיידיות."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "בנוגע לשמירת המידע: ",
+                    "textHe": "במשרד האישי שלך כל שיחה והתקדמות נשמרות אוטומטית בתיק העסק."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_24_1", "labelHe": "התחבר לשמירת כל השיחות במשרד", "cardType": "action_auth", "targetHeatScore": 9 },
+                { "id": "fc_24_2", "labelHe": "מה כלול במשרד הדיגיטלי?", "cardType": "question", "nextQuestionId": "q_06", "targetHeatScore": 6 }
+            ]
+        },
+        {
+            "id": "a_25",
+            "questionId": "q_25",
+            "heatScore": 6,
+            "heatDeltaOnView": 1,
+            "keywords": ["ניהול מלא", "Back Office", "הרשאות"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "empathy", "imageSlotKey": "empathy" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "התחברות רגילה מזהה אותך כליד רשום, אבל גישה למסך ה'ניהול מלא' (Back Office) נפתחת רק אחרי שיש לך משרד (Tenant) פעיל המשויך לחשבון שלך."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "כדי שיופיע כפתור הניהול המלא: ",
+                    "textHe": "ברגע שמגדירים את המשרד האישי שלך (name.kosun.pro), כל פאנל הניהול נפתח אוטומטית."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_25_1", "labelHe": "פתח עכשיו את המשרד האישי (89 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "office_base", "targetHeatScore": 10 },
+                { "id": "fc_25_2", "labelHe": "מה כולל המשרד הבסיסי?", "cardType": "question", "nextQuestionId": "q_06", "targetHeatScore": 7 }
+            ]
+        },
+        {
+            "id": "a_26",
+            "questionId": "q_26",
+            "heatScore": 6,
+            "heatDeltaOnView": 1,
+            "keywords": ["פרטיות", "מידע", "סודיות"],
+            "answerExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "התוצרים שאתה מייצר במשרד הפרטי שלך משויכים אך ורק לטננט שלך ולא חשופים ללקוחות אחרים. במצב אורח מומלץ להזין תיאור כללי של העסק, וכשתתחבר תקבל סביבה מבודדת ומאובטחת."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "בהמשך לנושא הפרטיות, ",
+                    "textHe": "כל עסק מקבל משרד מבודד משלו עם הפרדת נתונים מלאה."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_26_1", "labelHe": "איך הנתונים מופרדים מעסקים אחרים?", "cardType": "question", "nextQuestionId": "q_29", "targetHeatScore": 7 },
+                { "id": "fc_26_2", "labelHe": "פתח סביבה פרטית עם 100 מטבעות", "cardType": "action_auth", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_27",
+            "questionId": "q_27",
+            "heatScore": 5,
+            "heatDeltaOnView": 1,
+            "keywords": ["אחסון", "1GB", "5GB", "15GB"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "listening", "imageSlotKey": "listening" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "1GB כלול במשרד הבסיסי — זה מספיק בקלות לאתר תדמית, דפי נחיתה ומאות מסמכים ולידים. אם תייצר הרבה תמונות וידאו עם סוכן המיתוג (שמוסיף עוד 2GB), או תצטרך יותר, אפשר להוסיף 5GB או 15GB בבנק שעות ואחסון."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "לגבי נפח האחסון: ",
+                    "textHe": "רוב העסקים מתחילים עם 1GB–3GB ומרחיבים רק כשהספרייה השיווקית גדלה משמעותית."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_27_1", "labelHe": "כמה עולה סוכן המיתוג (עם +2GB)?", "cardType": "question", "nextQuestionId": "q_11", "targetHeatScore": 7 },
+                { "id": "fc_27_2", "labelHe": "האם הנכסים נשארים שלי אם אעזוב?", "cardType": "question", "nextQuestionId": "q_28", "targetHeatScore": 7 }
+            ]
+        },
+        {
+            "id": "a_28",
+            "questionId": "q_28",
+            "heatScore": 7,
+            "heatDeltaOnView": 1,
+            "keywords": ["בעלות", "נכסים", "לידים", "עזיבה"],
+            "answerExpression": "closing",
+            "expressionVariants": [
+                { "expression": "closing", "imageSlotKey": "closing" },
+                { "expression": "empathy", "imageSlotKey": "empathy" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "כן, ב-100%. כל לוגו, תמונה, חוזה PDF ורשימת לידים שנוצרו במשרד שלך שייכים לך ונשארים בבעלותך המלאה."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "כפי שציינתי לגבי הבעלות, ",
+                    "textHe": "המטרה של המערכת היא לצבור עבורך נכסים עסקיים שלך — לא לנעול אותך."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_28_1", "labelHe": "אפשר להתחיל קטן ולשדרג בהמשך?", "cardType": "question", "nextQuestionId": "q_30", "targetHeatScore": 9 },
+                { "id": "fc_28_2", "labelHe": "התחבר לפתיחת משרד עם 100 מטבעות", "cardType": "action_auth", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_29",
+            "questionId": "q_29",
+            "heatScore": 6,
+            "heatDeltaOnView": 1,
+            "keywords": ["הפרדת נתונים", "טננט", "אבטחה"],
+            "answerExpression": "explaining",
+            "expressionVariants": [
+                { "expression": "explaining", "imageSlotKey": "explaining" },
+                { "expression": "empathy", "imageSlotKey": "empathy" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "כל עסק מקבל טננט (Tenant) עצמאי עם מרחב נתונים, ארנק, חוזים ולידים משלו. אין ערבוב בין חשבונות — כל בקשה מאומתת מול המשרד הספציפי שלך."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "בנוסף להפרדת הטננטים, ",
+                    "textHe": "אפילו חוזי ה-PDF והגבייה מופקים ומשויכים ישירות למספר ולדומיין שלך בלבד."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_29_1", "labelHe": "הנכסים נשארים בבעלותי אם אעזוב?", "cardType": "question", "nextQuestionId": "q_28", "targetHeatScore": 8 },
+                { "id": "fc_29_2", "labelHe": "פתח משרד מאובטח עם 100 מטבעות", "cardType": "action_auth", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_30",
+            "questionId": "q_30",
+            "heatScore": 9,
+            "heatDeltaOnView": 2,
+            "keywords": ["הדרגה", "שדרוג", "מודולרי"],
+            "answerExpression": "closing",
+            "expressionVariants": [
+                { "expression": "closing", "imageSlotKey": "closing" },
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "בדיוק ככה זה בנוי! מתחילים מהמשרד הדיגיטלי (89 ש\"ח) או חבילת Starter, וברגע שהעסק גדל מוסיפים עובד בלחיצה (CRM, מוקדנית פרטית או מנהל חשבון) — הכול מתלבש מיד על אותם נכסים בלי לבנות כלום מחדש."
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "כמו שהזכרתי לגבי הצמיחה ההדרגתית: ",
+                    "textHe": "הצוות גדל יחד איתך — משדרגים רק כשמרגישים את התוצאה בפועל."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_30_1", "labelHe": "פתח משרד עם 100 מטבעות מתנה", "cardType": "action_auth", "targetHeatScore": 10 },
+                { "id": "fc_30_2", "labelHe": "בחר חבילת Starter (249 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "starter", "targetHeatScore": 10 }
+            ]
+        },
+        {
+            "id": "a_fallback",
+            "questionId": null,
+            "heatScore": 3,
+            "heatDeltaOnView": 0,
+            "keywords": [],
+            "answerExpression": "greeting",
+            "expressionVariants": [
+                { "expression": "greeting", "imageSlotKey": "greeting" },
+                { "expression": "listening", "imageSlotKey": "listening" }
+            ],
+            "variants": [
+                {
+                    "variantIndex": 0,
+                    "textHe": "שמח לעזור! כדי שאכוון אותך ישר לפתרון הנכון, ספר לי מה הכי דחוף לך לסדר בעסק כרגע — מיתוג, אתר שירותים, אוטומציות בוואטסאפ או ניהול לקוחות וגבייה?"
+                },
+                {
+                    "variantIndex": 1,
+                    "alreadyAnsweredBridgeHe": "בוא נמקד את זה יחד: ",
+                    "textHe": "בחר נושא מהכרטיסיות למטה ונתקדם מיד לצעד המעשי."
+                }
+            ],
+            "followUpCards": [
+                { "id": "fc_fb_1", "labelHe": "מה אפשר לנסות בחינם עכשיו?", "cardType": "question", "nextQuestionId": "q_04", "targetHeatScore": 7 },
+                { "id": "fc_fb_2", "labelHe": "כמה עולה ואיזו חבילה מתאימה לי?", "cardType": "question", "nextQuestionId": "q_08", "targetHeatScore": 8 },
+                { "id": "fc_fb_3", "labelHe": "קבל 100 מטבעות היכרות בוואטסאפ", "cardType": "action_auth", "targetHeatScore": 10 }
+            ]
+        }
+    ]
+}

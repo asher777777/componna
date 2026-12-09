@@ -91,6 +91,10 @@ const KosProjectsStandaloneView = React.lazy(() =>
   import('../modules/KosProjects').then((m) => ({ default: m.KosProjectsStandaloneView }))
 );
 
+const KosWorkersStandaloneView = React.lazy(() =>
+  import('../modules/KosWorkers').then((m) => ({ default: m.KosWorkersStandaloneView }))
+);
+
 export interface ModuleDefinition {
   id: string;
   name: string;
@@ -102,6 +106,14 @@ export interface ModuleDefinition {
 }
 
 export const REGISTERED_MODULES: ModuleDefinition[] = [
+  {
+    id: 'KosWorkers',
+    name: 'KosWorkers - העובדים הדיגיטליים והמשרד שלי',
+    description: 'חדר העובדים הדיגיטליים, חבילות המשרד, חתימת חוזי PDF על בלנק KOSUN, סליקת קשר והשמת עובדים מהתיקייה ללא קוד.',
+    component: KosWorkersStandaloneView,
+    route: '/workers',
+    collectionPrefix: 'kos_workers',
+  },
   {
     id: 'KosProjects',
     name: 'KosProjects - פרויקטים ותוכנית עבודה',

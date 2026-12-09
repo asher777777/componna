@@ -27,6 +27,8 @@ import { sanitizeSectionConfig } from './utils/sanitizeConfig';
 import { useTenantScope, ROOT_TENANT_ID } from '../../core/tenant';
 import { buildTenantPublicUrl } from '../../core/tenant/tenantResolver';
 import { KosunPageTransitionAnimationMini } from '../../components/Ui/KosunPageTransitionAnimationMini';
+import { CapabilitySlot } from '../../core/bridge/CapabilitySlot';
+import { KOSWORKERS_HUB_CAPABILITY } from '../../core/contracts';
 
 export interface PageBuilderRendererProps {
   config: PageBuilderConfig;
@@ -84,6 +86,29 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
     window.addEventListener('kosun_theme_changed', handleThemeChange);
     return () => window.removeEventListener('kosun_theme_changed', handleThemeChange);
   }, []);
+
+  // Pure KosWorkers Broadcast Mode: hide all PageBuilder sections/chrome and broadcast ONLY the agent/office
+  if (globalSettings?.officeBroadcast?.enabled) {
+    return (
+      <CapabilitySlot
+        name={KOSWORKERS_HUB_CAPABILITY}
+        props={{
+          initialOfficeScope:
+            globalSettings.officeBroadcast.officeScope ||
+            (globalSettings.officeBroadcast.workerId ? 'worker_office' : 'main_office'),
+          initialWorkerId: globalSettings.officeBroadcast.workerId || undefined,
+        }}
+        fallback={
+          <div
+            dir="rtl"
+            className="min-h-screen w-full bg-black text-slate-300 flex items-center justify-center text-sm"
+          >
+            טוען את משרד הסוכן...
+          </div>
+        }
+      />
+    );
+  }
 
   // Fallback cascade: page siteLogoUrl -> Brand DNA identity.logoUrl
   const effectiveLogoUrl = !logoLoadFailed ? (globalSettings.siteLogoUrl || brandLogoUrl || '') : '';
@@ -184,6 +209,9 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
 
           const regDef = SECTION_REGISTRY[sectionData.type as keyof typeof SECTION_REGISTRY];
           if (!regDef) return null;
+          if (sectionData.type === 'header' && (globalSettings as any)?.hideHeader && !isEditing) {
+            return null;
+          }
 
           const ViewComponent = regDef.viewComponent;
           const isFirst = index === 0;

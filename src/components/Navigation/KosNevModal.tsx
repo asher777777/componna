@@ -22,6 +22,7 @@ import {
   HardDrive,
   Accessibility,
   FolderKanban,
+  Users,
 } from 'lucide-react';
 import { getFirestore, doc, onSnapshot } from 'firebase/firestore';
 import { REGISTERED_MODULES } from '../../workbench/moduleRegistry';
@@ -214,6 +215,13 @@ export const MODULE_META_CONFIG: Record<string, {
     slogan: 'שיווק, גאנט וספקים במקום אחד',
     icon: FolderKanban,
   },
+  KosWorkers: {
+    hebrewName: 'העובדים והמשרד הדיגיטלי',
+    englishPrefix: 'KOS',
+    englishRest: 'WORKERS',
+    slogan: 'עובדים חיים, חוזים חתומים ונכסים',
+    icon: Users,
+  },
 };
 
 // Canonical preferred routes for each canonical module
@@ -243,6 +251,7 @@ export const CANONICAL_MODULE_ROUTES: Record<string, string> = {
   KosData: '/db-collections',
   KosAuth: '/auth-portal',
   KosProjects: '/projects',
+  KosWorkers: '/workers',
 };
 
 export interface KosNevModalProps {

@@ -17,6 +17,9 @@ const TenantSubdomainView = lazy(() =>
 const RootPublicHomePageView = lazy(() =>
   import('../../pages/RootPublicHomePageView').then((m) => ({ default: m.RootPublicHomePageView }))
 );
+const WhatsAppOnboardingPage = lazy(() =>
+  import('../../pages/WhatsAppOnboardingPage').then((m) => ({ default: m.WhatsAppOnboardingPage }))
+);
 
 export const TenantAppResolver: React.FC = () => {
   const location = useLocation();
@@ -266,6 +269,15 @@ export const TenantAppResolver: React.FC = () => {
       setTenantId(ROOT_TENANT_ID);
     }
   }, [db, setTenantId]);
+
+  // 0. WhatsApp Interactive Onboarding (/onboarding?token=...)
+  if (location.pathname === '/onboarding' || location.pathname === '/onboarding/') {
+    return (
+      <Suspense fallback={null}>
+        <WhatsAppOnboardingPage />
+      </Suspense>
+    );
+  }
 
   // 1. Subdomain View (Public Landing Page by default + Owner Admin Control Panel)
   // Subdomains NEVER enter WorkbenchApp!

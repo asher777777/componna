@@ -384,6 +384,11 @@ export const KosunUniversalDock: React.FC<KosunUniversalDockProps> = ({
     }
   }, [isAuthorized, internalIsEditing, isDashboardEditing]);
 
+  const currentPathLower = String(location.pathname || '').toLowerCase();
+  if (currentPathLower === '/workers' || currentPathLower.startsWith('/workers/')) {
+    return null;
+  }
+
   if (isGlobalFallback && hasExplicitDock) {
     return null;
   }

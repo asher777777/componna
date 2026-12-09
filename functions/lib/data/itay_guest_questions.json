@@ -1,0 +1,456 @@
+{
+    "schemaVersion": "1.0",
+    "workerId": "itay_reception",
+    "questions": [
+        {
+            "id": "q_01",
+            "category": "onboarding",
+            "canonicalQuestionHe": "מה אני בעצם רואה כאן? זה צ'אטבוט רגיל או מערכת שבאמת מבצעת עבודה?",
+            "heatScore": 2,
+            "keywords": ["צ'אטבוט", "בוט", "מערכת", "עבודה", "מה זה", "קושאן", "עושה"],
+            "negativeKeywords": ["וואטסאפ פרטי"],
+            "cooldownGroup": "concept_overview",
+            "questionExpression": "greeting",
+            "expressionVariants": [
+                { "expression": "greeting", "imageSlotKey": "greeting" },
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+            ],
+            "answerId": "a_01"
+        },
+        {
+            "id": "q_02",
+            "category": "onboarding",
+            "canonicalQuestionHe": "איך איתי לוי עובד מול שאר העובדים במשרד — הוא מעביר אותי אליהם או עושה הכול בעצמו?",
+            "heatScore": 3,
+            "keywords": ["איתי", "שאר העובדים", "צוות", "מעביר", "בעצמו", "עובדים", "משרד"],
+            "negativeKeywords": [],
+            "cooldownGroup": "team_routing",
+            "questionExpression": "listening",
+            "expressionVariants": [
+                { "expression": "listening", "imageSlotKey": "listening" },
+                { "expression": "greeting", "imageSlotKey": "greeting" }
+            ],
+            "answerId": "a_02"
+        },
+        {
+            "id": "q_03",
+            "category": "onboarding",
+            "canonicalQuestionHe": "מה הכוונה ב'אינטראקציה שהיא נכס'? מה נשאר אצלי אחרי שאני מסיים לדבר עם העובד?",
+            "heatScore": 4,
+            "keywords": ["אינטראקציה", "נכס", "נשאר", "תוצר", "שיחה", "דף", "נכסים"],
+            "negativeKeywords": ["אחסון"],
+            "cooldownGroup": "asset_methodology",
+            "questionExpression": "enthusiastic",
+            "expressionVariants": [
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_03"
+        },
+        {
+            "id": "q_04",
+            "category": "onboarding",
+            "canonicalQuestionHe": "אם אני עדיין במצב אורח ולא פתחתי משרד, מה אני יכול לנסות בחינם לפני שאני משלם?",
+            "heatScore": 7,
+            "keywords": ["אורח", "חינם", "לנסות", "התנסות", "בלי לשלם", "דמו", "פתוח"],
+            "negativeKeywords": ["תקלה"],
+            "cooldownGroup": "guest_trial",
+            "questionExpression": "enthusiastic",
+            "expressionVariants": [
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+                { "expression": "greeting", "imageSlotKey": "greeting" }
+            ],
+            "answerId": "a_04"
+        },
+        {
+            "id": "q_05",
+            "category": "onboarding",
+            "canonicalQuestionHe": "איך מממשים את מענק ההיכרות של 100 המטבעות בוואטסאפ, והאם צריך להזין אשראי?",
+            "heatScore": 9,
+            "keywords": ["100", "מטבעות", "מענק", "היכרות", "אשראי", "וואטסאפ", "מתנה"],
+            "negativeKeywords": [],
+            "cooldownGroup": "welcome_grant_100",
+            "questionExpression": "enthusiastic",
+            "expressionVariants": [
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+                { "expression": "closing", "imageSlotKey": "closing" }
+            ],
+            "answerId": "a_05"
+        },
+        {
+            "id": "q_06",
+            "category": "pricing",
+            "canonicalQuestionHe": "מה ההבדל בין 'שכירות המשרד הדיגיטלי' ב-89 ש\"ח לבין גיוס עובד בודד?",
+            "heatScore": 6,
+            "keywords": ["89", "שכירות", "משרד", "הבדל", "עובד בודד", "גיוס", "בסיס"],
+            "negativeKeywords": ["ביטול"],
+            "cooldownGroup": "pricing_structure",
+            "questionExpression": "listening",
+            "expressionVariants": [
+                { "expression": "listening", "imageSlotKey": "listening" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_06"
+        },
+        {
+            "id": "q_07",
+            "category": "pricing",
+            "canonicalQuestionHe": "האם חובה לשלם 89 ש\"ח בסיס כל חודש בנוסף לעובדים, או שאפשר לגייס רק עובד אחד?",
+            "heatScore": 7,
+            "keywords": ["חובה", "89", "בסיס", "בנוסף", "רק עובד", "כל חודש", "מחיר"],
+            "negativeKeywords": [],
+            "cooldownGroup": "pricing_structure",
+            "questionExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "listening", "imageSlotKey": "listening" }
+            ],
+            "answerId": "a_07"
+        },
+        {
+            "id": "q_08",
+            "category": "pricing",
+            "canonicalQuestionHe": "איזו חבילה הכי משתלמת לי לעסק קטן שרק מתחיל — Starter, Growth, Pro או All-In?",
+            "heatScore": 8,
+            "keywords": ["חבילה", "משתלמת", "עסק קטן", "starter", "growth", "pro", "all-in", "מחירים"],
+            "negativeKeywords": [],
+            "cooldownGroup": "bundles_comparison",
+            "questionExpression": "enthusiastic",
+            "expressionVariants": [
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_08"
+        },
+        {
+            "id": "q_09",
+            "category": "pricing",
+            "canonicalQuestionHe": "מה קורה אם נגמרת לי היתרה בארנק המשרד באמצע החודש? המערכת נכנסת למינוס או שהאתר יורד?",
+            "heatScore": 7,
+            "keywords": ["יתרה", "ארנק", "מינוס", "נגמר", "אתר יורד", "מוקפא", "חודש"],
+            "negativeKeywords": [],
+            "cooldownGroup": "wallet_safety",
+            "questionExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "listening", "imageSlotKey": "listening" }
+            ],
+            "answerId": "a_09"
+        },
+        {
+            "id": "q_10",
+            "category": "pricing",
+            "canonicalQuestionHe": "כתוב 'ללא התחייבות מתמשכת' — אם אני חותם על הסכם דיגיטלי, איך מבטלים או מקפיאים עובד בחודש הבא?",
+            "heatScore": 8,
+            "keywords": ["התחייבות", "הסכם", "חוזה", "מבטלים", "ביטול", "להקפיא", "חתימה"],
+            "negativeKeywords": [],
+            "cooldownGroup": "no_commitment_cancel",
+            "questionExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "closing", "imageSlotKey": "closing" }
+            ],
+            "answerId": "a_10"
+        },
+        {
+            "id": "q_11",
+            "category": "capabilities",
+            "canonicalQuestionHe": "סוכן המיתוג (178 ש\"ח) באמת יכול לבנות לי לוגו ודפים שלמים לאתר, או שהוא רק נותן רעיונות לטקסט?",
+            "heatScore": 6,
+            "keywords": ["מיתוג", "178", "לוגו", "דפים", "תמונות", "אתר", "עיצוב"],
+            "negativeKeywords": ["הוצאות"],
+            "cooldownGroup": "agent_branding",
+            "questionExpression": "listening",
+            "expressionVariants": [
+                { "expression": "listening", "imageSlotKey": "listening" },
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+            ],
+            "answerId": "a_11"
+        },
+        {
+            "id": "q_12",
+            "category": "capabilities",
+            "canonicalQuestionHe": "אם אני מעלה פלייר או כותב רעיון קצר ב'בניית עמוד נחיתה אוטונומי', כמה זמן לוקח לעמוד לעלות לאוויר?",
+            "heatScore": 7,
+            "keywords": ["פלייר", "עמוד נחיתה", "דף נחיתה", "לאוויר", "כמה זמן", "מהיר", "לידים"],
+            "negativeKeywords": [],
+            "cooldownGroup": "landing_page_speed",
+            "questionExpression": "enthusiastic",
+            "expressionVariants": [
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_12"
+        },
+        {
+            "id": "q_13",
+            "category": "capabilities",
+            "canonicalQuestionHe": "סריקת שוק ומתחרים בזמן אמת — מאיפה העובד מביא את הנתונים על המתחרים שלי, והאם המידע עדכני?",
+            "heatScore": 5,
+            "keywords": ["סריקת שוק", "מתחרים", "מחקר שוק", "נתונים", "עדכני", "זמן אמת"],
+            "negativeKeywords": [],
+            "cooldownGroup": "market_research",
+            "questionExpression": "listening",
+            "expressionVariants": [
+                { "expression": "listening", "imageSlotKey": "listening" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_13"
+        },
+        {
+            "id": "q_14",
+            "category": "capabilities",
+            "canonicalQuestionHe": "מנהל הפרויקטים ומנהל המוצר (111–133 ש\"ח) — איך הם עוזרים לי ביום-יום מול לקוחות וספקים?",
+            "heatScore": 5,
+            "keywords": ["מנהל פרויקטים", "מנהל מוצר", "111", "133", "משימות", "קטלוג", "ספקים"],
+            "negativeKeywords": ["סליקה"],
+            "cooldownGroup": "product_projects_agents",
+            "questionExpression": "listening",
+            "expressionVariants": [
+                { "expression": "listening", "imageSlotKey": "listening" },
+                { "expression": "greeting", "imageSlotKey": "greeting" }
+            ],
+            "answerId": "a_14"
+        },
+        {
+            "id": "q_15",
+            "category": "capabilities",
+            "canonicalQuestionHe": "מה קורה כשאני מגיע למכסת הפעולות החודשית של עובד? העבודה נעצרת או עוברת לשעות נוספות?",
+            "heatScore": 6,
+            "keywords": ["מכסה", "מכסת פעולות", "שעות נוספות", "נגמר", "80", "800", "נעצרת"],
+            "negativeKeywords": [],
+            "cooldownGroup": "overtime_quota",
+            "questionExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_15"
+        },
+        {
+            "id": "q_16",
+            "category": "integrations",
+            "canonicalQuestionHe": "מה ההבדל בין סוכן ה-CRM (141 ש\"ח) לבין 'מוקדנית הוואטסאפ הפרטית' (185 ש\"ח)?",
+            "heatScore": 7,
+            "keywords": ["crm", "141", "מוקדנית", "185", "וואטסאפ", "הבדל", "מרכזיה", "פרטי"],
+            "negativeKeywords": [],
+            "cooldownGroup": "whatsapp_crm_vs_private",
+            "questionExpression": "listening",
+            "expressionVariants": [
+                { "expression": "listening", "imageSlotKey": "listening" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_16"
+        },
+        {
+            "id": "q_17",
+            "category": "integrations",
+            "canonicalQuestionHe": "האם אני יכול לחבר את מספר הוואטסאפ העסקי הקיים שלי בלי לאבד את היסטוריית השיחות?",
+            "heatScore": 7,
+            "keywords": ["מספר קיים", "וואטסאפ עסקי", "היסטוריה", "שיחות", "לאבד", "לחבר מספר"],
+            "negativeKeywords": [],
+            "cooldownGroup": "whatsapp_existing_number",
+            "questionExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "listening", "imageSlotKey": "listening" }
+            ],
+            "answerId": "a_17"
+        },
+        {
+            "id": "q_18",
+            "category": "integrations",
+            "canonicalQuestionHe": "איך עובדת הסליקה עם 'מנהל חשבון וגבייה' — צריך חשבון קשר קיים, או שאתם מחברים לי סליקה וקבלות?",
+            "heatScore": 8,
+            "keywords": ["סליקה", "קשר", "גבייה", "קבלות", "חשבוניות", "מנהל חשבון", "תשלום"],
+            "negativeKeywords": [],
+            "cooldownGroup": "kesher_billing",
+            "questionExpression": "listening",
+            "expressionVariants": [
+                { "expression": "listening", "imageSlotKey": "listening" },
+                { "expression": "closing", "imageSlotKey": "closing" }
+            ],
+            "answerId": "a_18"
+        },
+        {
+            "id": "q_19",
+            "category": "integrations",
+            "canonicalQuestionHe": "מקבלים כתובת name.kosun.pro — אפשר לחבר בהמשך דומיין אישי משלי (.co.il או .com)?",
+            "heatScore": 6,
+            "keywords": ["דומיין", "kosun.pro", "סאב דומיין", "כתובת", "co.il", "com", "אתר"],
+            "negativeKeywords": [],
+            "cooldownGroup": "custom_domain",
+            "questionExpression": "listening",
+            "expressionVariants": [
+                { "expression": "listening", "imageSlotKey": "listening" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_19"
+        },
+        {
+            "id": "q_20",
+            "category": "integrations",
+            "canonicalQuestionHe": "איך נראות פקודות הוואטסאפ (כמו 'תפריט', 'מצב משרד') — צריך לזכור מילים מדויקות או שאפשר לכתוב חופשי?",
+            "heatScore": 5,
+            "keywords": ["פקודות", "תפריט", "מצב משרד", "מילים מדויקות", "חופשי", "וואטסאפ"],
+            "negativeKeywords": [],
+            "cooldownGroup": "whatsapp_commands",
+            "questionExpression": "greeting",
+            "expressionVariants": [
+                { "expression": "greeting", "imageSlotKey": "greeting" },
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+            ],
+            "answerId": "a_20"
+        },
+        {
+            "id": "q_21",
+            "category": "support",
+            "canonicalQuestionHe": "לחצתי על 'סקירת הנכסים ויתרת המשרד' וקיבלתי הודעה שזה זמין רק לבעלי משרד — למה לא רואים דמו?",
+            "heatScore": 6,
+            "keywords": ["סקירת נכסים", "בעלי משרד", "חסום", "דמו", "למה לא רואים", "יתרה"],
+            "negativeKeywords": [],
+            "cooldownGroup": "support_asset_gate",
+            "questionExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_21"
+        },
+        {
+            "id": "q_22",
+            "category": "support",
+            "canonicalQuestionHe": "הווידאו של איתי רץ ברקע בלי קול / הסאונד לא עובד לי בנייד — איך מפעילים את השמע?",
+            "heatScore": 3,
+            "keywords": ["קול", "סאונד", "שמע", "מושתק", "בלי קול", "וידאו", "נייד", "אודיו"],
+            "negativeKeywords": ["מיקרופון"],
+            "cooldownGroup": "support_audio_mute",
+            "questionExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "listening", "imageSlotKey": "listening" }
+            ],
+            "answerId": "a_22"
+        },
+        {
+            "id": "q_23",
+            "category": "support",
+            "canonicalQuestionHe": "ניסיתי לדבר עם העובד במיקרופון והוא לא מזהה את הדיבור שלי — מה לבדוק?",
+            "heatScore": 4,
+            "keywords": ["מיקרופון", "הקלטה", "לא מזהה", "דיבור", "קולי", "שגיאה"],
+            "negativeKeywords": [],
+            "cooldownGroup": "support_mic",
+            "questionExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "listening", "imageSlotKey": "listening" }
+            ],
+            "answerId": "a_23"
+        },
+        {
+            "id": "q_24",
+            "category": "support",
+            "canonicalQuestionHe": "שלחתי שאלה לעובד וקיבלתי שגיאת תקשורת או עיכוב — האם השאלה שלי נשמרה?",
+            "heatScore": 4,
+            "keywords": ["שגיאה", "תקשורת", "איטי", "עיכוב", "נשמרה", "לא עונה", "תקוע"],
+            "negativeKeywords": [],
+            "cooldownGroup": "support_latency",
+            "questionExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_24"
+        },
+        {
+            "id": "q_25",
+            "category": "support",
+            "canonicalQuestionHe": "התחברתי עם חשבון, ועדיין אני לא רואה את כפתור ה'ניהול מלא' (Back Office) — למה?",
+            "heatScore": 6,
+            "keywords": ["התחברתי", "ניהול מלא", "back office", "לא רואה", "כפתור", "הרשאות"],
+            "negativeKeywords": [],
+            "cooldownGroup": "support_backoffice_access",
+            "questionExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "listening", "imageSlotKey": "listening" }
+            ],
+            "answerId": "a_25"
+        },
+        {
+            "id": "q_26",
+            "category": "security",
+            "canonicalQuestionHe": "אם אני בונה דף נחיתה או מריץ מחקר שוק במצב אורח, מי עוד יכול לראות את הפרטים של העסק שלי?",
+            "heatScore": 6,
+            "keywords": ["פרטיות", "מי רואה", "אבטחה", "סודי", "אורח", "נתונים", "גישה"],
+            "negativeKeywords": [],
+            "cooldownGroup": "security_privacy",
+            "questionExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_26"
+        },
+        {
+            "id": "q_27",
+            "category": "security",
+            "canonicalQuestionHe": "כמה מקום אחסון כלול במשרד (1GB), ומתי בכלל צריך לקנות חבילת הרחבה של 5GB או 15GB?",
+            "heatScore": 5,
+            "keywords": ["אחסון", "1gb", "5gb", "15gb", "מקום", "תמונות", "סרטונים", "הרחבה"],
+            "negativeKeywords": [],
+            "cooldownGroup": "storage_limits",
+            "questionExpression": "listening",
+            "expressionVariants": [
+                { "expression": "listening", "imageSlotKey": "listening" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_27"
+        },
+        {
+            "id": "q_28",
+            "category": "security",
+            "canonicalQuestionHe": "אם אני מחליט לעזוב את המערכת בעוד חצי שנה — החוזים, התמונות, הלוגו והלידים נשארים בבעלותי?",
+            "heatScore": 7,
+            "keywords": ["עוזב", "בעלות", "שלי", "נשארים", "לידים", "לוגו", "pdf", "ייצוא"],
+            "negativeKeywords": [],
+            "cooldownGroup": "asset_ownership",
+            "questionExpression": "empathy",
+            "expressionVariants": [
+                { "expression": "empathy", "imageSlotKey": "empathy" },
+                { "expression": "closing", "imageSlotKey": "closing" }
+            ],
+            "answerId": "a_28"
+        },
+        {
+            "id": "q_29",
+            "category": "security",
+            "canonicalQuestionHe": "איך אני יודע שהסכומים והנתונים של העסק שלי מופרדים מעסקים אחרים שמשתמשים באותה מערכת?",
+            "heatScore": 6,
+            "keywords": ["מופרדים", "עסקים אחרים", "בידוד", "אבטחה", "טננט", "מידע"],
+            "negativeKeywords": [],
+            "cooldownGroup": "tenant_isolation",
+            "questionExpression": "listening",
+            "expressionVariants": [
+                { "expression": "listening", "imageSlotKey": "listening" },
+                { "expression": "explaining", "imageSlotKey": "explaining" }
+            ],
+            "answerId": "a_29"
+        },
+        {
+            "id": "q_30",
+            "category": "security",
+            "canonicalQuestionHe": "האם אפשר להוסיף עובדים בהדרגה ולשדרג לחבילה מלאה בהמשך בלי לבנות הכול מחדש?",
+            "heatScore": 9,
+            "keywords": ["להוסיף", "בהדרגה", "לשדרג", "שדרוג", "מחדש", "להתחיל בקטן"],
+            "negativeKeywords": [],
+            "cooldownGroup": "modular_scaling",
+            "questionExpression": "enthusiastic",
+            "expressionVariants": [
+                { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+                { "expression": "closing", "imageSlotKey": "closing" }
+            ],
+            "answerId": "a_30"
+        }
+    ]
+}
