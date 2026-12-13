@@ -80,10 +80,22 @@ export const KosunUniversalDock: React.FC<KosunUniversalDockProps> = ({
   const { tenantId: scopeTenantId, isRootTenant } = useTenantScope();
   const { setIsOpen: setKosaiOpen } = useKosai();
 
-  // Track explicit active docks to prevent duplicates
+  // Track explicit active docks & office-entry suppression to prevent duplicates or overlap
   const [hasExplicitDock, setHasExplicitDock] = useState<boolean>(() => {
     return typeof window !== 'undefined' && Boolean((window as any).__kosun_explicit_dock_mounted);
   });
+  const [isDockSuppressed, setIsDockSuppressed] = useState<boolean>(() => {
+    return typeof window !== 'undefined' && Boolean((window as any).__kosun_suppress_universal_dock);
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleSuppressChange = (e: any) => {
+      setIsDockSuppressed(Boolean(e?.detail?.suppressed));
+    };
+    window.addEventListener('kosun_suppress_dock_state', handleSuppressChange);
+    return () => window.removeEventListener('kosun_suppress_dock_state', handleSuppressChange);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -385,7 +397,7 @@ export const KosunUniversalDock: React.FC<KosunUniversalDockProps> = ({
   }, [isAuthorized, internalIsEditing, isDashboardEditing]);
 
   const currentPathLower = String(location.pathname || '').toLowerCase();
-  if (currentPathLower === '/workers' || currentPathLower.startsWith('/workers/')) {
+  if (isDockSuppressed || currentPathLower === '/workers' || currentPathLower.startsWith('/workers/')) {
     return null;
   }
 

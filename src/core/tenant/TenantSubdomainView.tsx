@@ -1124,8 +1124,9 @@ export const TenantSubdomainView: React.FC<TenantSubdomainViewProps> = ({ tenant
         )}
       </div>
 
-      {/* Official KosWebAi Frontend Dock with Full Edit Controls */}
-      <KosWebAiFrontDock
+      {/* Official KosWebAi Frontend Dock with Full Edit Controls (Hidden during Office Broadcast) */}
+      {!effectivePageConfig?.globalSettings?.officeBroadcast?.enabled && (
+        <KosWebAiFrontDock
         pageId={effectivePageConfig?.pageId}
         pageConfig={effectivePageConfig}
         globalSettings={effectivePageConfig?.globalSettings}
@@ -1167,6 +1168,7 @@ export const TenantSubdomainView: React.FC<TenantSubdomainViewProps> = ({ tenant
         tenantId={tenantRecord.subdomain}
         isAuthorized={isAuthorizedToEdit}
       />
+      )}
 
 
       {/* Dedicated personal dashboard entry button for content subscriber */}

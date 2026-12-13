@@ -40,6 +40,8 @@ export interface WorkerStageCanvasProps {
   onAskQuestion?: (question: string) => Promise<string>;
   onOpenHireCeremony?: () => void;
   onBackToRoster?: () => void;
+  onEnterBackoffice?: () => void;
+  onSwitchToClassicView?: () => void;
   isHired?: boolean;
 }
 
@@ -81,6 +83,8 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   onAskQuestion,
   onOpenHireCeremony,
   onBackToRoster,
+  onEnterBackoffice,
+  onSwitchToClassicView,
   isHired = false,
 }) => {
   const introSeg = useMemo(
@@ -519,6 +523,45 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                       </button>
                     );
                   })}
+                </div>
+              )}
+
+              {/* Owner / Admin Navigation inside Office Actions Menu: Backoffice & Classic Site Switch */}
+              {(onEnterBackoffice || onSwitchToClassicView) && (
+                <div className="pt-2 mt-2 border-t border-white/10 space-y-2">
+                  {onEnterBackoffice && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        pauseVideo();
+                        stopAudio();
+                        onEnterBackoffice();
+                      }}
+                      className="w-full text-right rounded-xl px-3.5 py-2.5 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/45 text-xs font-bold text-indigo-200 flex items-center justify-between transition"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <LayoutGrid className="w-3.5 h-3.5 text-indigo-300" />
+                        <span>מעבר לבאקאופיס</span>
+                      </span>
+                      <ArrowLeft className="w-3.5 h-3.5 text-indigo-300" />
+                    </button>
+                  )}
+                  {onSwitchToClassicView && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        pauseVideo();
+                        stopAudio();
+                        onSwitchToClassicView();
+                      }}
+                      className="w-full text-right rounded-xl px-3.5 py-2.5 bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-xs font-semibold text-slate-300 flex items-center justify-between transition"
+                    >
+                      <span>חזרה לתצוגת האתר הקלאסית</span>
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               )}
             </div>

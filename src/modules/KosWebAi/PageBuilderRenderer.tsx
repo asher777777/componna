@@ -97,6 +97,17 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
             globalSettings.officeBroadcast.officeScope ||
             (globalSettings.officeBroadcast.workerId ? 'worker_office' : 'main_office'),
           initialWorkerId: globalSettings.officeBroadcast.workerId || undefined,
+          onSwitchToClassicView: onUpdateGlobalSettings
+            ? () => {
+                onUpdateGlobalSettings({
+                  ...globalSettings,
+                  officeBroadcast: {
+                    ...(globalSettings.officeBroadcast || { enabled: true }),
+                    enabled: false,
+                  },
+                });
+              }
+            : undefined,
         }}
         fallback={
           <div

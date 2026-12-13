@@ -31,11 +31,13 @@ import type {
 export interface KosWorkersHubViewProps {
   initialOfficeScope?: 'main_office' | 'worker_office';
   initialWorkerId?: string;
+  onSwitchToClassicView?: () => void;
 }
 
 const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
   initialOfficeScope,
   initialWorkerId,
+  onSwitchToClassicView,
 }) => {
   const {
     tenantId,
@@ -72,6 +74,17 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
   const { firebaseApp } = useSystemConnection();
   const [authState, setAuthState] = useState<AuthState | null>(null);
   const [simulatedMode, setSimulatedMode] = useState<WorkerViewerMode | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const suppressed = viewMode === 'office_entry';
+    (window as any).__kosun_suppress_universal_dock = suppressed;
+    window.dispatchEvent(new CustomEvent('kosun_suppress_dock_state', { detail: { suppressed } }));
+    return () => {
+      (window as any).__kosun_suppress_universal_dock = false;
+      window.dispatchEvent(new CustomEvent('kosun_suppress_dock_state', { detail: { suppressed: false } }));
+    };
+  }, [viewMode]);
 
   useEffect(() => {
     if (!firebaseApp) return;
@@ -229,6 +242,21 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
               hired?.status === 'active' || activeWorkerRoom.commercial.agentId === 'office_base'
             }
             onBackToRoster={canAccessManagement ? () => setViewMode('management') : undefined}
+            onEnterBackoffice={
+              canAccessManagement
+                ? () => {
+                    if (typeof window === 'undefined') return;
+                    if (tenantId === '_master') {
+                      window.location.href = '/?dev=true';
+                    } else if (isLocalHost) {
+                      window.location.href = `/?tenant=${encodeURIComponent(tenantId)}&mode=admin`;
+                    } else {
+                      window.location.href = '/dashboard';
+                    }
+                  }
+                : undefined
+            }
+            onSwitchToClassicView={canAccessManagement ? onSwitchToClassicView : undefined}
             onExecuteQuickAction={(act) => setActiveAction(act)}
             onOpenHireCeremony={() => handleHireWorker(activeWorkerRoom)}
             onAskQuestion={(q) =>

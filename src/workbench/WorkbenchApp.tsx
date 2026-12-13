@@ -78,7 +78,9 @@ const WorkbenchRootHome: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white relative font-sans transition-colors duration-300" dir="rtl">
       <PageBuilderRenderer config={activePage} />
-      <KosWebAiFrontDock pageId={activePage.pageId} />
+      {!activePage.globalSettings?.officeBroadcast?.enabled && (
+        <KosWebAiFrontDock pageId={activePage.pageId} />
+      )}
     </div>
   );
 };
