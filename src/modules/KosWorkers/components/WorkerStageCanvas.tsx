@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bell,
   Briefcase,
   Building2,
   LayoutGrid,
@@ -29,6 +30,7 @@ export interface WorkerStageCanvasProps {
   mainOfficeTitle?: string;
   worker: WorkerBundleDTO;
   allWorkers?: WorkerBundleDTO[];
+  mainOfficeEntryLoopUrl?: string;
   mainOfficeVideoUrl?: string;
   isAuthenticatedUser?: boolean;
   userDisplayName?: string;
@@ -72,6 +74,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   mainOfficeTitle = 'קושאן משרד ראשי',
   worker,
   allWorkers = [],
+  mainOfficeEntryLoopUrl = '',
   mainOfficeVideoUrl = '',
   isAuthenticatedUser = false,
   userDisplayName = '',
@@ -98,6 +101,10 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [voiceInputOpen, setVoiceInputOpen] = useState(false);
+  const [mainOfficePhase, setMainOfficePhase] = useState<'entry_loop' | 'welcome' | 'listing'>(() =>
+    mainOfficeEntryLoopUrl ? 'entry_loop' : mainOfficeVideoUrl ? 'welcome' : 'listing'
+  );
+  const [hoveredActionId, setHoveredActionId] = useState<string | null>(null);
   const [activeSegment, setActiveSegment] = useState<WorkerSegmentDTO | null>(introSeg);
   const [isMuted, setIsMuted] = useState(true);
   const [isVideoPaused, setIsVideoPaused] = useState(false);
@@ -113,6 +120,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   useEffect(() => {
     setMenuOpen(false);
     setVoiceInputOpen(false);
+    setHoveredActionId(null);
     setActiveSegment(introSeg);
     setReplyText(null);
     setIsVideoPaused(false);
@@ -225,9 +233,45 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   };
 
   const isMainOffice = officeScope === 'main_office';
+
+  const waitingLoopVideoUrl = useMemo(() => {
+    const waitingSeg =
+      worker.segments.find(
+        (s) =>
+          s.segmentId === 'seg_waiting_loop' ||
+          s.sceneRole === 'waiting_loop' ||
+          (s.videoUrl && s.videoUrl.includes('waiting_loop'))
+      ) || null;
+    if (waitingSeg?.videoUrl) return waitingSeg.videoUrl;
+    if (worker.workerId === 'itay_reception') return '/kosworkers/waiting_loop.mp4';
+    return activeSegment?.videoUrl || introSeg?.videoUrl || '';
+  }, [worker.segments, worker.workerId, activeSegment, introSeg]);
+
   const activeVideoUrl = isMainOffice
-    ? mainOfficeVideoUrl
-    : activeSegment?.videoUrl || introSeg?.videoUrl || '';
+    ? mainOfficePhase === 'entry_loop'
+      ? mainOfficeEntryLoopUrl || mainOfficeVideoUrl
+      : mainOfficePhase === 'welcome'
+        ? mainOfficeVideoUrl
+        : ''
+    : waitingLoopVideoUrl;
+
+  const workerExpressionImage = useMemo(() => {
+    const hoveredAct = worker.quickServerActions.find((a) => a.id === hoveredActionId);
+    if (hoveredAct) {
+      if (hoveredAct.toolType === 'market_research') return worker.media.shots.explaining || worker.media.shots.greeting;
+      if (hoveredAct.toolType === 'visual_upgrade') return worker.media.shots.enthusiastic || worker.media.shots.greeting;
+      if (hoveredAct.toolType === 'landing_page') return worker.media.shots.closing || worker.media.shots.greeting;
+      if (hoveredAct.toolType === 'asset_review') return worker.media.shots.empathy || worker.media.shots.greeting;
+      return worker.media.shots.explaining || worker.media.shots.greeting;
+    }
+    return (
+      worker.media.shots.greeting ||
+      worker.media.shots.enthusiastic ||
+      worker.media.avatarImageUrl ||
+      worker.media.officeBackgroundUrl ||
+      ''
+    );
+  }, [hoveredActionId, worker]);
 
   const fallbackPoster = isMainOffice
     ? worker.media.officeBackgroundUrl || ''
@@ -267,16 +311,27 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
       <div className="relative z-10 w-full h-full md:w-auto md:h-[96dvh] md:aspect-[9/16] bg-black md:rounded-3xl md:overflow-hidden md:shadow-[0_28px_80px_rgba(0,0,0,0.75)] md:border md:border-white/15 flex items-center justify-center">
         {activeVideoUrl ? (
           <video
+            key={`${officeScope}-${mainOfficePhase}-${activeVideoUrl}`}
             ref={videoRef}
             src={activeVideoUrl}
             poster={fallbackPoster}
             autoPlay
-            loop
+            loop={!(isMainOffice && mainOfficePhase === 'welcome')}
             playsInline
             muted={isMuted}
             onPlay={() => setIsVideoPaused(false)}
             onPause={() => setIsVideoPaused(true)}
+            onEnded={() => {
+              if (isMainOffice && mainOfficePhase === 'welcome') {
+                setMainOfficePhase('listing');
+              }
+            }}
             onClick={() => {
+              if (isMainOffice && mainOfficePhase === 'entry_loop') {
+                setIsMuted(false);
+                setMainOfficePhase('welcome');
+                return;
+              }
               if (isMuted) {
                 setIsMuted(false);
                 if (videoRef.current) videoRef.current.muted = false;
@@ -340,7 +395,39 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
           />
         )}
 
-        {/* TOP BLACK PILL + DROPDOWN */}
+        {/* STAGE 1 (MAIN OFFICE ENTRY LOOP): ONLY Blinking Blue Bell on Black Background */}
+        {isMainOffice && mainOfficePhase === 'entry_loop' && (
+          <div className="absolute inset-x-0 bottom-10 z-40 flex items-center justify-center pointer-events-none">
+            <button
+              type="button"
+              onClick={() => {
+                setIsMuted(false);
+                setMainOfficePhase('welcome');
+              }}
+              aria-label="היכנס למשרד"
+              className="pointer-events-auto relative flex items-center justify-center w-20 h-20 rounded-full bg-black border-2 border-sky-400/80 shadow-[0_0_35px_rgba(56,189,248,0.65)] hover:scale-110 transition-transform cursor-pointer"
+            >
+              <span className="absolute inset-0 rounded-full bg-sky-400/25 animate-ping" />
+              <Bell className="relative z-10 w-9 h-9 text-sky-400 animate-pulse" />
+            </button>
+          </div>
+        )}
+
+        {/* STAGE 2 (WELCOME VIDEO): Subtle Skip-to-Workers button */}
+        {isMainOffice && mainOfficePhase === 'welcome' && (
+          <div className="absolute bottom-6 inset-x-4 z-40 flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setMainOfficePhase('listing')}
+              className="px-5 py-2 rounded-full bg-black/80 hover:bg-black text-sky-300 border border-sky-400/40 text-xs font-bold shadow-xl backdrop-blur-md transition cursor-pointer"
+            >
+              דלג להצגת העובדים ←
+            </button>
+          </div>
+        )}
+
+        {/* TOP BLACK PILL + DROPDOWN (Shown in Welcome/Worker Office; hidden in Entry Loop for pure bell view) */}
+        {!(isMainOffice && mainOfficePhase === 'entry_loop') && (
         <div className="absolute top-4 inset-x-3 z-40 flex flex-col items-center">
           <button
             type="button"
@@ -567,6 +654,78 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
             </div>
           )}
         </div>
+        )}
+
+        {/* STAGE 4 (WORKER OFFICE): Action Cards + Matching Expression Image + Bottom Hire CTA */}
+        {!isMainOffice && !menuOpen && (
+          <div className="absolute inset-x-3 bottom-4 top-20 z-30 flex flex-col justify-end gap-2.5 pointer-events-none">
+            {/* Expression Portrait + Worker Intro Badge */}
+            {workerExpressionImage && (
+              <div className="pointer-events-auto flex items-end gap-3 px-1">
+                <div className="w-16 h-20 rounded-2xl overflow-hidden border-2 border-cyan-400/60 bg-slate-950 shadow-xl shrink-0">
+                  <img
+                    src={workerExpressionImage}
+                    alt={worker.identity.nameHe}
+                    className="w-full h-full object-cover object-top transition-all duration-300"
+                  />
+                </div>
+                <div className="rounded-2xl bg-slate-950/80 border border-white/15 backdrop-blur-md px-3 py-2 text-right shadow-lg min-w-0 flex-1">
+                  <div className="text-xs font-black text-white truncate">{worker.identity.nameHe}</div>
+                  <div className="text-[11px] text-cyan-300 truncate">{worker.identity.roleTitleHe}</div>
+                </div>
+              </div>
+            )}
+
+            {/* Quick Action Cards */}
+            <div className="pointer-events-auto space-y-1.5 max-h-[42dvh] overflow-y-auto pr-0.5">
+              {worker.quickServerActions.slice(0, 4).map((act) => {
+                const borderColor = act.borderHex || '#38bdf8';
+                return (
+                  <button
+                    key={act.id}
+                    type="button"
+                    onMouseEnter={() => setHoveredActionId(act.id)}
+                    onMouseLeave={() => setHoveredActionId(null)}
+                    onClick={() => handleQuickActionClick(act)}
+                    className="w-full text-right rounded-2xl px-3.5 py-2.5 bg-[#081523]/88 hover:bg-[#0d2236]/95 backdrop-blur-md transition flex items-center gap-3 shadow-lg cursor-pointer"
+                    style={{ border: `1.5px solid ${borderColor}` }}
+                  >
+                    <span className="shrink-0" style={{ color: borderColor }}>
+                      {renderActionIcon(act.iconKey)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs sm:text-sm font-extrabold text-white leading-snug truncate">
+                        {act.labelHe}
+                      </div>
+                      {act.promptHint && (
+                        <div className="text-[10px] text-slate-300/85 line-clamp-1">
+                          {act.promptHint}
+                        </div>
+                      )}
+                    </div>
+                    <ArrowLeft className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Bottom Hire Worker Button */}
+            {onOpenHireCeremony && !isHired && (
+              <button
+                type="button"
+                onClick={() => {
+                  pauseVideo();
+                  stopAudio();
+                  onOpenHireCeremony();
+                }}
+                className="pointer-events-auto w-full py-3 rounded-2xl bg-[#ffd400] hover:bg-amber-300 text-slate-950 font-black text-sm shadow-[0_10px_30px_rgba(255,212,0,0.35)] transition cursor-pointer flex items-center justify-center gap-2"
+              >
+                <span>להעסקת העובד לחץ</span>
+                <span className="text-xs font-bold opacity-80">(₪{worker.commercial.monthlyPriceILS}/חודש)</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Floating Reply Toast */}
         {(replyText || isProcessing) && !menuOpen && (
@@ -585,7 +744,8 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
           </div>
         )}
 
-        {/* BOTTOM VOICE CAPSULE */}
+        {/* BOTTOM VOICE CAPSULE (Hidden in entry_loop, welcome, and worker_office hire layout) */}
+        {false && (
         <div className="absolute bottom-4 inset-x-3 z-40 flex flex-col items-center">
           {!voiceInputOpen ? (
             <button
@@ -673,7 +833,88 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
             </form>
           )}
         </div>
+        )}
       </div>
+
+      {/* STAGE 3 (FULLSCREEN LISTING): Workers Intro Videos Grid */}
+      {isMainOffice && mainOfficePhase === 'listing' && (
+        <div className="fixed inset-0 z-40 bg-[#050811]/96 backdrop-blur-xl overflow-y-auto px-4 sm:px-8 pt-24 pb-12">
+          <div className="max-w-6xl mx-auto space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="text-2xl sm:text-3xl font-black text-white">{mainOfficeTitle} — הכירו את הצוות</h2>
+                <p className="text-xs sm:text-sm text-cyan-200/80">
+                  לחץ על סרטון היכרות של עובד כדי להיכנס למשרד שלו, לצפות בפעולות ולהעסיק אותו.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMainOfficePhase('entry_loop')}
+                className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 transition cursor-pointer"
+              >
+                חזרה לכניסה למשרד
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {allWorkers.map((w) => {
+                const wIntroSeg =
+                  w.segments.find((s) => s.segmentId === 'seg_intro' && s.videoUrl) ||
+                  w.segments.find((s) => Boolean(s.videoUrl)) ||
+                  null;
+                const wIntroVideo = wIntroSeg?.videoUrl || '';
+                const wPoster = w.media.avatarImageUrl || w.media.officeBackgroundUrl || '';
+                return (
+                  <button
+                    key={w.workerId}
+                    type="button"
+                    onClick={() => {
+                      pauseVideo();
+                      stopAudio();
+                      onSelectOfficeWorker?.(w.workerId);
+                    }}
+                    className="group relative rounded-3xl overflow-hidden bg-slate-900 border border-white/15 hover:border-sky-400/70 shadow-2xl text-right transition-all duration-300 hover:-translate-y-1 cursor-pointer flex flex-col"
+                  >
+                    <div className="relative w-full aspect-[9/12] bg-black overflow-hidden">
+                      {wIntroVideo ? (
+                        <video
+                          src={wIntroVideo}
+                          poster={wPoster}
+                          autoPlay
+                          loop
+                          muted
+                          playsInline
+                          className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                        />
+                      ) : (
+                        wPoster && (
+                          <img
+                            src={wPoster}
+                            alt={w.identity.nameHe}
+                            className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                          />
+                        )
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
+                      <div className="absolute bottom-3 inset-x-4 space-y-1">
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-[10px] font-bold text-sky-300">
+                          <span>{w.identity.department || 'עובד דיגיטלי'}</span>
+                        </div>
+                        <h3 className="text-lg font-black text-white">{w.identity.nameHe}</h3>
+                        <p className="text-xs text-slate-200/90 line-clamp-2">{w.identity.roleTitleHe}</p>
+                      </div>
+                    </div>
+                    <div className="p-3.5 bg-slate-950/90 flex items-center justify-between text-xs font-bold text-sky-300 border-t border-white/10">
+                      <span>כניסה למשרד של {w.identity.nameHe}</span>
+                      <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* UNOBTRUSIVE CORNER CONTROLS */}
       <div className="fixed top-4 right-4 z-50 flex items-center gap-2">

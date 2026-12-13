@@ -214,6 +214,7 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
         ) : (
           <WorkerStageCanvas
             officeScope={officeScope}
+            mainOfficeEntryLoopUrl={tenantId === '_master' ? '/kosworkers/entry_loop.mp4' : undefined}
             mainOfficeVideoUrl={tenantId === '_master' ? '/kosworkers/welcome.mp4' : undefined}
             mainOfficeTitle={
               tenantId !== '_master'
