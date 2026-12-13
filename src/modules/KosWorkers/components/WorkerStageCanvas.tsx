@@ -286,7 +286,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                 pauseVideo();
               }
             }}
-            className="w-full h-full object-contain bg-black cursor-pointer"
+            className="w-full h-full object-cover object-center bg-black cursor-pointer"
           />
         ) : isMainOffice ? (
           <div
@@ -318,7 +318,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
             <img
               src={fallbackPoster}
               alt={worker.identity.nameHe}
-              className="w-full h-full object-contain bg-black"
+              className="w-full h-full object-cover object-center bg-black"
             />
           )
         )}
