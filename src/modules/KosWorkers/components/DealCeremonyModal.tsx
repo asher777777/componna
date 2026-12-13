@@ -46,6 +46,7 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
   const [paymentMode, setPaymentMode] = useState<'wallet' | 'kesher'>(
     selection?.kind === 'wallet_topup' ? 'kesher' : 'wallet'
   );
+  const [whatsappPhone, setWhatsappPhone] = useState(ownerPhone || '');
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvv, setCardCvv] = useState('');
@@ -59,6 +60,8 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
     contractId: string;
     pdfUrl: string;
     isSimulated?: boolean;
+    whatsappSent?: boolean;
+    whatsappError?: string;
   } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -127,13 +130,15 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
         signatureDataUrl,
         testSkipPayment: true,
         fallbackClientName: clientName,
-        fallbackOwnerPhone: ownerPhone,
+        fallbackOwnerPhone: whatsappPhone.trim() || ownerPhone,
         fallbackFullDomain: fullDomain,
       });
       setSignedContract({
         contractId: buyRes.contract.contractId,
         pdfUrl: buyRes.contract.pdfUrl,
         isSimulated: true,
+        whatsappSent: buyRes.contract.whatsappSent,
+        whatsappError: buyRes.contract.whatsappError,
       });
       onSuccess();
     } catch (err: any) {
@@ -270,7 +275,12 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
                 הסכם נחתם והנכס הופעל במשרד שלך
               </h3>
               <p className="text-sm text-slate-300">
-                מספר אסמכתא: <span className="font-mono text-emerald-300">{signedContract.contractId}</span> · העתק ה-PDF החתום נשלח כעת לוואטסאפ שלך ונשמר בקלסר המסמכים של המשרד.
+                מספר אסמכתא: <span className="font-mono text-emerald-300">{signedContract.contractId}</span>
+                {signedContract.whatsappSent === true
+                  ? ' · העתק ה-PDF החתום נשלח כעת לוואטסאפ שלך ונשמר בקלסר המסמכים של המשרד.'
+                  : signedContract.whatsappError
+                    ? ` · נשמר בקלסר המשרד (וואטסאפ: ${signedContract.whatsappError}).`
+                    : ' · נשמר בקלסר המסמכים של המשרד.'}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -475,6 +485,21 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
                   {errorMsg}
                 </div>
               )}
+
+              {/* WhatsApp Target Phone Input */}
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-1.5">
+                <label className="text-xs font-bold text-cyan-300 block">
+                  מספר וואטסאפ לקבלת ההסכם החתום (PDF)
+                </label>
+                <input
+                  type="tel"
+                  dir="ltr"
+                  value={whatsappPhone}
+                  onChange={(e) => setWhatsappPhone(e.target.value)}
+                  placeholder="למשל: 052-6968008"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-cyan-400"
+                />
+              </div>
 
               <button
                 type="submit"

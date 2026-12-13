@@ -323,9 +323,9 @@ export async function purchaseOfficeOrAgent(
     });
 
     return {
-      clientName: String(tenantData.clientName || fallbackClientName || cleanTenant),
-      ownerPhone: String(tenantData.ownerPhone || fallbackOwnerPhone || ''),
-      fullDomain: String(tenantData.fullDomain || fallbackFullDomain || `${cleanTenant}.kosun.pro`),
+      clientName: String(fallbackClientName || tenantData.clientName || cleanTenant),
+      ownerPhone: String(fallbackOwnerPhone || tenantData.ownerPhone || ''),
+      fullDomain: String(fallbackFullDomain || tenantData.fullDomain || `${cleanTenant}.kosun.pro`),
       nextBalance,
       activeAgentIds,
     };

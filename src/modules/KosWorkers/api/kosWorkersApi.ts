@@ -26,7 +26,7 @@ export async function executePurchaseWithContract(params: {
 }): Promise<{
   success: boolean;
   balanceCoins: number;
-  contract: { contractId: string; pdfUrl: string; signedAtIso: string };
+  contract: { contractId: string; pdfUrl: string; signedAtIso: string; whatsappSent?: boolean; whatsappError?: string };
 }> {
   const resp = await fetch(`${FUNCTIONS_BASE}/purchaseOfficeItemWithContract`, {
     method: 'POST',
