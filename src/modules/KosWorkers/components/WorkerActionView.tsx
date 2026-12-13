@@ -23,7 +23,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useSystemConnection } from '../../../core/connection/SystemConnectionContext';
-import type { TenantRecord } from '../../../core/contracts';
+import { useHostCapabilities } from '../../../core/bridge/HostCapabilitiesContext';
+import type { BrandDnaContract, PageBuilderContract, TenantRecord } from '../../../core/contracts';
 import { askWorkerViaServer } from '../api/kosWorkersApi';
 import { saveWorkerConversationStep } from '../services/workerConversationService';
 import { CyberHudCard, CyberSkipButton } from './CyberHudCard';
@@ -80,6 +81,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   onOpenManagement,
 }) => {
   const { db } = useSystemConnection();
+  const { getCapability } = useHostCapabilities();
   const [menuOpen, setMenuOpen] = useState(false);
   const [processStarted, setProcessStarted] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
@@ -98,6 +100,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   const [competitorHint, setCompetitorHint] = useState('');
   const [runningAi, setRunningAi] = useState(false);
   const [aiResult, setAiResult] = useState<string | null>(null);
+  const [createdPageUrl, setCreatedPageUrl] = useState<string | null>(null);
+  const [createdPageId, setCreatedPageId] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
   // Landing Page Journey state
@@ -124,6 +128,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     setMenuOpen(false);
     setProcessStarted(false);
     setAiResult(null);
+    setCreatedPageUrl(null);
+    setCreatedPageId(null);
     setAiError(null);
     setJourneyIdx(0);
     setConvStep(0);
@@ -195,6 +201,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     setBusinessFocus('');
     setCompetitorHint('');
     setAiResult(null);
+    setCreatedPageUrl(null);
+    setCreatedPageId(null);
     setAiError(null);
     setSavedNotice(null);
     setSessionId(`conv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
@@ -281,11 +289,77 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     if (runningAi) return;
     setRunningAi(true);
     setAiError(null);
+    setCreatedPageUrl(null);
+    setCreatedPageId(null);
     try {
       const finalAnswers = answersOverride || journeyAnswers;
       const summary = Object.entries(finalAnswers)
-        .map(([k, v]) => `${k}: ${v}`)
+        .map(([k, v]) => {
+          const stepTitle = visibleJourneySteps.find((s) => s.id === k)?.titleHe || k;
+          return `${stepTitle}: ${v}`;
+        })
         .join('\n');
+
+      const pageBuilder = getCapability<PageBuilderContract>('page-builder');
+      const brandContract = getCapability<BrandDnaContract>('brand-dna');
+      const liveBrandDna = brandContract?.getBrandDna?.() as any;
+
+      const businessTitle =
+        businessName ||
+        liveBrandDna?.identity?.companyName ||
+        overview?.clientName ||
+        'העסק שלי';
+      const firstGoal = Object.values(finalAnswers).filter(Boolean).join(' · ') || action.labelHe;
+
+      if (pageBuilder?.createPageFromService) {
+        const resPage = await pageBuilder.createPageFromService({
+          service: {
+            id: `srv_${Date.now()}`,
+            name: `${businessTitle} — ${firstGoal}`.slice(0, 60),
+            description: summary || action.promptHint || 'עמוד נחיתה עסקי ממיר שנבנה במשרד הדיגיטלי',
+            painPoints: worker.painPoints?.slice(0, 3) || ['לקוחות לא מקבלים מענה מיידי'],
+            benefits: [
+              'מענה אוטומטי מהיר וחיבור ל-CRM',
+              'טופס השארת פרטים מסונכרן לוואטסאפ',
+              'התאמה מלאה לנייד ולמיתוג העסק',
+            ],
+            ctaText: 'השאר פרטים עכשיו',
+          } as any,
+          brandDna: liveBrandDna || {
+            identity: {
+              companyName: businessTitle,
+              slogan: firstGoal,
+              shortVision: summary,
+            },
+            designTokens: {
+              primaryColor: worker.theme?.primaryHex || '#2563eb',
+              secondaryColor: worker.theme?.secondaryHex || '#06b6d4',
+            },
+            trust: {
+              contactPhone: overview?.ownerPhone || '',
+            },
+          },
+        });
+
+        if (resPage?.success) {
+          setCreatedPageUrl(resPage.publicUrl);
+          setCreatedPageId(resPage.pageId);
+          const successMsg = `עמוד הנחיתה נוצר ונשמר כנכס אמיתי בבונה האתרים!\nקישור לעמוד: ${resPage.publicUrl}`;
+          setAiResult(successMsg);
+          await persistConversationStep({
+            stepId: 'landing_page_proposal',
+            stepIndex: visibleJourneySteps.length,
+            totalSteps: visibleJourneySteps.length,
+            stepTitle: 'הפקת ושמירת עמוד נחיתה',
+            value: resPage.publicUrl,
+            answers: finalAnswers,
+            completed: true,
+            outputSummary: successMsg,
+          });
+          return;
+        }
+      }
+
       const res = await askWorkerViaServer({
         tenantId,
         workerId: worker.workerId,
@@ -304,7 +378,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         outputSummary: res,
       });
     } catch (err: any) {
-      setAiError(err?.message || 'שגיאה בבניית הצעת עמוד הנחיתה.');
+      setAiError(err?.message || 'שגיאה בבניית עמוד הנחיתה.');
     } finally {
       setRunningAi(false);
     }
@@ -848,12 +922,15 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                     {currentJourneyStep.widgetType === 'proposal' && (
                       <div className="space-y-3">
                         <div className="rounded-xl bg-slate-900/90 border border-cyan-400/25 p-3.5 space-y-1.5 text-xs">
-                          {Object.entries(journeyAnswers).map(([k, v]) => (
-                            <div key={k} className="flex justify-between gap-2">
-                              <span className="text-slate-400">{k}:</span>
-                              <span className="text-white font-bold text-left">{v}</span>
-                            </div>
-                          ))}
+                          {Object.entries(journeyAnswers).map(([k, v]) => {
+                            const label = visibleJourneySteps.find((s) => s.id === k)?.titleHe || k;
+                            return (
+                              <div key={k} className="flex justify-between gap-2">
+                                <span className="text-slate-400 truncate max-w-[55%]">{label}:</span>
+                                <span className="text-white font-bold text-left">{v}</span>
+                              </div>
+                            );
+                          })}
                         </div>
                         <CyberHudCard
                           title={runningAi ? 'מפיק שלד עמוד נחיתה ממיר...' : 'אשר והפק עמוד נחיתה'}
@@ -1114,6 +1191,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                     type="button"
                     onClick={() => {
                       setAiResult(null);
+                      setCreatedPageUrl(null);
+                      setCreatedPageId(null);
                       setConvStep(0);
                     }}
                     className="text-[11px] text-cyan-200 underline"
@@ -1124,6 +1203,31 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                 <div className="text-xs sm:text-sm text-slate-100 leading-relaxed whitespace-pre-line">
                   {aiResult}
                 </div>
+                {createdPageUrl && (
+                  <div className="flex flex-wrap items-center gap-2 pt-2">
+                    <a
+                      href={createdPageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>צפה בעמוד הנחיתה החי</span>
+                    </a>
+                    {createdPageId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const pb = getCapability<PageBuilderContract>('page-builder');
+                          pb?.openPageBuilder?.(createdPageId);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-white/15 transition"
+                      >
+                        <span>ערוך בבונה האתרים</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
