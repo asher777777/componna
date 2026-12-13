@@ -40,7 +40,8 @@ export type SectionType =
   | 'eventsListing'
   | 'articlesListing'
   | 'futureContent2027'
-  | 'decorativeDivider';
+  | 'decorativeDivider'
+  | 'businessCard';
 
 export interface CookieConsentSettings {
   enabled?: boolean;

@@ -105,6 +105,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
     mainOfficeEntryLoopUrl ? 'entry_loop' : mainOfficeVideoUrl ? 'welcome' : 'listing'
   );
   const [hoveredActionId, setHoveredActionId] = useState<string | null>(null);
+  const [unmutedListingWorkerId, setUnmutedListingWorkerId] = useState<string | null>(null);
   const [activeSegment, setActiveSegment] = useState<WorkerSegmentDTO | null>(introSeg);
   const [isMuted, setIsMuted] = useState(true);
   const [isVideoPaused, setIsVideoPaused] = useState(false);
@@ -116,11 +117,42 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const recognitionRef = useRef<any>(null);
+  const listingScrollRef = useRef<HTMLDivElement | null>(null);
+  const hoverSoundTimerRef = useRef<number | null>(null);
+
+  const clearHoverSoundTimer = () => {
+    if (hoverSoundTimerRef.current !== null) {
+      window.clearTimeout(hoverSoundTimerRef.current);
+      hoverSoundTimerRef.current = null;
+    }
+  };
+
+  const handleListingCardEnter = (workerId: string) => {
+    clearHoverSoundTimer();
+    hoverSoundTimerRef.current = window.setTimeout(() => {
+      setUnmutedListingWorkerId(workerId);
+    }, 1000);
+  };
+
+  const handleListingCardLeave = (workerId: string) => {
+    clearHoverSoundTimer();
+    setUnmutedListingWorkerId((prev) => (prev === workerId ? null : prev));
+  };
+
+  const scrollListingBy = (direction: 'prev' | 'next') => {
+    const el = listingScrollRef.current;
+    if (!el) return;
+    const step = Math.max(320, el.clientWidth * 0.65);
+    // In RTL, 'prev' (right arrow) scrolls right (+step), 'next' (left arrow) scrolls left (-step)
+    el.scrollBy({ left: direction === 'prev' ? step : -step, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     setMenuOpen(false);
     setVoiceInputOpen(false);
     setHoveredActionId(null);
+    clearHoverSoundTimer();
+    setUnmutedListingWorkerId(null);
     setActiveSegment(introSeg);
     setReplyText(null);
     setIsVideoPaused(false);
@@ -836,27 +868,49 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
         )}
       </div>
 
-      {/* STAGE 3 (FULLSCREEN LISTING): Workers Intro Videos Grid */}
+      {/* STAGE 3 (FULLSCREEN HORIZONTAL CAROUSEL): Workers Intro Videos with Side Triangles & 1s Hover Sound */}
       {isMainOffice && mainOfficePhase === 'listing' && (
-        <div className="fixed inset-0 z-40 bg-[#050811]/96 backdrop-blur-xl overflow-y-auto px-4 sm:px-8 pt-24 pb-12">
-          <div className="max-w-6xl mx-auto space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1">
-                <h2 className="text-2xl sm:text-3xl font-black text-white">{mainOfficeTitle} — הכירו את הצוות</h2>
-                <p className="text-xs sm:text-sm text-cyan-200/80">
-                  לחץ על סרטון היכרות של עובד כדי להיכנס למשרד שלו, לצפות בפעולות ולהעסיק אותו.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMainOfficePhase('entry_loop')}
-                className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 transition cursor-pointer"
-              >
-                חזרה לכניסה למשרד
-              </button>
+        <div className="fixed inset-0 z-40 bg-[#040710]/96 backdrop-blur-xl flex flex-col justify-between pt-16 pb-6">
+          {/* Header */}
+          <div className="px-6 sm:px-14 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="space-y-0.5">
+              <h2 className="text-xl sm:text-2xl font-black text-white">{mainOfficeTitle} — הכירו את הצוות</h2>
+              <p className="text-xs text-cyan-200/80">
+                גלול לצדדים או לחץ על המשולשים · עמידה של שנייה על מסך מפעילה סאונד · לחיצה פותחת את המשרד
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                clearHoverSoundTimer();
+                setUnmutedListingWorkerId(null);
+                setMainOfficePhase('entry_loop');
+              }}
+              className="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 transition cursor-pointer"
+            >
+              חזרה לכניסה למשרד
+            </button>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {/* Horizontal Carousel + Triangular Side Buttons */}
+          <div className="relative flex-1 flex items-center min-h-0 my-3">
+            {/* Right Triangle Button (Previous in RTL) */}
+            <button
+              type="button"
+              onClick={() => scrollListingBy('prev')}
+              aria-label="הקודם"
+              className="hidden sm:flex absolute right-4 z-50 w-12 h-12 rounded-full bg-black/75 hover:bg-sky-500/25 border border-sky-400/50 text-sky-300 items-center justify-center shadow-2xl backdrop-blur-md transition hover:scale-110 cursor-pointer"
+            >
+              <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
+                <polygon points="8,5 19,12 8,19" />
+              </svg>
+            </button>
+
+            {/* Horizontal Snap Container */}
+            <div
+              ref={listingScrollRef}
+              className="w-full h-full flex flex-nowrap items-center overflow-x-auto snap-x snap-mandatory gap-5 px-6 sm:px-20 no-scrollbar"
+            >
               {allWorkers.map((w) => {
                 const wIntroSeg =
                   w.segments.find((s) => s.segmentId === 'seg_intro' && s.videoUrl) ||
@@ -864,25 +918,36 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                   null;
                 const wIntroVideo = wIntroSeg?.videoUrl || '';
                 const wPoster = w.media.avatarImageUrl || w.media.officeBackgroundUrl || '';
+                const isCardUnmuted = unmutedListingWorkerId === w.workerId;
                 return (
                   <button
                     key={w.workerId}
                     type="button"
+                    onMouseEnter={() => handleListingCardEnter(w.workerId)}
+                    onMouseLeave={() => handleListingCardLeave(w.workerId)}
+                    onFocus={() => handleListingCardEnter(w.workerId)}
+                    onBlur={() => handleListingCardLeave(w.workerId)}
                     onClick={() => {
+                      clearHoverSoundTimer();
+                      setUnmutedListingWorkerId(null);
                       pauseVideo();
                       stopAudio();
                       onSelectOfficeWorker?.(w.workerId);
                     }}
-                    className="group relative rounded-3xl overflow-hidden bg-slate-900 border border-white/15 hover:border-sky-400/70 shadow-2xl text-right transition-all duration-300 hover:-translate-y-1 cursor-pointer flex flex-col"
+                    className={`group relative shrink-0 w-[78vw] sm:w-[320px] md:w-[360px] h-[72dvh] max-h-[620px] snap-center rounded-3xl overflow-hidden bg-slate-900 border-2 transition-all duration-300 text-right shadow-2xl cursor-pointer flex flex-col ${
+                      isCardUnmuted
+                        ? 'border-sky-400 scale-[1.02] shadow-[0_0_40px_rgba(56,189,248,0.35)]'
+                        : 'border-white/15 hover:border-sky-400/70'
+                    }`}
                   >
-                    <div className="relative w-full aspect-[9/12] bg-black overflow-hidden">
+                    <div className="relative w-full flex-1 bg-black overflow-hidden">
                       {wIntroVideo ? (
                         <video
                           src={wIntroVideo}
                           poster={wPoster}
                           autoPlay
                           loop
-                          muted
+                          muted={!isCardUnmuted}
                           playsInline
                           className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
                         />
@@ -895,7 +960,22 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                           />
                         )
                       )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
+
+                      {/* Sound Active Pill */}
+                      <div className="absolute top-3 left-3">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold backdrop-blur-md border transition ${
+                            isCardUnmuted
+                              ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
+                              : 'bg-black/60 border-white/15 text-slate-300'
+                          }`}
+                        >
+                          {isCardUnmuted ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+                          <span>{isCardUnmuted ? 'סאונד פעיל' : 'המתן שנייה לשמע'}</span>
+                        </span>
+                      </div>
+
                       <div className="absolute bottom-3 inset-x-4 space-y-1">
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-[10px] font-bold text-sky-300">
                           <span>{w.identity.department || 'עובד דיגיטלי'}</span>
@@ -904,7 +984,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                         <p className="text-xs text-slate-200/90 line-clamp-2">{w.identity.roleTitleHe}</p>
                       </div>
                     </div>
-                    <div className="p-3.5 bg-slate-950/90 flex items-center justify-between text-xs font-bold text-sky-300 border-t border-white/10">
+                    <div className="p-3 bg-slate-950/95 flex items-center justify-between text-xs font-bold text-sky-300 border-t border-white/10 shrink-0">
                       <span>כניסה למשרד של {w.identity.nameHe}</span>
                       <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
                     </div>
@@ -912,6 +992,18 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                 );
               })}
             </div>
+
+            {/* Left Triangle Button (Next in RTL) */}
+            <button
+              type="button"
+              onClick={() => scrollListingBy('next')}
+              aria-label="הבא"
+              className="hidden sm:flex absolute left-4 z-50 w-12 h-12 rounded-full bg-black/75 hover:bg-sky-500/25 border border-sky-400/50 text-sky-300 items-center justify-center shadow-2xl backdrop-blur-md transition hover:scale-110 cursor-pointer"
+            >
+              <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
+                <polygon points="16,5 5,12 16,19" />
+              </svg>
+            </button>
           </div>
         </div>
       )}

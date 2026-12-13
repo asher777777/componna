@@ -2029,3 +2029,59 @@ export interface FlipCardsListingSectionConfig extends BaseSectionConfig {
   items?: FlipCardItem[];
   itemOverrides?: Record<string, FlipCardItemOverride>;
 }
+
+export type BusinessCardLayoutPreset =
+  | 'auto'
+  | 'standard'
+  | 'feminine'
+  | 'masculine'
+  | 'spiritual'
+  | 'sharp'
+  | 'analytical';
+
+export interface BusinessCardSocialLinks {
+  facebook?: string;
+  instagram?: string;
+  linkedin?: string;
+  youtube?: string;
+  tiktok?: string;
+  telegram?: string;
+  website?: string;
+}
+
+export interface BusinessCardSectionConfig extends BaseSectionConfig {
+  type: 'businessCard';
+  layout?: BusinessCardLayoutPreset;
+  objectScale?: 'compact' | 'normal' | 'large' | 'massive';
+  buttonShape?: 'auto' | 'pill' | 'rounded' | 'sharp' | 'chiseled';
+  /** לוגו בראש הכרטיס (אם ריק — נופל ל-globalSettings / BrandDNA; ואם אין לוגו מוצגים כותרת וסלוגן) */
+  logoUrl?: string;
+  /** האם לסנכרן אוטומטית לוגו, כותרת, סלוגן, תיאור ופרטי קשר ממיתוג העסק (BrandDNA) */
+  useBrandIdentity?: boolean;
+  /** כותרת העסק / השם המוצג כשאין לוגו (או כשהמשתמש בוחר להציג גם וגם) */
+  title?: string;
+  /** סלוגן קצר המוצג מתחת לכותרת כשאין לוגו */
+  slogan?: string;
+  /** הצג כותרת וסלוגן גם כאשר יש לוגו (ברירת מחדל: false — לוגו מחליף אותם בראש הכרטיס) */
+  showTitleWhenLogoPresent?: boolean;
+  /** תגית עליונה אופציונלית */
+  badge?: string;
+  /** טקסט קצר על מהות השירותים */
+  description?: string;
+  /** פרטי התקשרות */
+  phone?: string;
+  whatsapp?: string;
+  email?: string;
+  address?: string;
+  website?: string;
+  /** עמודים ברשתות החברתיות */
+  socialLinks?: BusinessCardSocialLinks;
+  /** הצג תוויות טקסט ליד אייקוני ההתקשרות */
+  showContactLabels?: boolean;
+  /** צבעים מותאמים אישית */
+  cardBackgroundColor?: string;
+  titleColor?: string;
+  subtitleColor?: string;
+  descriptionColor?: string;
+  accentColor?: string;
+}

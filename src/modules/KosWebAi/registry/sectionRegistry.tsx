@@ -88,6 +88,8 @@ import { EventPosterSection } from '../sections/eventPoster/EventPosterSection';
 import { EventPosterEditor } from '../sections/eventPoster/EventPosterEditor';
 import { EditorialLandingSection } from '../sections/editorialLanding/EditorialLandingSection';
 import { EditorialLandingEditor } from '../sections/editorialLanding/EditorialLandingEditor';
+import { BusinessCardSection } from '../sections/businessCard/BusinessCardSection';
+import { BusinessCardEditor } from '../sections/businessCard/BusinessCardEditor';
 
 
 // Icons
@@ -121,6 +123,7 @@ import {
   CalendarCheck2,
   Smartphone,
   BookOpen,
+  Contact2,
 } from 'lucide-react';
 
 export interface SectionDefinition {
@@ -1576,6 +1579,39 @@ export const SECTION_REGISTRY: Record<SectionType, SectionDefinition> = {
       effectType: 'float-bob',
       animationSpeed: 'normal',
       textPosition: 'none',
+    },
+  },
+  businessCard: {
+    type: 'businessCard',
+    name: 'כרטיס ביקור דיגיטלי',
+    category: 'contact',
+    description: 'כרטיס ביקור לטננט: לוגו בראש (או כותרת וסלוגן כשאין לוגו), תיאור קצר של מהות השירותים ואייקוני התקשרות ורשתות חברתיות',
+    icon: Contact2,
+    viewComponent: BusinessCardSection as any,
+    editorComponent: BusinessCardEditor as any,
+    defaultConfig: {
+      type: 'businessCard',
+      visible: true,
+      anchorId: 'business-card',
+      layout: 'auto',
+      objectScale: 'normal',
+      buttonShape: 'auto',
+      useBrandIdentity: true,
+      useBrandColors: true,
+      logoUrl: '',
+      title: '',
+      slogan: '',
+      showTitleWhenLogoPresent: false,
+      badge: 'כרטיס ביקור דיגיטלי',
+      description: '',
+      phone: '',
+      whatsapp: '',
+      email: '',
+      address: '',
+      website: '',
+      socialLinks: {},
+      showContactLabels: false,
+      backgroundColor: 'transparent',
     },
   },
 };
