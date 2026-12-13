@@ -58,6 +58,7 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
   const [signedContract, setSignedContract] = useState<{
     contractId: string;
     pdfUrl: string;
+    isSimulated?: boolean;
   } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -110,6 +111,15 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
     if (!canvas || !ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     setHasSigned(false);
+  };
+
+  const handleTestBypass = () => {
+    setErrorMsg(null);
+    setSignedContract({
+      contractId: `TEST-SIM-${Date.now().toString(36).toUpperCase()}`,
+      pdfUrl: '',
+      isSimulated: true,
+    });
   };
 
   const handleConfirm = async (e: React.FormEvent) => {
@@ -230,24 +240,41 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
               <CheckCircle2 className="w-9 h-9" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-2xl font-black text-white">ההסכם נחתם והנכס הופעל במשרד שלך</h3>
+              {signedContract.isSimulated && (
+                <div className="inline-block px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold mb-2">
+                  מצב טסט — פלט דמה (ללא חיוב כספי וללא קריאת שרת)
+                </div>
+              )}
+              <h3 className="text-2xl font-black text-white">
+                {signedContract.isSimulated
+                  ? 'סימולציית העסקה והפעלת העובד הושלמה'
+                  : 'ההסכם נחתם והנכס הופעל במשרד שלך'}
+              </h3>
               <p className="text-sm text-slate-300">
-                מספר אסמכתא: <span className="font-mono text-emerald-300">{signedContract.contractId}</span> · העתק ה-PDF החתום נשלח כעת לוואטסאפ שלך ונשמר בקלסר המסמכים של המשרד.
+                מספר אסמכתא: <span className="font-mono text-emerald-300">{signedContract.contractId}</span>
+                {signedContract.isSimulated
+                  ? ` · פריט: ${selection.titleHe} (₪${effectiveAmount}) · דומיין: ${fullDomain}`
+                  : ' · העתק ה-PDF החתום נשלח כעת לוואטסאפ שלך ונשמר בקלסר המסמכים של המשרד.'}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <a
-                href={signedContract.pdfUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm transition"
-              >
-                <FileText className="w-4 h-4" />
-                <span>צפייה והורדת ההסכם החתום (PDF)</span>
-              </a>
+              {signedContract.pdfUrl && (
+                <a
+                  href={signedContract.pdfUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm transition"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>צפייה והורדת ההסכם החתום (PDF)</span>
+                </a>
+              )}
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => {
+                  setSignedContract(null);
+                  onClose();
+                }}
                 className="px-6 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm transition"
               >
                 חזרה למשרד
@@ -444,6 +471,14 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
                     ? 'מפיק חוזה PDF חתום ומפעיל נכס...'
                     : `חתימה ואישור סופי (₪${effectiveAmount})`}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleTestBypass}
+                className="w-full rounded-2xl py-2.5 px-4 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200 font-bold text-xs transition cursor-pointer"
+              >
+                בדיקת טסט — דלג על תשלום והצג פלט דמה
               </button>
             </div>
           </form>
