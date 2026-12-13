@@ -1,40 +1,113 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   ArrowRight,
   Award,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Coins,
+  Copy,
+  Database,
   ExternalLink,
   FileText,
   HardDrive,
+  HelpCircle,
   Layers,
   Loader2,
+  MessageCircle,
   Palette,
   Phone,
   Play,
   Plus,
   RotateCcw,
+  Send,
   ShieldCheck,
   Sparkles,
   Target,
+  UserPlus,
   Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { useSystemConnection } from '../../../core/connection/SystemConnectionContext';
 import { useHostCapabilities } from '../../../core/bridge/HostCapabilitiesContext';
-import type { BrandDnaContract, PageBuilderContract, TenantRecord } from '../../../core/contracts';
+import type {
+  BrandDnaContract,
+  CrmGroupsContract,
+  CrmGroupSummary,
+  FormBuilderContract,
+  FormItemSummary,
+  LeadCaptureContract,
+  PageBuilderContract,
+  TenantRecord,
+  WhatsAppContract,
+} from '../../../core/contracts';
 import { askWorkerViaServer } from '../api/kosWorkersApi';
+import {
+  getWorkerGuestQaCollection,
+  loadGuestSessionMemory,
+  matchGuestQuestion,
+  resolveGuestQuestionById,
+  saveGuestSessionMemory,
+} from '../services/guestQaCollectionService';
 import { saveWorkerConversationStep } from '../services/workerConversationService';
 import { CyberHudCard, CyberSkipButton } from './CyberHudCard';
 import type {
+  GuestFollowUpCard,
+  GuestSessionMemory,
+} from '../types/guestQa.types';
+import type {
   DealCeremonySelection,
   OfficeBillingOverview,
+  WorkerAgentKey,
   WorkerBundleDTO,
   WorkerQuickActionDTO,
   WorkerSegmentDTO,
 } from '../types/kosWorkers.types';
+
+function buildKnowledgeContext(
+  worker: WorkerBundleDTO,
+  action?: WorkerQuickActionDTO | null
+): string {
+  const collections = worker.knowledgeCollections || {};
+  const entries = Object.entries(collections);
+  if (entries.length === 0) return '';
+
+  const hints = [action?.toolType || '', action?.functionCallName || '', action?.labelHe || '']
+    .join(' ')
+    .toLowerCase();
+
+  const prioritized: string[] = [];
+  const general: string[] = [];
+
+  for (const [colKey, items] of entries) {
+    if (!Array.isArray(items)) continue;
+    const keyLower = colKey.toLowerCase();
+    for (const item of items) {
+      if (!item?.titleHe && !item?.contentHe) continue;
+      const formatted = `• ${item.titleHe}: ${item.contentHe}`;
+      const tagsMatch = (item.tags || []).some((t) => hints.includes(String(t).toLowerCase()));
+      const keyMatch = hints && (hints.includes(keyLower) || keyLower.includes(action?.toolType || '__none__'));
+      if (keyMatch || tagsMatch) {
+        prioritized.push(formatted);
+      } else {
+        general.push(formatted);
+      }
+    }
+  }
+
+  const combined = [...prioritized, ...general].slice(0, 8).join('\n');
+  return combined.length > 1600 ? `${combined.slice(0, 1590).trim()}…` : combined;
+}
+
+const WHATSAPP_FLOW_OPTIONS = [
+  'מענה לליד חדש',
+  'תזכורת פגישה',
+  'בוט שאלות נפוצות',
+  'שידור לקהילה',
+] as const;
 
 export type WorkerViewerMode = 'kosun_guest' | 'warm_lead' | 'tenant_owner' | 'master_admin';
 
@@ -53,6 +126,7 @@ export interface WorkerActionViewProps {
   onBackToVideo: () => void;
   onBackToMainOffice?: () => void;
   onOpenCeremony: (selection: DealCeremonySelection) => void;
+  onSwitchWorkerByAgentId?: (agentId: WorkerAgentKey) => void;
   onOpenManagement?: () => void;
 }
 
@@ -78,6 +152,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   onBackToVideo,
   onBackToMainOffice,
   onOpenCeremony,
+  onSwitchWorkerByAgentId,
   onOpenManagement,
 }) => {
   const { db } = useSystemConnection();
@@ -108,6 +183,110 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   const [journeyIdx, setJourneyIdx] = useState(0);
   const [journeyAnswers, setJourneyAnswers] = useState<Record<string, string>>({});
   const [journeyTextInput, setJourneyTextInput] = useState('');
+
+  // Koby CRM / WhatsApp / Community Host Capabilities & Workspace state
+  const [capabilitiesLoading, setCapabilitiesLoading] = useState(false);
+  const [waConnected, setWaConnected] = useState(false);
+  const [hasLeadCapture, setHasLeadCapture] = useState(false);
+  const [formsList, setFormsList] = useState<FormItemSummary[]>([]);
+  const [crmGroups, setCrmGroups] = useState<CrmGroupSummary[]>([]);
+
+  const [waFlowType, setWaFlowType] = useState<string>(WHATSAPP_FLOW_OPTIONS[0]);
+  const [waBusinessNiche, setWaBusinessNiche] = useState('');
+  const [waTriggerKeyword, setWaTriggerKeyword] = useState('');
+  const [copiedAiResult, setCopiedAiResult] = useState(false);
+
+  const [testLeadName, setTestLeadName] = useState('');
+  const [testLeadPhone, setTestLeadPhone] = useState('');
+  const [testLeadNote, setTestLeadNote] = useState('');
+  const [submittingLead, setSubmittingLead] = useState(false);
+  const [leadSubmitFeedback, setLeadSubmitFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  const [communityTopic, setCommunityTopic] = useState('');
+  const [communityGoal, setCommunityGoal] = useState('');
+
+  // Interactive Guest Q&A Panel state (works for any worker with a Guest Q&A collection)
+  const qaCollection = useMemo(
+    () => getWorkerGuestQaCollection(worker.workerId),
+    [worker.workerId]
+  );
+  const [qaOpen, setQaOpen] = useState(false);
+  const [qaInput, setQaInput] = useState('');
+  const [qaLoading, setQaLoading] = useState(false);
+  const [qaMemory, setQaMemory] = useState<GuestSessionMemory>(() =>
+    loadGuestSessionMemory(worker.workerId)
+  );
+  const [qaActiveQuestionText, setQaActiveQuestionText] = useState<string | null>(null);
+  const [qaAnswerText, setQaAnswerText] = useState<string | null>(null);
+  const [qaFollowUps, setQaFollowUps] = useState<GuestFollowUpCard[]>([]);
+
+  useEffect(() => {
+    setQaMemory(loadGuestSessionMemory(worker.workerId));
+    setQaActiveQuestionText(null);
+    setQaAnswerText(null);
+    setQaFollowUps([]);
+    setQaInput('');
+  }, [worker.workerId]);
+
+  useEffect(() => {
+    if (
+      !processStarted ||
+      (action.toolType !== 'whatsapp_automation' &&
+        action.toolType !== 'crm_pipeline' &&
+        action.toolType !== 'community_hub')
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const loadCapabilities = async () => {
+      setCapabilitiesLoading(true);
+      try {
+        const waCap = getCapability<WhatsAppContract>('whatsapp-service');
+        const leadCap = getCapability<LeadCaptureContract>('lead-capture');
+        const formsCap = getCapability<FormBuilderContract>('form-builder');
+        const groupsCap = getCapability<CrmGroupsContract>('crm-groups');
+
+        let isWaReady = false;
+        try {
+          isWaReady = Boolean(waCap?.isConfigured?.());
+        } catch {}
+
+        let loadedForms: FormItemSummary[] = [];
+        try {
+          if (formsCap?.getForms) {
+            loadedForms = (await formsCap.getForms()) || [];
+          } else if (formsCap?.getActiveFormsList) {
+            loadedForms = formsCap.getActiveFormsList() || [];
+          }
+        } catch {}
+
+        let loadedGroups: CrmGroupSummary[] = [];
+        try {
+          if (groupsCap?.getGroups) {
+            loadedGroups = (await groupsCap.getGroups()) || [];
+          }
+        } catch {}
+
+        if (!cancelled) {
+          setWaConnected(isWaReady);
+          setHasLeadCapture(Boolean(leadCap?.captureLead));
+          setFormsList(Array.isArray(loadedForms) ? loadedForms : []);
+          setCrmGroups(Array.isArray(loadedGroups) ? loadedGroups : []);
+        }
+      } finally {
+        if (!cancelled) setCapabilitiesLoading(false);
+      }
+    };
+
+    loadCapabilities();
+    return () => {
+      cancelled = true;
+    };
+  }, [processStarted, action.toolType, getCapability]);
 
   useEffect(() => {
     if (overview?.clientName) {
@@ -226,6 +405,9 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       const res = await askWorkerViaServer({
         tenantId,
         workerId: worker.workerId,
+        functionCallName: action.functionCallName,
+        toolType: action.toolType,
+        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
         systemPrompt: `${worker.systemPrompts.corePersonaPrompt}\nהפק דוח מחקר שוק מובנה בעברית: 1) מי קהל היעד המדויק וכאבו המרכזי, 2) 3 פערי שוק מול מתחרים, 3) 3 מסרי המרה חדים. כתוב בנקודות קצרות וברורות.`,
         userMessage: `שם העסק: ${businessName || 'העסק שלי'}\nתחום וקהל יעד: ${businessFocus}\nמתחרים או אתר קיים: ${finalHint || 'לא צוין'}`,
       });
@@ -261,6 +443,9 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       const res = await askWorkerViaServer({
         tenantId,
         workerId: worker.workerId,
+        functionCallName: action.functionCallName,
+        toolType: action.toolType,
+        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
         systemPrompt: `${worker.systemPrompts.corePersonaPrompt}\nהפק שדרוג שפה חזותית ומותג בעברית: 1) סלוגן מבדל אחד, 2) הצעת ערך חדה לשורת Hero, 3) פלטת צבעים ואווירה מומלצת, 4) טיפ עיצובי מרכזי להמרות.`,
         userMessage: `שם המותג: ${businessName || 'המותג שלי'}\nמה אנחנו מוכרים ומה התחושה הרצויה: ${finalFocus}`,
       });
@@ -363,6 +548,9 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       const res = await askWorkerViaServer({
         tenantId,
         workerId: worker.workerId,
+        functionCallName: action.functionCallName,
+        toolType: action.toolType,
+        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
         systemPrompt: `${worker.systemPrompts.corePersonaPrompt}\nבנה הצעת שלד ממירה לדף נחיתה בעברית: כותרת Hero חדה, תת-כותרת, 3 נקודות כאב, 3 יתרונות מרכזיים, וקריאה לפעולה (CTA).`,
         userMessage: `נתוני דף הנחיתה מהשיחה:\n${summary || businessFocus || 'עמוד נחיתה עסקי ממיר'}`,
       });
@@ -381,6 +569,288 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       setAiError(err?.message || 'שגיאה בבניית עמוד הנחיתה.');
     } finally {
       setRunningAi(false);
+    }
+  };
+
+  const runWhatsappAutomation = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (runningAi) return;
+    setRunningAi(true);
+    setAiError(null);
+    setCopiedAiResult(false);
+    try {
+      const res = await askWorkerViaServer({
+        tenantId,
+        workerId: worker.workerId,
+        functionCallName: action.functionCallName,
+        toolType: action.toolType,
+        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        systemPrompt: `${worker.systemPrompts.corePersonaPrompt}\nבנה תסריט אוטומציית וואטסאפ פרקטי ומובנה בעברית: 1) טריגר הפעלה מדויק, 2) הודעת פתיחה מיידית ללקוח (מוכנה להעתקה), 3) הודעת המשך/תזכורת חכמה ותיוג אוטומטי ב-CRM.`,
+        userMessage: `סוג אוטומציה: ${waFlowType}\nתחום העסק: ${waBusinessNiche.trim() || businessName || 'עסק שירותים'}\nמילת טריגר / כפתור: ${waTriggerKeyword.trim() || 'התחל'}\nסטטוס חיבור וואטסאפ: ${waConnected ? 'מחובר' : 'סימולציית הדגמה'}`,
+      });
+      setAiResult(res);
+      await persistConversationStep({
+        stepId: 'whatsapp_automation_blueprint',
+        stepIndex: 1,
+        totalSteps: 1,
+        stepTitle: `אוטומציית וואטסאפ: ${waFlowType}`,
+        value: waTriggerKeyword.trim() || waFlowType,
+        answers: {
+          flowType: waFlowType,
+          businessNiche: waBusinessNiche.trim() || businessName || 'כללי',
+          triggerKeyword: waTriggerKeyword.trim() || 'התחל',
+        },
+        completed: true,
+        outputSummary: res,
+      });
+    } catch (err: any) {
+      setAiError(err?.message || 'שגיאה בבניית תסריט האוטומציה.');
+    } finally {
+      setRunningAi(false);
+    }
+  };
+
+  const handleSubmitTestLead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testLeadName.trim() || !testLeadPhone.trim() || submittingLead) return;
+    setSubmittingLead(true);
+    setLeadSubmitFeedback(null);
+    try {
+      const leadCap = getCapability<LeadCaptureContract>('lead-capture');
+      if (leadCap?.captureLead) {
+        const result = await leadCap.captureLead({
+          kosun_crm_name: testLeadName.trim(),
+          kosun_crm_phone: testLeadPhone.trim(),
+          kosun_crm_notes:
+            testLeadNote.trim() || `ליד בדיקה מהמשרד של ${worker.identity.nameHe}`,
+          kosun_crm_source: 'koby_crm_workspace',
+          kosun_crm_tags: ['ליד_בדיקה', 'קובי_CRM'],
+          conta_name: testLeadName.trim(),
+          conta_phone: testLeadPhone.trim(),
+          source: 'koby_crm_workspace',
+          tags: ['ליד_בדיקה', 'קובי_CRM'],
+        });
+        if (result) {
+          setLeadSubmitFeedback({
+            ok: true,
+            message: `הליד "${testLeadName.trim()}" נקלט בהצלחה ב-CRM והועבר לטיפול!`,
+          });
+          setTestLeadName('');
+          setTestLeadPhone('');
+          setTestLeadNote('');
+        } else {
+          setLeadSubmitFeedback({
+            ok: false,
+            message: 'ה-CRM החזיר תשובה חלקית — נסה שוב או בדוק חיבור.',
+          });
+        }
+      } else {
+        setLeadSubmitFeedback({
+          ok: true,
+          message: `מצב הדגמה לאורח: הליד "${testLeadName.trim()}" (${testLeadPhone.trim()}) הודמה לקליטה. במשרד פעיל הוא נשמר ישירות ב-CRM ומפעיל וואטסאפ אוטומטי.`,
+        });
+      }
+    } catch (err: any) {
+      setLeadSubmitFeedback({
+        ok: false,
+        message: err?.message || 'לא ניתן היה לשמור את ליד הבדיקה כרגע.',
+      });
+    } finally {
+      setSubmittingLead(false);
+    }
+  };
+
+  const runCrmPipelineBlueprint = async () => {
+    if (runningAi) return;
+    setRunningAi(true);
+    setAiError(null);
+    setCopiedAiResult(false);
+    try {
+      const res = await askWorkerViaServer({
+        tenantId,
+        workerId: worker.workerId,
+        functionCallName: action.functionCallName,
+        toolType: action.toolType,
+        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        systemPrompt: `${worker.systemPrompts.corePersonaPrompt}\nתכנן משפך CRM ורצף פולואפ מובנה בעברית: 1) שלבי סטטוס מומלצים לליד, 2) תגיות אוטומטיות לפי מקור הגעה, 3) רצף 3 הודעות פולואפ (מיידי, אחרי 24 שעות, אחרי 72 שעות).`,
+        userMessage: `שם העסק: ${businessName || overview?.clientName || 'העסק שלי'}\nטפסים קיימים במערכת: ${formsList.length}\nקבוצות CRM קיימות: ${crmGroups.length}\nהערה נוספת: ${testLeadNote.trim() || 'סגירת לידים מהירה ללא נפילות'}`,
+      });
+      setAiResult(res);
+      await persistConversationStep({
+        stepId: 'crm_pipeline_blueprint',
+        stepIndex: 1,
+        totalSteps: 1,
+        stepTitle: 'בניית משפך CRM ורצף פולואפ',
+        value: `${formsList.length} טפסים · ${crmGroups.length} קבוצות`,
+        answers: {
+          businessName: businessName || 'העסק שלי',
+          formsCount: String(formsList.length),
+          groupsCount: String(crmGroups.length),
+        },
+        completed: true,
+        outputSummary: res,
+      });
+    } catch (err: any) {
+      setAiError(err?.message || 'שגיאה בבניית משפך ה-CRM.');
+    } finally {
+      setRunningAi(false);
+    }
+  };
+
+  const runCommunityHubPlan = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (runningAi) return;
+    setRunningAi(true);
+    setAiError(null);
+    setCopiedAiResult(false);
+    try {
+      const existingGroupNames = crmGroups
+        .slice(0, 5)
+        .map((g) => g.name)
+        .join(', ');
+      const res = await askWorkerViaServer({
+        tenantId,
+        workerId: worker.workerId,
+        functionCallName: action.functionCallName,
+        toolType: action.toolType,
+        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        systemPrompt: `${worker.systemPrompts.corePersonaPrompt}\nבנה תכנית הפעלה ושימור לקהילה עסקית בעברית: 1) מבנה הקהילה וקהל היעד, 2) קצב תוכן ושידורים שבועי בוואטסאפ, 3) מנגנון המרת חברי קהילה ללקוחות חוזרים.`,
+        userMessage: `נושא הקהילה: ${communityTopic.trim() || businessName || 'קהילת הלקוחות שלנו'}\nמטרת הקהילה: ${communityGoal.trim() || 'שימור, ערך ומכירות חוזרות'}\nקבוצות קיימות ב-CRM: ${existingGroupNames || 'טרם נוצרו קבוצות'}`,
+      });
+      setAiResult(res);
+      await persistConversationStep({
+        stepId: 'community_hub_plan',
+        stepIndex: 1,
+        totalSteps: 1,
+        stepTitle: 'תכנית קהילה ושימור לקוחות',
+        value: communityTopic.trim() || 'תכנית קהילה',
+        answers: {
+          communityTopic: communityTopic.trim() || businessName || 'קהילה',
+          communityGoal: communityGoal.trim() || 'שימור ומכירות',
+        },
+        completed: true,
+        outputSummary: res,
+      });
+    } catch (err: any) {
+      setAiError(err?.message || 'שגיאה בבניית תכנית הקהילה.');
+    } finally {
+      setRunningAi(false);
+    }
+  };
+
+  const handleCopyAiResult = async () => {
+    if (!aiResult) return;
+    try {
+      await navigator.clipboard.writeText(aiResult);
+      setCopiedAiResult(true);
+      window.setTimeout(() => setCopiedAiResult(false), 2200);
+    } catch {}
+  };
+
+  const handleAskQaQuestion = async (rawQuestion: string, directQuestionId?: string) => {
+    if (!qaCollection || qaLoading) return;
+    const clean = rawQuestion.trim();
+    if (!clean && !directQuestionId) return;
+
+    setQaOpen(true);
+    setQaActiveQuestionText(clean || null);
+
+    if (directQuestionId) {
+      const res = resolveGuestQuestionById(qaCollection, directQuestionId, qaMemory, worker);
+      setQaMemory(res.updatedMemory);
+      saveGuestSessionMemory(worker.workerId, res.updatedMemory);
+      setQaActiveQuestionText(res.question?.canonicalQuestionHe || clean);
+      setQaAnswerText(res.selectedVariant.textHe);
+      setQaFollowUps(res.followUpCards || []);
+      setQaInput('');
+      return;
+    }
+
+    const res = matchGuestQuestion(qaCollection, clean, qaMemory, worker);
+    if (res.matched) {
+      setQaMemory(res.updatedMemory);
+      saveGuestSessionMemory(worker.workerId, res.updatedMemory);
+      setQaAnswerText(res.selectedVariant.textHe);
+      setQaFollowUps(res.followUpCards || []);
+      setQaInput('');
+      return;
+    }
+
+    setQaLoading(true);
+    try {
+      const aiReply = await askWorkerViaServer({
+        tenantId,
+        workerId: worker.workerId,
+        functionCallName: action.functionCallName,
+        toolType: action.toolType,
+        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        systemPrompt: [
+          worker.systemPrompts.corePersonaPrompt,
+          worker.systemPrompts.userQaPrompt,
+          worker.systemPrompts.objectionPrompt,
+        ].join('\n'),
+        userMessage: clean,
+      });
+      setQaAnswerText(aiReply);
+      setQaFollowUps(res.followUpCards || []);
+      setQaInput('');
+    } catch (err: any) {
+      setQaAnswerText(
+        res.selectedVariant?.textHe ||
+          err?.message ||
+          'קיבלתי את השאלה שלך. אפשר לבחור אחת מהפעולות למעלה או לנסח שאלה נוספת.'
+      );
+      setQaFollowUps(res.followUpCards || []);
+    } finally {
+      setQaLoading(false);
+    }
+  };
+
+  const handleQaFollowUpClick = (card: GuestFollowUpCard) => {
+    if (card.cardType === 'question' && card.nextQuestionId) {
+      handleAskQaQuestion(card.labelHe, card.nextQuestionId);
+      return;
+    }
+    if (card.cardType === 'quick_action' && card.quickActionId) {
+      const targetAct = worker.quickServerActions.find((a) => a.id === card.quickActionId);
+      if (targetAct) {
+        onSelectAction(targetAct);
+        return;
+      }
+    }
+    if (card.cardType === 'action_ceremony') {
+      const bundleMatch =
+        card.ceremonyItemId && overview?.catalog?.bundles
+          ? overview.catalog.bundles[card.ceremonyItemId]
+          : undefined;
+      if (bundleMatch) {
+        onOpenCeremony({
+          kind: 'bundle',
+          itemId: bundleMatch.id,
+          titleHe: bundleMatch.titleHe,
+          amountILS: bundleMatch.monthlyPriceILS,
+          highlightsHe: bundleMatch.highlightsHe,
+        });
+      } else {
+        const isOfficeBase = worker.commercial.agentId === 'office_base';
+        onOpenCeremony({
+          kind: isOfficeBase ? 'office_rent' : 'agent',
+          itemId: worker.commercial.agentId,
+          titleHe: isOfficeBase
+            ? `שכירות המשרד הדיגיטלי (${worker.identity.nameHe})`
+            : `גיוס ${worker.identity.nameHe} — ${worker.identity.roleTitleHe}`,
+          amountILS: worker.commercial.monthlyPriceILS,
+          highlightsHe: [
+            worker.commercial.includedActionsLabelHe,
+            worker.uniqueMechanism,
+            'ללא התחייבות מתמשכת וללא מינוס',
+          ].filter(Boolean),
+        });
+      }
+      return;
+    }
+    if (card.cardType === 'action_auth') {
+      onBackToMainOffice?.();
     }
   };
 
@@ -779,7 +1249,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                       )}
                     </div>
 
-                    {currentJourneyStep.widgetType === 'entry' && (
+                    {currentJourneyStep.widgetType === 'entry' &&
+                      !(currentJourneyStep.options && currentJourneyStep.options.length > 0) && (
                       <CyberHudCard
                         title={currentJourneyStep.ctaLabel || 'בוא נתחיל'}
                         subtitle="מתחילים שיחה ושומרים בתיק הטננט"
@@ -803,7 +1274,10 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
 
                     {(currentJourneyStep.widgetType === 'cards' ||
                       currentJourneyStep.widgetType === 'upsells' ||
-                      currentJourneyStep.widgetType === 'capsule') &&
+                      currentJourneyStep.widgetType === 'capsule' ||
+                      (currentJourneyStep.widgetType === 'entry' &&
+                        currentJourneyStep.options &&
+                        currentJourneyStep.options.length > 0)) &&
                       (currentJourneyStep.options && currentJourneyStep.options.length > 0 ? (
                         <div className="space-y-2.5">
                           {currentJourneyStep.options.map((opt) => {
@@ -1174,6 +1648,287 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
               </div>
             )}
 
+            {/* 6. WHATSAPP AUTOMATION WORKSPACE (Koby CRM) */}
+            {action.toolType === 'whatsapp_automation' && (
+              <div className="rounded-2xl bg-[#09154A]/95 border border-[#00D8FF]/35 shadow-[0_20px_55px_rgba(0,0,0,0.6)] p-5 md:p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 text-sm font-black text-[#00D8FF]">
+                    <MessageCircle className="w-4 h-4 text-emerald-400" />
+                    <span>{action.labelHe}</span>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                      waConnected
+                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
+                        : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        waConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                      }`}
+                    />
+                    <span>
+                      {capabilitiesLoading
+                        ? 'בודק חיבור וואטסאפ...'
+                        : waConnected
+                          ? 'וואטסאפ עסקי מחובר'
+                          : 'מצב הדגמה (וואטסאפ טרם חובר)'}
+                    </span>
+                  </span>
+                </div>
+
+                <form onSubmit={runWhatsappAutomation} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-200">
+                      בחר סוג תהליך אוטומציה:
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {WHATSAPP_FLOW_OPTIONS.map((flowOpt) => (
+                        <button
+                          key={flowOpt}
+                          type="button"
+                          onClick={() => setWaFlowType(flowOpt)}
+                          className={`rounded-xl px-3 py-2 text-xs font-bold border text-right transition cursor-pointer ${
+                            waFlowType === flowOpt
+                              ? 'bg-emerald-500/20 border-emerald-400 text-white shadow-md'
+                              : 'bg-slate-900/80 border-slate-700 text-slate-300 hover:border-cyan-400/50'
+                          }`}
+                        >
+                          {flowOpt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={waBusinessNiche}
+                      onChange={(e) => setWaBusinessNiche(e.target.value)}
+                      placeholder="תחום העסק (למשל: קליניקה / עריכת דין)"
+                      className="w-full rounded-xl bg-slate-900/90 border border-cyan-400/35 focus:border-[#00D8FF] focus:outline-none px-3.5 py-2.5 text-xs sm:text-sm text-white"
+                    />
+                    <input
+                      type="text"
+                      value={waTriggerKeyword}
+                      onChange={(e) => setWaTriggerKeyword(e.target.value)}
+                      placeholder="מילת טריגר (למשל: פרטים / תור)"
+                      className="w-full rounded-xl bg-slate-900/90 border border-cyan-400/35 focus:border-[#00D8FF] focus:outline-none px-3.5 py-2.5 text-xs sm:text-sm text-white"
+                    />
+                  </div>
+
+                  <CyberHudCard
+                    title={
+                      runningAi
+                        ? 'בונה תסריט אוטומציית וואטסאפ...'
+                        : 'הפק תסריט אוטומציית וואטסאפ'
+                    }
+                    subtitle={`מבוסס על הידע של ${worker.identity.nameHe} · מוכן להפעלה`}
+                    onClick={() => !runningAi && runWhatsappAutomation()}
+                  />
+                </form>
+
+                {worker.displayMode?.displayRoute && (
+                  <div className="pt-1 flex justify-end">
+                    <a
+                      href={worker.displayMode.displayRoute}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-300 hover:text-cyan-200 underline"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>פתח את מרכז הקבוצות והאוטומציות</span>
+                    </a>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 7. CRM PIPELINE & LIVE LEAD CAPTURE WORKSPACE (Koby CRM) */}
+            {action.toolType === 'crm_pipeline' && (
+              <div className="rounded-2xl bg-[#09154A]/95 border border-[#00D8FF]/35 shadow-[0_20px_55px_rgba(0,0,0,0.6)] p-5 md:p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-black text-[#00D8FF]">
+                    <Database className="w-4 h-4 text-cyan-300" />
+                    <span>{action.labelHe}</span>
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-300">
+                    {capabilitiesLoading
+                      ? 'טוען נתוני CRM...'
+                      : hasLeadCapture
+                        ? 'CRM מחובר בזמן אמת'
+                        : 'מצב הדגמה לאורח'}
+                  </span>
+                </div>
+
+                {/* Live Host Capabilities Stats */}
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-xl bg-slate-900/90 border border-cyan-400/30 p-2.5">
+                    <div className="text-[10px] text-slate-400">טפסים פעילים</div>
+                    <div className="text-base font-black text-white mt-0.5">{formsList.length}</div>
+                  </div>
+                  <div className="rounded-xl bg-slate-900/90 border border-emerald-400/30 p-2.5">
+                    <div className="text-[10px] text-slate-400">קבוצות וקהילות</div>
+                    <div className="text-base font-black text-emerald-300 mt-0.5">
+                      {crmGroups.length}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-900/90 border border-amber-400/30 p-2.5">
+                    <div className="text-[10px] text-slate-400">קליטת לידים</div>
+                    <div className="text-xs font-black text-amber-300 mt-1">
+                      {hasLeadCapture ? 'פעיל' : 'הדגמה'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Test Lead Creation Form */}
+                <form
+                  onSubmit={handleSubmitTestLead}
+                  className="rounded-xl bg-slate-950/75 border border-white/10 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-300">
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>יצירת ליד בדיקה ב-CRM</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={testLeadName}
+                      onChange={(e) => setTestLeadName(e.target.value)}
+                      placeholder="שם מלא של הליד"
+                      className="w-full rounded-xl bg-slate-900 border border-slate-700 focus:border-emerald-400 focus:outline-none px-3 py-2 text-xs text-white"
+                    />
+                    <input
+                      type="tel"
+                      required
+                      value={testLeadPhone}
+                      onChange={(e) => setTestLeadPhone(e.target.value)}
+                      placeholder="טלפון (050-0000000)"
+                      dir="ltr"
+                      className="w-full rounded-xl bg-slate-900 border border-slate-700 focus:border-emerald-400 focus:outline-none px-3 py-2 text-xs text-white text-right"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={testLeadNote}
+                    onChange={(e) => setTestLeadNote(e.target.value)}
+                    placeholder="הערה / תחום עניין (אופציונלי)"
+                    className="w-full rounded-xl bg-slate-900 border border-slate-700 focus:border-emerald-400 focus:outline-none px-3 py-2 text-xs text-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={submittingLead || !testLeadName.trim() || !testLeadPhone.trim()}
+                    className="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-xs transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {submittingLead ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <UserPlus className="w-3.5 h-3.5" />
+                    )}
+                    <span>{submittingLead ? 'שומר ב-CRM...' : 'שלח ליד בדיקה ל-CRM'}</span>
+                  </button>
+                  {leadSubmitFeedback && (
+                    <div
+                      className={`rounded-lg px-3 py-2 text-[11px] font-semibold ${
+                        leadSubmitFeedback.ok
+                          ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-200'
+                          : 'bg-rose-500/15 border border-rose-400/40 text-rose-200'
+                      }`}
+                    >
+                      {leadSubmitFeedback.message}
+                    </div>
+                  )}
+                </form>
+
+                <CyberHudCard
+                  title={
+                    runningAi
+                      ? 'בונה משפך CRM ורצף פולואפ...'
+                      : 'הפק משפך CRM ורצף פולואפ מותאם'
+                  }
+                  subtitle="תיוגים, סטטוסים ו-3 הודעות מעקב מוכנות"
+                  onClick={() => !runningAi && runCrmPipelineBlueprint()}
+                />
+              </div>
+            )}
+
+            {/* 8. COMMUNITY HUB WORKSPACE (Koby CRM) */}
+            {action.toolType === 'community_hub' && (
+              <div className="rounded-2xl bg-[#09154A]/95 border border-[#00D8FF]/35 shadow-[0_20px_55px_rgba(0,0,0,0.6)] p-5 md:p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-black text-[#00D8FF]">
+                    <Users className="w-4 h-4 text-cyan-300" />
+                    <span>{action.labelHe}</span>
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-300">
+                    {capabilitiesLoading ? 'טוען קהילות...' : `${crmGroups.length} קבוצות פעילות`}
+                  </span>
+                </div>
+
+                {/* Existing CRM Community Groups */}
+                <div className="rounded-xl bg-slate-950/75 border border-white/10 p-3 space-y-2">
+                  <div className="text-[11px] font-bold text-cyan-300">קבוצות וקהילות מחוברות:</div>
+                  {crmGroups.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {crmGroups.slice(0, 6).map((g) => (
+                        <span
+                          key={g.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-cyan-400/30 text-[11px] text-slate-100"
+                        >
+                          <span className="font-bold">{g.name}</span>
+                          {typeof g.count === 'number' && (
+                            <span className="text-cyan-300 font-mono">({g.count})</span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-400">
+                      עדיין אין קבוצות קהילה טעונות במצב זה. אפשר לבנות תכנית קהילה חדשה כאן למטה או לפתוח את מרכז הקהילות.
+                    </p>
+                  )}
+                </div>
+
+                <form onSubmit={runCommunityHubPlan} className="space-y-2.5">
+                  <input
+                    type="text"
+                    value={communityTopic}
+                    onChange={(e) => setCommunityTopic(e.target.value)}
+                    placeholder="נושא הקהילה (למשל: מועדון לקוחות VIP / הורים צעירים)"
+                    className="w-full rounded-xl bg-slate-900/90 border border-cyan-400/35 focus:border-[#00D8FF] focus:outline-none px-3.5 py-2.5 text-xs sm:text-sm text-white"
+                  />
+                  <input
+                    type="text"
+                    value={communityGoal}
+                    onChange={(e) => setCommunityGoal(e.target.value)}
+                    placeholder="מטרה מרכזית (שימור, הפניות, השקות, מכירות חוזרות)"
+                    className="w-full rounded-xl bg-slate-900/90 border border-cyan-400/35 focus:border-[#00D8FF] focus:outline-none px-3.5 py-2.5 text-xs sm:text-sm text-white"
+                  />
+                  <CyberHudCard
+                    title={
+                      runningAi
+                        ? 'בונה תכנית קהילה ושימור...'
+                        : 'הפק תכנית קהילה ושימור לקוחות'
+                    }
+                    subtitle="תוכן שבועי, אוטומציות וואטסאפ ומנגנון המרה"
+                    onClick={() => !runningAi && runCommunityHubPlan()}
+                  />
+                </form>
+
+                {worker.displayMode?.displayRoute && (
+                  <a
+                    href={worker.displayMode.displayRoute}
+                    className="w-full py-2.5 px-4 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/45 text-cyan-200 font-bold text-xs inline-flex items-center justify-center gap-2 transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>
+                      {worker.displayMode.displayPageTitleHe || 'פתח את מרכז הקהילות והקבוצות'}
+                    </span>
+                  </a>
+                )}
+              </div>
+            )}
+
             {/* Shared AI Output Asset Card */}
             {aiError && (
               <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3.5 text-xs text-rose-200">
@@ -1203,6 +1958,28 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                 <div className="text-xs sm:text-sm text-slate-100 leading-relaxed whitespace-pre-line">
                   {aiResult}
                 </div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleCopyAiResult}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-cyan-200 border border-cyan-400/35 text-xs font-bold transition cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>{copiedAiResult ? 'הועתק!' : 'העתק תסריט'}</span>
+                  </button>
+                  {worker.displayMode?.displayRoute &&
+                    (action.toolType === 'whatsapp_automation' ||
+                      action.toolType === 'community_hub' ||
+                      action.toolType === 'crm_pipeline') && (
+                      <a
+                        href={worker.displayMode.displayRoute}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>פתח {worker.displayMode.displayPageTitleHe || 'מרכז הקבוצות'}</span>
+                      </a>
+                    )}
+                </div>
                 {createdPageUrl && (
                   <div className="flex flex-wrap items-center gap-2 pt-2">
                     <a
@@ -1228,6 +2005,145 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                     )}
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* Interactive Guest Q&A Panel (Works for Koby, Itay, and any worker with a Q&A collection) */}
+            {qaCollection && (
+              <div className="rounded-2xl bg-[#071726]/92 border border-cyan-400/30 shadow-xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setQaOpen((p) => !p)}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-right hover:bg-white/5 transition cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-black text-cyan-200">
+                    <HelpCircle className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>שאל את {worker.identity.nameHe}</span>
+                  </span>
+                  {qaOpen ? (
+                    <ChevronUp className="w-4 h-4 text-slate-300" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-300" />
+                  )}
+                </button>
+
+                {qaOpen && (
+                  <div className="px-4 pb-4 pt-1 space-y-3 border-t border-white/10">
+                    {/* Initial Suggested Questions */}
+                    {!qaAnswerText && qaCollection.questions.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {qaCollection.questions.slice(0, 4).map((q) => (
+                          <button
+                            key={q.id}
+                            type="button"
+                            onClick={() => handleAskQaQuestion(q.canonicalQuestionHe, q.id)}
+                            className="text-right text-[11px] font-semibold px-2.5 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-cyan-400/30 hover:border-cyan-300 text-slate-100 transition cursor-pointer"
+                          >
+                            {q.canonicalQuestionHe}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Active Answer + Follow-Up Cards */}
+                    {(qaAnswerText || qaLoading) && (
+                      <div className="rounded-xl bg-slate-950/85 border border-cyan-400/25 p-3 space-y-2.5">
+                        {qaActiveQuestionText && (
+                          <div className="text-[11px] font-bold text-amber-300">
+                            שאלה: {qaActiveQuestionText}
+                          </div>
+                        )}
+                        <div className="text-xs text-slate-100 leading-relaxed whitespace-pre-line">
+                          {qaLoading ? (
+                            <span className="inline-flex items-center gap-1.5 text-cyan-300">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>{worker.identity.nameHe} מנסח תשובה...</span>
+                            </span>
+                          ) : (
+                            qaAnswerText
+                          )}
+                        </div>
+                        {!qaLoading && qaFollowUps.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/10">
+                            {qaFollowUps.slice(0, 4).map((card) => (
+                              <button
+                                key={card.id}
+                                type="button"
+                                onClick={() => handleQaFollowUpClick(card)}
+                                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg border transition cursor-pointer ${
+                                  card.cardType === 'action_ceremony'
+                                    ? 'bg-amber-400/20 hover:bg-amber-400/30 border-amber-400/50 text-amber-200'
+                                    : card.cardType === 'quick_action'
+                                      ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
+                                      : 'bg-slate-900 hover:bg-slate-800 border-cyan-400/30 text-cyan-100'
+                                }`}
+                              >
+                                {card.labelHe}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Free-Text Question Input */}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleAskQaQuestion(qaInput);
+                      }}
+                      className="flex items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={qaInput}
+                        onChange={(e) => setQaInput(e.target.value)}
+                        placeholder={`שאל את ${worker.identity.nameHe} כל שאלה בעברית...`}
+                        className="flex-1 rounded-xl bg-slate-900/90 border border-cyan-400/30 focus:border-[#00D8FF] focus:outline-none px-3 py-2 text-xs text-white"
+                      />
+                      <button
+                        type="submit"
+                        disabled={qaLoading || !qaInput.trim()}
+                        className="p-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:opacity-40 text-slate-950 transition shrink-0 cursor-pointer"
+                        title="שלח שאלה"
+                      >
+                        {qaLoading ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Send className="w-4 h-4" />
+                        )}
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Compact Inter-Agent Handoff Bar */}
+            {worker.interAgentHandoffs.length > 0 && onSwitchWorkerByAgentId && (
+              <div className="rounded-2xl bg-slate-950/75 border border-white/10 px-3.5 py-2.5 space-y-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-300">
+                  <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>העברה לעובד אחר בצוות:</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {worker.interAgentHandoffs.map((h, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        stopAudio();
+                        onSwitchWorkerByAgentId(h.targetAgentId);
+                      }}
+                      title={h.handoffMessageHe}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-400/30 hover:border-cyan-300 text-[11px] text-slate-100 transition cursor-pointer"
+                    >
+                      <span className="font-extrabold text-cyan-300">{h.targetWorkerNameHe}</span>
+                      <span className="text-slate-400">·</span>
+                      <span className="truncate max-w-[160px]">{h.triggerScenarioHe}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>

@@ -1,0 +1,186 @@
+{
+  "schemaVersion": "1.0",
+  "workerId": "koby_crm",
+  "questions": [
+    {
+      "id": "q_koby_01",
+      "category": "onboarding",
+      "canonicalQuestionHe": "מה קובי בעצם עושה בעסק שלי? זה מערכת CRM, אוטומציות וואטסאפ או גם ניהול קהילות?",
+      "heatScore": 2,
+      "keywords": ["מה קובי עושה", "קובי", "crm", "360", "קהילות", "וואטסאפ", "אוטומציות", "לידים"],
+      "negativeKeywords": ["מחיר", "כמה עולה"],
+      "cooldownGroup": "koby_overview",
+      "questionExpression": "greeting",
+      "expressionVariants": [
+        { "expression": "greeting", "imageSlotKey": "greeting" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "answerId": "a_koby_01"
+    },
+    {
+      "id": "q_koby_02",
+      "category": "capabilities",
+      "canonicalQuestionHe": "איך עובד המענה האוטומטי והתיוג של לידים בוואטסאפ 24/7?",
+      "heatScore": 5,
+      "keywords": ["מענה אוטומטי", "תיוג", "24/7", "וואטסאפ", "זרימה", "בוט", "תגובה מיידית"],
+      "negativeKeywords": ["מספר פרטי", "מרכזיה"],
+      "cooldownGroup": "whatsapp_auto_reply",
+      "questionExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_koby_02"
+    },
+    {
+      "id": "q_koby_03",
+      "category": "integrations",
+      "canonicalQuestionHe": "איך מחברים דפי נחיתה וטפסים כך שכל ליד ייכנס אוטומטית ל-CRM?",
+      "heatScore": 6,
+      "keywords": ["דף נחיתה", "דפי נחיתה", "טופס", "טפסים", "לכידת לידים", "סנכרון", "crm"],
+      "negativeKeywords": [],
+      "cooldownGroup": "landing_to_crm",
+      "questionExpression": "listening",
+      "expressionVariants": [
+        { "expression": "listening", "imageSlotKey": "listening" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_koby_03"
+    },
+    {
+      "id": "q_koby_04",
+      "category": "capabilities",
+      "canonicalQuestionHe": "איך קובי עוזר לנהל קהילות וקבוצות שימור לקוחות?",
+      "heatScore": 5,
+      "keywords": ["קהילה", "קהילות", "קבוצות", "שימור", "crm-groups", "מעורבות", "לקוחות קיימים"],
+      "negativeKeywords": [],
+      "cooldownGroup": "community_retention",
+      "questionExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "greeting", "imageSlotKey": "greeting" }
+      ],
+      "answerId": "a_koby_04"
+    },
+    {
+      "id": "q_koby_05",
+      "category": "capabilities",
+      "canonicalQuestionHe": "איך דואגים שאף ליד לא ייפול בין הכיסאות אחרי הפנייה הראשונה?",
+      "heatScore": 6,
+      "keywords": ["ליד נופל", "בין הכיסאות", "מעקב", "פולו אפ", "פייפליין", "תזכורת", "סטטוס"],
+      "negativeKeywords": [],
+      "cooldownGroup": "lead_pipeline_followup",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_koby_05"
+    },
+    {
+      "id": "q_koby_06",
+      "category": "pricing",
+      "canonicalQuestionHe": "כמה עולה לגייס את קובי, ובאילו חבילות הוא כבר כלול?",
+      "heatScore": 8,
+      "keywords": ["כמה עולה", "מחיר", "141", "growth", "379", "pro", "649", "all-in", "949", "חבילה"],
+      "negativeKeywords": ["מוקדנית", "185"],
+      "cooldownGroup": "koby_pricing",
+      "questionExpression": "listening",
+      "expressionVariants": [
+        { "expression": "listening", "imageSlotKey": "listening" },
+        { "expression": "closing", "imageSlotKey": "closing" }
+      ],
+      "answerId": "a_koby_06"
+    },
+    {
+      "id": "q_koby_07",
+      "category": "integrations",
+      "canonicalQuestionHe": "מה ההבדל בין העבודה דרך מרכזיית קושאן לבין תוסף קו הוואטסאפ הפרטי?",
+      "heatScore": 7,
+      "keywords": ["מרכזיה", "מרכזיית קושאן", "קו פרטי", "וואטסאפ פרטי", "מספר פרטי", "מוקדנית", "185", "הבדל"],
+      "negativeKeywords": [],
+      "cooldownGroup": "whatsapp_switchboard_vs_private",
+      "questionExpression": "listening",
+      "expressionVariants": [
+        { "expression": "listening", "imageSlotKey": "listening" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_koby_07"
+    },
+    {
+      "id": "q_koby_08",
+      "category": "onboarding",
+      "canonicalQuestionHe": "כמה זמן לוקח לעלות לאוויר עם קובי, והאם צריך ידע טכני?",
+      "heatScore": 7,
+      "keywords": ["ידע טכני", "כמה זמן", "הקמה", "לאוויר", "מסובך", "קל", "להתחיל"],
+      "negativeKeywords": [],
+      "cooldownGroup": "no_tech_setup",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "answerId": "a_koby_08"
+    },
+    {
+      "id": "q_koby_09",
+      "category": "integrations",
+      "canonicalQuestionHe": "איך קובי עובד יחד עם יוני (מיתוג), שרית (חשבונאות) ואיתי (מנהל המשרד)?",
+      "heatScore": 5,
+      "keywords": ["יוני", "שרית", "איתי", "צוות", "העברה", "מיתוג", "חשבונאות", "סליקה", "מנהל משרד"],
+      "negativeKeywords": [],
+      "cooldownGroup": "team_handoff",
+      "questionExpression": "greeting",
+      "expressionVariants": [
+        { "expression": "greeting", "imageSlotKey": "greeting" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_koby_09"
+    },
+    {
+      "id": "q_koby_10",
+      "category": "integrations",
+      "canonicalQuestionHe": "אפשר לחבר גם פניות מאינסטגרם, פייסבוק והאתר אל אותו CRM?",
+      "heatScore": 6,
+      "keywords": ["אינסטגרם", "פייסבוק", "רשתות חברתיות", "אתר", "ערוצים", "פניות", "חיבור"],
+      "negativeKeywords": [],
+      "cooldownGroup": "omnichannel_capture",
+      "questionExpression": "listening",
+      "expressionVariants": [
+        { "expression": "listening", "imageSlotKey": "listening" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "answerId": "a_koby_10"
+    },
+    {
+      "id": "q_koby_11",
+      "category": "security",
+      "canonicalQuestionHe": "האם רשימת הלידים והלקוחות שלי שמורה בפרטיות ונשארת בבעלותי המלאה?",
+      "heatScore": 7,
+      "keywords": ["פרטיות", "בעלות", "אבטחה", "רשימת לידים", "ייצוא", "מופרד", "סודי"],
+      "negativeKeywords": [],
+      "cooldownGroup": "crm_privacy_ownership",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "closing", "imageSlotKey": "closing" }
+      ],
+      "answerId": "a_koby_11"
+    },
+    {
+      "id": "q_koby_12",
+      "category": "support",
+      "canonicalQuestionHe": "מה קורה אם יש הרבה פניות בחודש ועוברים את מכסת הפעולות של קובי?",
+      "heatScore": 6,
+      "keywords": ["מכסה", "800", "שעות נוספות", "עומס", "הרבה פניות", "חריגה", "פעולות"],
+      "negativeKeywords": [],
+      "cooldownGroup": "koby_quota_overtime",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_koby_12"
+    }
+  ]
+}

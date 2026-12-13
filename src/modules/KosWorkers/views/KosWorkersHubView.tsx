@@ -24,6 +24,7 @@ import { DealCeremonyModal } from '../components/DealCeremonyModal';
 import { WorkerFolderUploaderModal } from '../components/WorkerFolderUploaderModal';
 import type {
   DealCeremonySelection,
+  WorkerAgentKey,
   WorkerBundleDTO,
   WorkerQuickActionDTO,
 } from '../types/kosWorkers.types';
@@ -171,6 +172,15 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
     } catch {}
   };
 
+  const handleSwitchWorkerByAgentId = (agentId: WorkerAgentKey) => {
+    const target = workers.find((w) => w.commercial?.agentId === agentId);
+    if (!target) return;
+    setActiveAction(null);
+    setSelectedWorkerId(target.workerId);
+    setOfficeScope('worker_office');
+    setViewMode('office_entry');
+  };
+
   if (viewMode === 'office_entry' && workersLoading && !activeWorkerRoom) {
     return (
       <div dir="rtl" className="min-h-screen w-full bg-black text-slate-300 flex items-center justify-center text-sm">
@@ -202,6 +212,7 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
               setOfficeScope('main_office');
             }}
             onOpenCeremony={(sel) => setCeremonySelection(sel)}
+            onSwitchWorkerByAgentId={handleSwitchWorkerByAgentId}
             onOpenManagement={
               canAccessManagement
                 ? () => {
@@ -261,8 +272,14 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
             onSwitchToClassicView={canAccessManagement ? onSwitchToClassicView : undefined}
             onExecuteQuickAction={(act) => setActiveAction(act)}
             onOpenHireCeremony={() => handleHireWorker(activeWorkerRoom)}
-            onAskQuestion={(q) =>
-              askWorkerViaServer({
+            onAskQuestion={(q) => {
+              const knowledgeContext = Object.values(activeWorkerRoom.knowledgeCollections || {})
+                .flat()
+                .slice(0, 6)
+                .map((item) => `• ${item.titleHe}: ${item.contentHe}`)
+                .join('\n')
+                .slice(0, 1400);
+              return askWorkerViaServer({
                 tenantId,
                 workerId: activeWorkerRoom.workerId,
                 systemPrompt: [
@@ -271,8 +288,9 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
                   activeWorkerRoom.systemPrompts.handoffPrompt,
                 ].join('\n'),
                 userMessage: q,
-              })
-            }
+                knowledgeContext: knowledgeContext || undefined,
+              });
+            }}
           />
         )}
 
@@ -511,6 +529,7 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
                     }}
                     onHireClick={handleHireWorker}
                     onToggleOvertime={handleToggleOvertime}
+                    onSwitchWorkerByAgentId={handleSwitchWorkerByAgentId}
                   />
                 ))}
               </div>

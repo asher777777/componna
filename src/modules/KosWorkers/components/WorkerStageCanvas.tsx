@@ -4,6 +4,7 @@ import {
   Bell,
   Briefcase,
   Building2,
+  ExternalLink,
   LayoutGrid,
   Lightbulb,
   Loader2,
@@ -62,6 +63,15 @@ function getExpressionImageForAction(
     if (act.toolType === 'asset_review' && (shots.empathy || shots.greeting)) {
       return shots.empathy || shots.greeting || '';
     }
+    if (act.toolType === 'whatsapp_automation' && (shots.enthusiastic || shots.greeting)) {
+      return shots.enthusiastic || shots.greeting || '';
+    }
+    if (act.toolType === 'crm_pipeline' && (shots.explaining || shots.greeting)) {
+      return shots.explaining || shots.greeting || '';
+    }
+    if (act.toolType === 'community_hub' && (shots.closing || shots.empathy || shots.greeting)) {
+      return shots.closing || shots.empathy || shots.greeting || '';
+    }
     const pool = [
       shots.enthusiastic,
       shots.explaining,
@@ -75,6 +85,10 @@ function getExpressionImageForAction(
 }
 
 function getCompactActionLabel(act: WorkerQuickActionDTO): string {
+  const raw = (act.labelHe || '').trim();
+  if (raw) {
+    return raw.length > 26 ? `${raw.slice(0, 24).trim()}…` : raw;
+  }
   switch (act.toolType) {
     case 'visual_upgrade':
       return 'שדרוג זהות מותג';
@@ -84,10 +98,14 @@ function getCompactActionLabel(act: WorkerQuickActionDTO): string {
       return 'בניית עמוד נחיתה';
     case 'asset_review':
       return 'סקירת נכסי המשרד';
-    default: {
-      const raw = (act.labelHe || '').trim();
-      return raw.length > 22 ? `${raw.slice(0, 20).trim()}…` : raw;
-    }
+    case 'whatsapp_automation':
+      return 'אוטומציית וואטסאפ';
+    case 'crm_pipeline':
+      return 'ניהול לידים ו-CRM';
+    case 'community_hub':
+      return 'ניהול קהילות ושימור';
+    default:
+      return raw;
   }
 }
 
@@ -329,6 +347,9 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
       if (hoveredAct.toolType === 'visual_upgrade') return worker.media.shots.enthusiastic || worker.media.shots.greeting;
       if (hoveredAct.toolType === 'landing_page') return worker.media.shots.closing || worker.media.shots.greeting;
       if (hoveredAct.toolType === 'asset_review') return worker.media.shots.empathy || worker.media.shots.greeting;
+      if (hoveredAct.toolType === 'whatsapp_automation') return worker.media.shots.enthusiastic || worker.media.shots.greeting;
+      if (hoveredAct.toolType === 'crm_pipeline') return worker.media.shots.explaining || worker.media.shots.greeting;
+      if (hoveredAct.toolType === 'community_hub') return worker.media.shots.closing || worker.media.shots.empathy || worker.media.shots.greeting;
       return worker.media.shots.explaining || worker.media.shots.greeting;
     }
     return (
@@ -727,6 +748,19 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
         {/* STAGE 4 (WORKER OFFICE): Compact Action Pills with Expression Photos + Bottom Hire CTA (Silent Waiting Loop BG) */}
         {!isMainOffice && !menuOpen && (
           <div className="absolute inset-x-3 bottom-3 z-30 flex flex-col justify-end gap-1.5 pointer-events-none">
+            {/* Subtle Display Route Pill when worker has a dedicated display page */}
+            {worker.displayMode?.hasDisplayPage && worker.displayMode?.displayRoute && (
+              <div className="pointer-events-auto flex justify-start">
+                <a
+                  href={worker.displayMode.displayRoute}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-cyan-400/40 hover:border-cyan-300 text-[11px] font-bold text-cyan-200 backdrop-blur-md shadow-md transition"
+                >
+                  <ExternalLink className="w-3 h-3 text-cyan-300 shrink-0" />
+                  <span>{worker.displayMode.displayPageTitleHe || 'לעמוד התצוגה המלא'}</span>
+                </a>
+              </div>
+            )}
+
             {/* Compact Quick Action Cards (max 2x2 grid or slim pills so face stays 100% visible) */}
             <div className="pointer-events-auto grid grid-cols-2 gap-1.5">
               {worker.quickServerActions.slice(0, 4).map((act, idx) => {

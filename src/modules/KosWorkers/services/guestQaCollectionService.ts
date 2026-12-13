@@ -1,5 +1,7 @@
 import itayQuestionsRaw from '../data/itay_guest_questions.json';
 import itayAnswersRaw from '../data/itay_guest_answers.json';
+import kobyQuestionsRaw from '../data/koby_guest_questions.json';
+import kobyAnswersRaw from '../data/koby_guest_answers.json';
 import type {
   GuestAnswerItem,
   GuestAnswersJsonFile,
@@ -82,14 +84,46 @@ export function buildGuestQaCollection(
   };
 }
 
+let cachedItayCollection: GuestQaCollection | null = null;
+let cachedKobyCollection: GuestQaCollection | null = null;
+
 /**
  * Prebuilt relational collection for Itay Levi (itay_reception).
  */
 export function getItayGuestQaCollection(): GuestQaCollection {
-  return buildGuestQaCollection(
-    itayQuestionsRaw as GuestQuestionsJsonFile,
-    itayAnswersRaw as GuestAnswersJsonFile
-  );
+  if (!cachedItayCollection) {
+    cachedItayCollection = buildGuestQaCollection(
+      itayQuestionsRaw as GuestQuestionsJsonFile,
+      itayAnswersRaw as GuestAnswersJsonFile
+    );
+  }
+  return cachedItayCollection;
+}
+
+/**
+ * Prebuilt relational collection for Koby (koby_crm).
+ */
+export function getKobyGuestQaCollection(): GuestQaCollection {
+  if (!cachedKobyCollection) {
+    cachedKobyCollection = buildGuestQaCollection(
+      kobyQuestionsRaw as GuestQuestionsJsonFile,
+      kobyAnswersRaw as GuestAnswersJsonFile
+    );
+  }
+  return cachedKobyCollection;
+}
+
+/**
+ * Resolves the prebuilt guest Q&A collection by workerId, or null if unsupported.
+ */
+export function getWorkerGuestQaCollection(workerId: string): GuestQaCollection | null {
+  if (workerId === 'itay_reception') {
+    return getItayGuestQaCollection();
+  }
+  if (workerId === 'koby_crm') {
+    return getKobyGuestQaCollection();
+  }
+  return null;
 }
 
 export function createInitialGuestSessionMemory(): GuestSessionMemory {

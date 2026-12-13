@@ -3,13 +3,14 @@ import {
   ArrowLeftRight,
   CheckCircle2,
   Clock,
+  Cpu,
   HardDrive,
   Play,
   ShieldAlert,
   Sparkles,
   UserCheck,
 } from 'lucide-react';
-import type { HiredAgentSummary, WorkerBundleDTO } from '../types/kosWorkers.types';
+import type { HiredAgentSummary, WorkerAgentKey, WorkerBundleDTO } from '../types/kosWorkers.types';
 
 export interface WorkerProductSheetProps {
   worker: WorkerBundleDTO;
@@ -17,6 +18,7 @@ export interface WorkerProductSheetProps {
   onEnterRoom: (worker: WorkerBundleDTO) => void;
   onHireClick: (worker: WorkerBundleDTO) => void;
   onToggleOvertime?: (worker: WorkerBundleDTO, nextVal: boolean) => void;
+  onSwitchWorkerByAgentId?: (agentId: WorkerAgentKey) => void;
 }
 
 /**
@@ -30,6 +32,7 @@ export const WorkerProductSheet: React.FC<WorkerProductSheetProps> = ({
   onEnterRoom,
   onHireClick,
   onToggleOvertime,
+  onSwitchWorkerByAgentId,
 }) => {
   const isActive = hiredState?.status === 'active' || worker.commercial.agentId === 'office_base';
   const workPct = Math.min(100, Math.max(0, Number(hiredState?.workUsedPct || 0)));
@@ -123,6 +126,26 @@ export const WorkerProductSheet: React.FC<WorkerProductSheetProps> = ({
           )}
         </div>
 
+        {/* Backoffice Capabilities Badges */}
+        {worker.backofficeMode?.capabilitiesHe && worker.backofficeMode.capabilitiesHe.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-cyan-300">
+              <Cpu className="w-3.5 h-3.5" />
+              <span>יכולות באקאופיס פעילות</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {worker.backofficeMode.capabilitiesHe.map((cap, idx) => (
+                <span
+                  key={idx}
+                  className="text-[11px] px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-200 border border-cyan-500/30"
+                >
+                  {cap}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Inter-Agent Handoffs */}
         {worker.interAgentHandoffs.length > 0 && (
           <div className="space-y-1">
@@ -131,14 +154,28 @@ export const WorkerProductSheet: React.FC<WorkerProductSheetProps> = ({
               <span>שיתוף פעולה עם הצוות</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {worker.interAgentHandoffs.map((h, idx) => (
-                <span
-                  key={idx}
-                  className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-200 border border-slate-700"
-                >
-                  {h.targetWorkerNameHe}: {h.triggerScenarioHe}
-                </span>
-              ))}
+              {worker.interAgentHandoffs.map((h, idx) =>
+                onSwitchWorkerByAgentId ? (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => onSwitchWorkerByAgentId(h.targetAgentId)}
+                    title={h.handoffMessageHe || `עבור אל ${h.targetWorkerNameHe}`}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 hover:border-cyan-400/60 transition cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <span className="font-bold text-cyan-300">{h.targetWorkerNameHe}</span>
+                    <span className="text-slate-400">:</span>
+                    <span>{h.triggerScenarioHe}</span>
+                  </button>
+                ) : (
+                  <span
+                    key={idx}
+                    className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-200 border border-slate-700"
+                  >
+                    {h.targetWorkerNameHe}: {h.triggerScenarioHe}
+                  </span>
+                )
+              )}
             </div>
           </div>
         )}

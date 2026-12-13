@@ -87,24 +87,41 @@ export async function askWorkerViaServer(params: {
   workerId: string;
   systemPrompt: string;
   userMessage: string;
+  functionCallName?: string;
+  toolType?: string;
+  knowledgeContext?: string;
 }): Promise<string> {
+  const knowledgeBlock = params.knowledgeContext?.trim()
+    ? `\n\nמאגר ידע מקצועי רלוונטי של העובד:\n${params.knowledgeContext.trim()}`
+    : '';
+
+  const requestBody: Record<string, unknown> = {
+    tenantId: params.tenantId,
+    workerId: params.workerId,
+    model: 'gemini-3.6-flash',
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: `${params.systemPrompt}${knowledgeBlock}\n\nשאלת המשתמש:\n${params.userMessage}\n\nענה בעברית טבעית, מקצועית ותמציתית (2–4 משפטים), בשפה של משרד דיגיטלי ונכסים, ללא אזכור של טוקנים או מערכות AI.`,
+          },
+        ],
+      },
+    ],
+  };
+
+  if (params.functionCallName) {
+    requestBody.functionCallName = params.functionCallName;
+  }
+  if (params.toolType) {
+    requestBody.toolType = params.toolType;
+  }
+
   const resp = await fetch(`${FUNCTIONS_BASE}/geminiAiProxy`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      tenantId: params.tenantId,
-      model: 'gemini-3.6-flash',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: `${params.systemPrompt}\n\nשאלת המשתמש:\n${params.userMessage}\n\nענה בעברית טבעית, מקצועית ותמציתית (2–4 משפטים), בשפה של משרד דיגיטלי ונכסים, ללא אזכור של טוקנים או מערכות AI.`,
-            },
-          ],
-        },
-      ],
-    }),
+    body: JSON.stringify(requestBody),
   });
   const data = await resp.json();
   if (!resp.ok) {

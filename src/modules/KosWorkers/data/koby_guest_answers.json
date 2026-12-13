@@ -1,0 +1,361 @@
+{
+  "schemaVersion": "1.0",
+  "workerId": "koby_crm",
+  "fallbackAnswerId": "a_koby_fallback",
+  "answers": [
+    {
+      "id": "a_koby_01",
+      "questionId": "q_koby_01",
+      "heatScore": 3,
+      "heatDeltaOnView": 1,
+      "keywords": ["CRM 360", "וואטסאפ", "קהילות", "לכידת לידים"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "הכול במקום אחד: אני מנהל עבורך CRM 360 מסודר, מפעיל אוטומציות וואטסאפ 24/7, לוכד לידים מדפי נחיתה וטפסים, ומטפח קהילות וקבוצות שימור כדי שלקוחות יחזרו לקנות ממך."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שהצגתי על התפקיד שלי במשרד, ",
+          "textHe": "המטרה שלי היא להפוך כל פנייה לנכס לקוח מתועד ופעיל — בלי שתבזבז שעות על הודעות חוזרות ואקסלים."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_01_1", "labelHe": "תכנן לי אוטומציית וואטסאפ", "cardType": "quick_action", "quickActionId": "qa_koby_whatsapp_flow", "targetHeatScore": 6 },
+        { "id": "fc_koby_01_2", "labelHe": "איך עובד המענה האוטומטי 24/7?", "cardType": "question", "nextQuestionId": "q_koby_02", "targetHeatScore": 5 },
+        { "id": "fc_koby_01_3", "labelHe": "כמה עולה לגייס את קובי?", "cardType": "question", "nextQuestionId": "q_koby_06", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_koby_02",
+      "questionId": "q_koby_02",
+      "heatScore": 5,
+      "heatDeltaOnView": 1,
+      "keywords": ["מענה אוטומטי", "תיוג", "24/7", "וואטסאפ"],
+      "answerExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "ברגע שלקוח שולח הודעה בוואטסאפ — גם ב-2 בלילה — אני עונה תוך שניות בשפה של העסק שלך, שואל את שאלות הסינון החשובות, מתייג אותו אוטומטית ב-CRM ומקפיץ לך התראה רק כשהליד חם ומוכן."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "מעבר למענה המיידי 24/7 שדיברנו עליו, ",
+          "textHe": "כל שיחה מתועדת בכרטיס הלקוח עם תגיות וסטטוס, כך שיש לך תמונה מלאה לפני שאתה חוזר אליו."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_02_1", "labelHe": "בוא נתכנן זרימת וואטסאפ לעסק שלי", "cardType": "quick_action", "quickActionId": "qa_koby_whatsapp_flow", "targetHeatScore": 8 },
+        { "id": "fc_koby_02_2", "labelHe": "מרכזיית קושאן או קו וואטסאפ פרטי?", "cardType": "question", "nextQuestionId": "q_koby_07", "targetHeatScore": 7 }
+      ]
+    },
+    {
+      "id": "a_koby_03",
+      "questionId": "q_koby_03",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["דף נחיתה", "טפסים", "CRM", "לכידת לידים"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "כל דף נחיתה או טופס שנבנה במשרד מחובר מראש ישירות ל-CRM שלי — בלי Zapier ובלי חיבורים מסובכים. ברגע שגולש משאיר פרטים, נפתח לו כרטיס לקוח עם מקור ההגעה ונשלחת לו הודעת וואטסאפ מיידית."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בהמשך לחיבור בין הדפים ל-CRM, ",
+          "textHe": "הליד מקבל יחס אישי עוד לפני שהוא הספיק לסגור את הדפדפן, ואתה רואה את כל הפניות מסודרות לפי קמפיין."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_03_1", "labelHe": "בנה לי דף לכידת לידים מחובר CRM", "cardType": "quick_action", "quickActionId": "qa_koby_landing_leads", "targetHeatScore": 8 },
+        { "id": "fc_koby_03_2", "labelHe": "סדר לי את פייפליין הלידים", "cardType": "quick_action", "quickActionId": "qa_koby_crm_leads", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_koby_04",
+      "questionId": "q_koby_04",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["קהילות", "שימור לקוחות", "קבוצות", "crm-groups"],
+      "answerExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "דרך אזור הקהילות והקבוצות (/crm-groups) אני מפלח את הלקוחות שלך לפי תחומי עניין ורכישות, מתזמן מסרי ערך, הטבות ותזכורות חכמות, ושומר על הקהילה חיה כדי לייצר מכירות חוזרות בלי להציק."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בנוסף לניהול הקבוצות ב-/crm-groups, ",
+          "textHe": "אפשר לשייך כל ליד חדש אוטומטית לקבוצה הנכונה לו ולהפוך מתעניינים לשגרירים נאמנים של המותג."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_04_1", "labelHe": "תכנן לי אסטרטגיית קהילה ושימור", "cardType": "quick_action", "quickActionId": "qa_koby_community_hub", "targetHeatScore": 8 },
+        { "id": "fc_koby_04_2", "labelHe": "כמה עולה קובי ובאיזו חבילה הוא כלול?", "cardType": "question", "nextQuestionId": "q_koby_06", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_koby_05",
+      "questionId": "q_koby_05",
+      "heatScore": 7,
+      "heatDeltaOnView": 1,
+      "keywords": ["פייפליין", "פולו אפ", "מעקב", "CRM"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "empathy", "imageSlotKey": "empathy" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "כל ליד מקבל שלב ברור בפייפליין (חדש, בשיחה, הצעת מחיר, נסגר) עם משימות המשך אוטומטיות. אם לקוח לא ענה אחרי יומיים — אני שולח תזכורת עדינה בוואטסאפ ומעדכן אותך ברגע שהוא מגיב."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שהסברתי על סדר הלידים בפייפליין, ",
+          "textHe": "במקום לנחש למי שכחת לחזור, אתה פותח מסך אחד ורואה בדיוק איזה לידים הכי קרובים לסגירה."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_05_1", "labelHe": "הקם לי פייפליין לידים חכם", "cardType": "quick_action", "quickActionId": "qa_koby_crm_leads", "targetHeatScore": 8 },
+        { "id": "fc_koby_05_2", "labelHe": "כמה זמן לוקח להקים את זה?", "cardType": "question", "nextQuestionId": "q_koby_08", "targetHeatScore": 7 }
+      ]
+    },
+    {
+      "id": "a_koby_06",
+      "questionId": "q_koby_06",
+      "heatScore": 8,
+      "heatDeltaOnView": 2,
+      "keywords": ["141", "Growth 379", "Pro 649", "All-In 949"],
+      "answerExpression": "closing",
+      "expressionVariants": [
+        { "expression": "closing", "imageSlotKey": "closing" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "אפשר לגייס אותי כעובד בודד ב-141 ש\"ח לחודש (מעל משרד הבסיס, כולל +2GB אחסון ועד 800 פעולות חודשיות). אני גם כבר כלול בחבילות Growth (379 ש\"ח), Pro (649 ש\"ח) ו-All-In (949 ש\"ח) — ללא התחייבות מתמשכת."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בהמשך לתמחור שציינתי: ",
+          "textHe": "אם אתה רוצה גם מיתוג ודפי נחיתה יחד איתי, חבילת Growth ב-379 ש\"ח היא הבחירה הכי משתלמת לרוב העסקים."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_06_1", "labelHe": "גייס את קובי בחבילת Growth (379 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "growth", "targetHeatScore": 10 },
+        { "id": "fc_koby_06_2", "labelHe": "מה ההבדל בין מרכזייה לקו פרטי?", "cardType": "question", "nextQuestionId": "q_koby_07", "targetHeatScore": 7 },
+        { "id": "fc_koby_06_3", "labelHe": "התחבר וקבל 100 מטבעות היכרות", "cardType": "action_auth", "targetHeatScore": 10 }
+      ]
+    },
+    {
+      "id": "a_koby_07",
+      "questionId": "q_koby_07",
+      "heatScore": 7,
+      "heatDeltaOnView": 1,
+      "keywords": ["מרכזיית קושאן", "קו פרטי", "מוקדנית וואטסאפ", "185"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "listening", "imageSlotKey": "listening" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "בברירת המחדל שלי (141 ש\"ח) כל האוטומציות, הטפסים והתזכורות רצים חלק דרך מרכזיית קושאן המרכזית. אם אתה רוצה לשלוח הודעות, סטטוסים ושידורים ישירות ממספר הוואטסאפ העסקי הפרטי שלך — מוסיפים את תוסף מוקדנית הוואטסאפ הפרטית (185 ש\"ח, כלול בחבילת Pro)."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כדי לחדד את ההבדל בין המרכזייה לקו הפרטי: ",
+          "textHe": "אפשר להתחיל מיד דרך מרכזיית קושאן בלי שום הכנה, ולשדרג לקו עסקי פרטי בכל רגע שהעסק צומח."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_07_1", "labelHe": "גייס חבילת Pro עם קו פרטי (649 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "pro", "targetHeatScore": 10 },
+        { "id": "fc_koby_07_2", "labelHe": "תכנן אוטומציית וואטסאפ לדוגמה", "cardType": "quick_action", "quickActionId": "qa_koby_whatsapp_flow", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_koby_08",
+      "questionId": "q_koby_08",
+      "heatScore": 7,
+      "heatDeltaOnView": 1,
+      "keywords": ["ללא ידע טכני", "הקמה מהירה", "עלייה לאוויר"],
+      "answerExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "empathy", "imageSlotKey": "empathy" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "לא צריך שום ידע טכני ולא צריך לשרטט תרשימים מסובכים. אתה פשוט מספר לי בעברית רגילה מה השירות שלך ואילו שאלות חשוב לשאול ליד חדש — ותוך דקות ספורות האוטומציה, הטופס וה-CRM שלך כבר באוויר."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שהרגעתי לגבי ההקמה: ",
+          "textHe": "אני בונה לך את תבנית ההודעות והתגיות מוכנות להפעלה, ואתה רק מאשר ומשתף עם הלקוחות."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_08_1", "labelHe": "נסה עכשיו תכנון אוטומציה מהיר", "cardType": "quick_action", "quickActionId": "qa_koby_whatsapp_flow", "targetHeatScore": 8 },
+        { "id": "fc_koby_08_2", "labelHe": "התחבר ופתח משרד עם 100 מטבעות", "cardType": "action_auth", "targetHeatScore": 10 }
+      ]
+    },
+    {
+      "id": "a_koby_09",
+      "questionId": "q_koby_09",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["יוני", "שרית", "איתי", "צוות", "שיתוף פעולה"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "greeting", "imageSlotKey": "greeting" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "אנחנו עובדים כמו משרד אמיתי מסונכרן: יוני (מיתוג) מעצב לך את הלוגו והשפה החזותית לדפי הנחיתה, אני (קובי) קולט ומטפח את הלידים בוואטסאפ וב-CRM, שרית (חשבונאות) סוגרת את הגבייה והקבלות, ואיתי לוי מנהל את כל המשרד והנכסים מלמעלה."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בהמשך לעבודת הצוות במשרד: ",
+          "textHe": "ברגע שאתה צריך עיצוב מיוני, חשבונית משרית או הגדרות מאיתי — אני מעביר אותם אליך בלחיצה עם כל ההקשר."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_09_1", "labelHe": "בנה דף לכידת לידים מסונכרן", "cardType": "quick_action", "quickActionId": "qa_koby_landing_leads", "targetHeatScore": 8 },
+        { "id": "fc_koby_09_2", "labelHe": "כמה עולות החבילות עם הצוות?", "cardType": "question", "nextQuestionId": "q_koby_06", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_koby_10",
+      "questionId": "q_koby_10",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["אינסטגרם", "פייסבוק", "רשתות", "אתר", "רב ערוצי"],
+      "answerExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "בטח! אפשר להפנות קישור ישיר מביו באינסטגרם, פוסטים בפייסבוק, כרטיס הביקור הדיגיטלי או דפי הנחיתה — כך שכל פנייה מכל ערוץ נוחתת באותו CRM עם תיוג מקור מדויק והודעת פתיחה בוואטסאפ."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "לגבי איחוד כל הערוצים ב-CRM: ",
+          "textHe": "סוף סוף תדע בדיוק איזה קמפיין או רשת מביאים לך לקוחות משלמים, בלי לקפוץ בין 5 אפליקציות."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_10_1", "labelHe": "הקם דף לידים לקישור מהרשתות", "cardType": "quick_action", "quickActionId": "qa_koby_landing_leads", "targetHeatScore": 8 },
+        { "id": "fc_koby_10_2", "labelHe": "איך שומרים על קשר עם הלקוחות בקהילה?", "cardType": "question", "nextQuestionId": "q_koby_04", "targetHeatScore": 6 }
+      ]
+    },
+    {
+      "id": "a_koby_11",
+      "questionId": "q_koby_11",
+      "heatScore": 7,
+      "heatDeltaOnView": 1,
+      "keywords": ["פרטיות", "בעלות", "אבטחה", "טננט"],
+      "answerExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "closing", "imageSlotKey": "closing" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "ב-100%. מאגר הלידים, הקהילות, היסטוריית השיחות והטפסים שלך יושבים במרחב מבודד (Tenant) ששייך אך ורק לעסק שלך — אין גישה לעסקים אחרים, ותמיד יש לך בעלות מלאה ויכולת ייצוא."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שהתחייבתי לגבי פרטיות הלקוחות שלך, ",
+          "textHe": "הלידים הם הנכס העסקי שלך ונשארים שלך גם אם תחליט לעצור או לשנות מסלול בעתיד."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_11_1", "labelHe": "התחבר ופתח CRM פרטי מאובטח", "cardType": "action_auth", "targetHeatScore": 10 },
+        { "id": "fc_koby_11_2", "labelHe": "כמה עולה קובי והחבילות?", "cardType": "question", "nextQuestionId": "q_koby_06", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_koby_12",
+      "questionId": "q_koby_12",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["מכסה", "800 פעולות", "שעות נוספות", "שליטה"],
+      "answerExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "החבילה שלי כוללת עד 800 פעולות CRM ואוטומציה בחודש — מה שמספיק בגדול לרוב העסקים. אם בחודש עמוס תגיע ל-100%, אתה שולט במתג 'שעות נוספות': כשהוא כבוי אין שום חיוב מפתיע, וכשהוא דלוק או עם בנק שעות נוספות — אני ממשיך לקלוט לידים ברצף."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "לגבי השליטה במכסה החודשית: ",
+          "textHe": "שום חיוב לא יורד בלי אישור שלך, והמערכת מתריעה מראש כדי שאף קמפיין לא ייעצר בהפתעה."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_12_1", "labelHe": "סדר לי את פייפליין הלידים", "cardType": "quick_action", "quickActionId": "qa_koby_crm_leads", "targetHeatScore": 8 },
+        { "id": "fc_koby_12_2", "labelHe": "גייס את קובי בחבילת Growth (379 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "growth", "targetHeatScore": 10 }
+      ]
+    },
+    {
+      "id": "a_koby_fallback",
+      "questionId": null,
+      "heatScore": 3,
+      "heatDeltaOnView": 0,
+      "keywords": [],
+      "answerExpression": "greeting",
+      "expressionVariants": [
+        { "expression": "greeting", "imageSlotKey": "greeting" },
+        { "expression": "listening", "imageSlotKey": "listening" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "שמח שאתה כאן! אני קובי, ואני עוזר לעסקים להפוך פניות בוואטסאפ ומהאתר ללקוחות נאמנים. מה הכי דחוף לך לסדר עכשיו — מענה אוטומטי בוואטסאפ, סדר בלידים (CRM), דף לכידת לידים או קהילת לקוחות?"
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בוא נמקד את זה יחד: ",
+          "textHe": "בחר אחת מהאפשרויות למטה ונתחיל לבנות לך זרימת לקוחות שעובדת בשבילך."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_koby_fb_1", "labelHe": "תכנן אוטומציית וואטסאפ 24/7", "cardType": "quick_action", "quickActionId": "qa_koby_whatsapp_flow", "targetHeatScore": 6 },
+        { "id": "fc_koby_fb_2", "labelHe": "בנה דף לכידת לידים מחובר CRM", "cardType": "quick_action", "quickActionId": "qa_koby_landing_leads", "targetHeatScore": 7 },
+        { "id": "fc_koby_fb_3", "labelHe": "כמה עולה לגייס את קובי?", "cardType": "question", "nextQuestionId": "q_koby_06", "targetHeatScore": 8 }
+      ]
+    }
+  ]
+}
