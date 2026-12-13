@@ -82,7 +82,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   const { db } = useSystemConnection();
   const [menuOpen, setMenuOpen] = useState(false);
   const [processStarted, setProcessStarted] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   // Conversational session persistence state (saves every step to tenants/{tenantId}/worker_conversations)
@@ -1176,23 +1176,44 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           background: 'linear-gradient(180deg, #1258ad 0%, #1c85b8 48%, #2bb8c2 100%)',
         }}
       >
-        {/* Architectural Blueprint Grid + Soft Blurred Shapes matching mockup */}
+        {/* Fullscreen Silent Waiting Loop Video Background */}
+        {(() => {
+          const waitingSeg =
+            worker.segments.find(
+              (s) =>
+                s.segmentId === 'seg_waiting_loop' ||
+                s.sceneRole === 'waiting_loop' ||
+                (s.videoUrl && s.videoUrl.includes('waiting_loop'))
+            ) || null;
+          const waitingVideoUrl =
+            waitingSeg?.videoUrl ||
+            (worker.workerId === 'itay_reception' ? '/kosworkers/waiting_loop.mp4' : '') ||
+            activeSegment?.videoUrl ||
+            '';
+          return waitingVideoUrl ? (
+            <video
+              key={waitingVideoUrl}
+              src={waitingVideoUrl}
+              poster={fullBodyCutout}
+              autoPlay
+              loop
+              muted
+              playsInline
+              className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center"
+            />
+          ) : (
+            fullBodyCutout && (
+              <img
+                src={fullBodyCutout}
+                alt={worker.identity.nameHe}
+                className="pointer-events-none absolute inset-0 w-full h-full object-cover object-top"
+              />
+            )
+          );
+        })()}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-20"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, rgba(255,255,255,0.28) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.28) 1px, transparent 1px)',
-            backgroundSize: '46px 46px',
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -left-20 top-1/4 w-72 h-40 rounded-3xl bg-white/15 blur-2xl rotate-[-12deg]"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute right-6 bottom-24 w-36 h-36 rounded-3xl bg-white/20 blur-xl"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-black/90 via-black/45 to-transparent"
         />
 
         {/* Backdrop inside stage when actions dropdown is open */}
@@ -1286,47 +1307,34 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           )}
         </div>
 
-        {/* STAGE 1: PRESENTATION VIEW (Exact match to uploaded screenshot) */}
-        <div className="relative z-10 flex-1 flex items-center justify-end px-3 py-4 min-h-0 overflow-hidden">
-              {/* Right side (RTL start): Tall Full-Body Worker Cutout */}
-              {fullBodyCutout && (
-                <img
-                  src={fullBodyCutout}
-                  alt={worker.identity.nameHe}
-                  className="pointer-events-none select-none absolute bottom-1 -right-16 sm:-right-20 h-[92%] max-h-[540px] w-auto max-w-none object-contain object-bottom drop-shadow-[0_18px_28px_rgba(0,0,0,0.45)] z-10"
-                />
-              )}
-
-              {/* Left side (RTL end): Compact Dark Navy Glass Explanation Card + Speaker Icon */}
-              <div className="relative z-20 w-[64%] sm:w-[62%] ml-0 mr-auto my-auto">
-                <div className="rounded-2xl bg-[#071726]/[0.92] border border-cyan-300/25 shadow-[0_20px_50px_rgba(0,0,0,0.55)] p-4 space-y-2.5 text-right backdrop-blur-md">
-                  <div className="flex items-start justify-between gap-2">
-                    <h2 className="text-sm sm:text-base font-black text-white leading-snug">
-                      {action.labelHe}
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isMuted) {
-                          replaySegmentAudio();
-                        } else {
-                          setIsMuted(true);
-                          stopAudio();
-                        }
-                      }}
-                      title={isMuted ? 'הפעל שמע' : 'השמע / השתק'}
-                      className="p-2 rounded-xl bg-slate-900/90 border border-cyan-400/25 text-cyan-300 hover:bg-slate-800 shrink-0 transition"
-                    >
-                      {isMuted ? <VolumeX className="w-4 h-4 text-amber-300" /> : <Volume2 className="w-4 h-4" />}
-                    </button>
-                  </div>
-
-                  <p className="text-xs sm:text-[13px] text-slate-200 leading-relaxed">
-                    {activeSegment?.spokenText || action.promptHint}
-                  </p>
-                </div>
-              </div>
+        {/* STAGE 1: PRESENTATION VIEW — Face-Safe Bottom Subtitles over Fullscreen Silent Waiting Loop */}
+        <div className="relative z-10 flex-1 flex flex-col justify-end px-3 pb-2 min-h-0 overflow-hidden">
+          <div className="w-full rounded-2xl bg-[#071726]/[0.84] border border-cyan-300/25 shadow-[0_14px_35px_rgba(0,0,0,0.6)] px-3.5 py-2.5 space-y-1 text-right backdrop-blur-md">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs sm:text-sm font-black text-white leading-snug truncate">
+                {action.labelHe}
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isMuted) {
+                    replaySegmentAudio();
+                  } else {
+                    setIsMuted(true);
+                    stopAudio();
+                  }
+                }}
+                title={isMuted ? 'הפעל שמע' : 'השמע / השתק'}
+                className="p-1.5 rounded-lg bg-slate-900/90 border border-cyan-400/25 text-cyan-300 hover:bg-slate-800 shrink-0 transition"
+              >
+                {isMuted ? <VolumeX className="w-3.5 h-3.5 text-amber-300" /> : <Volume2 className="w-3.5 h-3.5" />}
+              </button>
             </div>
+            <p className="text-[11px] sm:text-xs text-slate-200 leading-relaxed line-clamp-3">
+              {activeSegment?.spokenText || action.promptHint}
+            </p>
+          </div>
+        </div>
 
             {/* Bottom Glowing Mic + "להתחלת התהליך לחץ כאן" CTA */}
             <div className="relative z-20 px-4 pb-5 pt-1 flex flex-col items-center shrink-0">

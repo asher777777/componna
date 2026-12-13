@@ -47,18 +47,47 @@ export interface WorkerStageCanvasProps {
   isHired?: boolean;
 }
 
-function renderActionIcon(iconKey: string) {
-  switch (iconKey) {
-    case 'briefcase':
-      return <Briefcase className="w-5 h-5 shrink-0" />;
-    case 'smartphone':
-      return <Smartphone className="w-5 h-5 shrink-0" />;
-    case 'shield':
-      return <Shield className="w-5 h-5 shrink-0" />;
-    case 'lightbulb':
-      return <Lightbulb className="w-5 h-5 shrink-0" />;
-    default:
-      return <Sparkles className="w-5 h-5 shrink-0" />;
+function getExpressionImageForAction(
+  worker: WorkerBundleDTO,
+  act: WorkerQuickActionDTO,
+  idx: number
+): string {
+  const shots = worker.media?.shots;
+  if (shots) {
+    if (act.toolType === 'visual_upgrade' && shots.enthusiastic) return shots.enthusiastic;
+    if (act.toolType === 'market_research' && shots.explaining) return shots.explaining;
+    if (act.toolType === 'landing_page' && (shots.closing || shots.enthusiastic)) {
+      return shots.closing || shots.enthusiastic || '';
+    }
+    if (act.toolType === 'asset_review' && (shots.empathy || shots.greeting)) {
+      return shots.empathy || shots.greeting || '';
+    }
+    const pool = [
+      shots.enthusiastic,
+      shots.explaining,
+      shots.closing,
+      shots.empathy,
+      shots.greeting,
+    ].filter(Boolean) as string[];
+    if (pool.length > 0) return pool[idx % pool.length];
+  }
+  return worker.media?.avatarImageUrl || '';
+}
+
+function getCompactActionLabel(act: WorkerQuickActionDTO): string {
+  switch (act.toolType) {
+    case 'visual_upgrade':
+      return 'שדרוג זהות מותג';
+    case 'market_research':
+      return 'מחקר שוק ומתחרים';
+    case 'landing_page':
+      return 'בניית עמוד נחיתה';
+    case 'asset_review':
+      return 'סקירת נכסי המשרד';
+    default: {
+      const raw = (act.labelHe || '').trim();
+      return raw.length > 22 ? `${raw.slice(0, 20).trim()}…` : raw;
+    }
   }
 }
 
@@ -105,6 +134,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
     mainOfficeEntryLoopUrl ? 'entry_loop' : mainOfficeVideoUrl ? 'welcome' : 'listing'
   );
   const [hoveredActionId, setHoveredActionId] = useState<string | null>(null);
+  const [activeListingIndex, setActiveListingIndex] = useState(0);
   const [unmutedListingWorkerId, setUnmutedListingWorkerId] = useState<string | null>(null);
   const [activeSegment, setActiveSegment] = useState<WorkerSegmentDTO | null>(introSeg);
   const [isMuted, setIsMuted] = useState(true);
@@ -117,7 +147,6 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const recognitionRef = useRef<any>(null);
-  const listingScrollRef = useRef<HTMLDivElement | null>(null);
   const hoverSoundTimerRef = useRef<number | null>(null);
 
   const clearHoverSoundTimer = () => {
@@ -139,12 +168,14 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
     setUnmutedListingWorkerId((prev) => (prev === workerId ? null : prev));
   };
 
-  const scrollListingBy = (direction: 'prev' | 'next') => {
-    const el = listingScrollRef.current;
-    if (!el) return;
-    const step = Math.max(320, el.clientWidth * 0.65);
-    // In RTL, 'prev' (right arrow) scrolls right (+step), 'next' (left arrow) scrolls left (-step)
-    el.scrollBy({ left: direction === 'prev' ? step : -step, behavior: 'smooth' });
+  const stepListing = (direction: 'prev' | 'next') => {
+    if (allWorkers.length <= 1) return;
+    clearHoverSoundTimer();
+    setUnmutedListingWorkerId(null);
+    setActiveListingIndex((idx) => {
+      if (direction === 'prev') return (idx - 1 + allWorkers.length) % allWorkers.length;
+      return (idx + 1) % allWorkers.length;
+    });
   };
 
   useEffect(() => {
@@ -156,6 +187,10 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
     setActiveSegment(introSeg);
     setReplyText(null);
     setIsVideoPaused(false);
+    if (officeScope === 'worker_office') {
+      setIsMuted(true);
+      stopAudio();
+    }
   }, [officeScope, worker.workerId, introSeg]);
 
   const stopAudio = () => {
@@ -616,28 +651,29 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                     </button>
                   )}
 
-                  {worker.quickServerActions.map((act) => {
+                  {worker.quickServerActions.map((act, idx) => {
                     const borderColor = act.borderHex || '#10b981';
+                    const exprImg = getExpressionImageForAction(worker, act, idx);
                     return (
                       <button
                         key={act.id}
                         type="button"
                         onClick={() => handleQuickActionClick(act)}
-                        className="w-full text-right rounded-2xl px-3.5 py-2.5 bg-[#0d1f2d]/90 hover:bg-[#11293b] transition flex items-start gap-3 shadow-md"
+                        className="w-full text-right rounded-2xl px-3 py-2 bg-[#0d1f2d]/90 hover:bg-[#11293b] transition flex items-center gap-2.5 shadow-md"
                         style={{ border: `1.5px solid ${borderColor}` }}
                       >
-                        <span className="mt-0.5" style={{ color: borderColor }}>
-                          {renderActionIcon(act.iconKey)}
-                        </span>
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="text-sm font-extrabold text-white leading-snug">
-                            {act.labelHe}
+                        {exprImg && (
+                          <img
+                            src={exprImg}
+                            alt={worker.identity.nameHe}
+                            className="w-9 h-9 rounded-full object-cover object-top shrink-0 border"
+                            style={{ borderColor }}
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-extrabold text-white leading-snug truncate">
+                            {getCompactActionLabel(act)}
                           </div>
-                          {act.promptHint && (
-                            <div className="text-[11px] text-slate-300/90 leading-snug">
-                              {act.promptHint}
-                            </div>
-                          )}
                         </div>
                       </button>
                     );
@@ -688,30 +724,14 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
         </div>
         )}
 
-        {/* STAGE 4 (WORKER OFFICE): Action Cards + Matching Expression Image + Bottom Hire CTA */}
+        {/* STAGE 4 (WORKER OFFICE): Compact Action Pills with Expression Photos + Bottom Hire CTA (Silent Waiting Loop BG) */}
         {!isMainOffice && !menuOpen && (
-          <div className="absolute inset-x-3 bottom-4 top-20 z-30 flex flex-col justify-end gap-2.5 pointer-events-none">
-            {/* Expression Portrait + Worker Intro Badge */}
-            {workerExpressionImage && (
-              <div className="pointer-events-auto flex items-end gap-3 px-1">
-                <div className="w-16 h-20 rounded-2xl overflow-hidden border-2 border-cyan-400/60 bg-slate-950 shadow-xl shrink-0">
-                  <img
-                    src={workerExpressionImage}
-                    alt={worker.identity.nameHe}
-                    className="w-full h-full object-cover object-top transition-all duration-300"
-                  />
-                </div>
-                <div className="rounded-2xl bg-slate-950/80 border border-white/15 backdrop-blur-md px-3 py-2 text-right shadow-lg min-w-0 flex-1">
-                  <div className="text-xs font-black text-white truncate">{worker.identity.nameHe}</div>
-                  <div className="text-[11px] text-cyan-300 truncate">{worker.identity.roleTitleHe}</div>
-                </div>
-              </div>
-            )}
-
-            {/* Quick Action Cards */}
-            <div className="pointer-events-auto space-y-1.5 max-h-[42dvh] overflow-y-auto pr-0.5">
-              {worker.quickServerActions.slice(0, 4).map((act) => {
+          <div className="absolute inset-x-3 bottom-3 z-30 flex flex-col justify-end gap-1.5 pointer-events-none">
+            {/* Compact Quick Action Cards (max 2x2 grid or slim pills so face stays 100% visible) */}
+            <div className="pointer-events-auto grid grid-cols-2 gap-1.5">
+              {worker.quickServerActions.slice(0, 4).map((act, idx) => {
                 const borderColor = act.borderHex || '#38bdf8';
+                const exprImg = getExpressionImageForAction(worker, act, idx);
                 return (
                   <button
                     key={act.id}
@@ -719,23 +739,20 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                     onMouseEnter={() => setHoveredActionId(act.id)}
                     onMouseLeave={() => setHoveredActionId(null)}
                     onClick={() => handleQuickActionClick(act)}
-                    className="w-full text-right rounded-2xl px-3.5 py-2.5 bg-[#081523]/88 hover:bg-[#0d2236]/95 backdrop-blur-md transition flex items-center gap-3 shadow-lg cursor-pointer"
+                    className="w-full text-right rounded-xl px-2 py-1.5 bg-[#081523]/88 hover:bg-[#0d2236]/95 backdrop-blur-md transition flex items-center gap-2 shadow-lg cursor-pointer"
                     style={{ border: `1.5px solid ${borderColor}` }}
                   >
-                    <span className="shrink-0" style={{ color: borderColor }}>
-                      {renderActionIcon(act.iconKey)}
+                    {exprImg && (
+                      <img
+                        src={exprImg}
+                        alt={worker.identity.nameHe}
+                        className="w-8 h-8 rounded-full object-cover object-top shrink-0 border"
+                        style={{ borderColor }}
+                      />
+                    )}
+                    <span className="min-w-0 flex-1 text-[11px] font-extrabold text-white leading-tight line-clamp-2">
+                      {getCompactActionLabel(act)}
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs sm:text-sm font-extrabold text-white leading-snug truncate">
-                        {act.labelHe}
-                      </div>
-                      {act.promptHint && (
-                        <div className="text-[10px] text-slate-300/85 line-clamp-1">
-                          {act.promptHint}
-                        </div>
-                      )}
-                    </div>
-                    <ArrowLeft className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                   </button>
                 );
               })}
@@ -750,10 +767,10 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                   stopAudio();
                   onOpenHireCeremony();
                 }}
-                className="pointer-events-auto w-full py-3 rounded-2xl bg-[#ffd400] hover:bg-amber-300 text-slate-950 font-black text-sm shadow-[0_10px_30px_rgba(255,212,0,0.35)] transition cursor-pointer flex items-center justify-center gap-2"
+                className="pointer-events-auto w-full py-2.5 rounded-xl bg-[#ffd400] hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm shadow-[0_10px_30px_rgba(255,212,0,0.35)] transition cursor-pointer flex items-center justify-center gap-2"
               >
                 <span>להעסקת העובד לחץ</span>
-                <span className="text-xs font-bold opacity-80">(₪{worker.commercial.monthlyPriceILS}/חודש)</span>
+                <span className="text-[11px] font-bold opacity-80">(₪{worker.commercial.monthlyPriceILS}/חודש)</span>
               </button>
             )}
           </div>
@@ -868,145 +885,139 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
         )}
       </div>
 
-      {/* STAGE 3 (FULLSCREEN HORIZONTAL CAROUSEL): Workers Intro Videos with Side Triangles & 1s Hover Sound */}
-      {isMainOffice && mainOfficePhase === 'listing' && (
-        <div className="fixed inset-0 z-40 bg-[#040710]/96 backdrop-blur-xl flex flex-col justify-between pt-16 pb-6">
-          {/* Header */}
-          <div className="px-6 sm:px-14 flex flex-wrap items-center justify-between gap-3 shrink-0">
-            <div className="space-y-0.5">
-              <h2 className="text-xl sm:text-2xl font-black text-white">{mainOfficeTitle} — הכירו את הצוות</h2>
-              <p className="text-xs text-cyan-200/80">
-                גלול לצדדים או לחץ על המשולשים · עמידה של שנייה על מסך מפעילה סאונד · לחיצה פותחת את המשרד
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                clearHoverSoundTimer();
-                setUnmutedListingWorkerId(null);
-                setMainOfficePhase('entry_loop');
-              }}
-              className="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 transition cursor-pointer"
-            >
-              חזרה לכניסה למשרד
-            </button>
-          </div>
+      {/* STAGE 3 (SINGLE-WORKER HORIZONTAL STEPPER): One Worker at a Time with Side Triangles & 1s Hover Sound */}
+      {isMainOffice && mainOfficePhase === 'listing' && allWorkers.length > 0 && (() => {
+        const safeIdx = Math.min(activeListingIndex, allWorkers.length - 1);
+        const w = allWorkers[safeIdx];
+        const wIntroSeg =
+          w.segments.find((s) => s.segmentId === 'seg_intro' && s.videoUrl) ||
+          w.segments.find((s) => Boolean(s.videoUrl)) ||
+          null;
+        const wIntroVideo = wIntroSeg?.videoUrl || '';
+        const wPoster = w.media.avatarImageUrl || w.media.officeBackgroundUrl || '';
+        const isCardUnmuted = unmutedListingWorkerId === w.workerId;
 
-          {/* Horizontal Carousel + Triangular Side Buttons */}
-          <div className="relative flex-1 flex items-center min-h-0 my-3">
-            {/* Right Triangle Button (Previous in RTL) */}
-            <button
-              type="button"
-              onClick={() => scrollListingBy('prev')}
-              aria-label="הקודם"
-              className="hidden sm:flex absolute right-4 z-50 w-12 h-12 rounded-full bg-black/75 hover:bg-sky-500/25 border border-sky-400/50 text-sky-300 items-center justify-center shadow-2xl backdrop-blur-md transition hover:scale-110 cursor-pointer"
-            >
-              <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
-                <polygon points="8,5 19,12 8,19" />
-              </svg>
-            </button>
-
-            {/* Horizontal Snap Container */}
-            <div
-              ref={listingScrollRef}
-              className="w-full h-full flex flex-nowrap items-center overflow-x-auto snap-x snap-mandatory gap-5 px-6 sm:px-20 no-scrollbar"
-            >
-              {allWorkers.map((w) => {
-                const wIntroSeg =
-                  w.segments.find((s) => s.segmentId === 'seg_intro' && s.videoUrl) ||
-                  w.segments.find((s) => Boolean(s.videoUrl)) ||
-                  null;
-                const wIntroVideo = wIntroSeg?.videoUrl || '';
-                const wPoster = w.media.avatarImageUrl || w.media.officeBackgroundUrl || '';
-                const isCardUnmuted = unmutedListingWorkerId === w.workerId;
-                return (
-                  <button
-                    key={w.workerId}
-                    type="button"
-                    onMouseEnter={() => handleListingCardEnter(w.workerId)}
-                    onMouseLeave={() => handleListingCardLeave(w.workerId)}
-                    onFocus={() => handleListingCardEnter(w.workerId)}
-                    onBlur={() => handleListingCardLeave(w.workerId)}
-                    onClick={() => {
-                      clearHoverSoundTimer();
-                      setUnmutedListingWorkerId(null);
-                      pauseVideo();
-                      stopAudio();
-                      onSelectOfficeWorker?.(w.workerId);
-                    }}
-                    className={`group relative shrink-0 w-[78vw] sm:w-[320px] md:w-[360px] h-[72dvh] max-h-[620px] snap-center rounded-3xl overflow-hidden bg-slate-900 border-2 transition-all duration-300 text-right shadow-2xl cursor-pointer flex flex-col ${
-                      isCardUnmuted
-                        ? 'border-sky-400 scale-[1.02] shadow-[0_0_40px_rgba(56,189,248,0.35)]'
-                        : 'border-white/15 hover:border-sky-400/70'
-                    }`}
-                  >
-                    <div className="relative w-full flex-1 bg-black overflow-hidden">
-                      {wIntroVideo ? (
-                        <video
-                          src={wIntroVideo}
-                          poster={wPoster}
-                          autoPlay
-                          loop
-                          muted={!isCardUnmuted}
-                          playsInline
-                          className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
-                        />
-                      ) : (
-                        wPoster && (
-                          <img
-                            src={wPoster}
-                            alt={w.identity.nameHe}
-                            className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
-                          />
-                        )
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
-
-                      {/* Sound Active Pill */}
-                      <div className="absolute top-3 left-3">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold backdrop-blur-md border transition ${
-                            isCardUnmuted
-                              ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
-                              : 'bg-black/60 border-white/15 text-slate-300'
-                          }`}
-                        >
-                          {isCardUnmuted ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
-                          <span>{isCardUnmuted ? 'סאונד פעיל' : 'המתן שנייה לשמע'}</span>
-                        </span>
-                      </div>
-
-                      <div className="absolute bottom-3 inset-x-4 space-y-1">
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-[10px] font-bold text-sky-300">
-                          <span>{w.identity.department || 'עובד דיגיטלי'}</span>
-                        </div>
-                        <h3 className="text-lg font-black text-white">{w.identity.nameHe}</h3>
-                        <p className="text-xs text-slate-200/90 line-clamp-2">{w.identity.roleTitleHe}</p>
-                      </div>
-                    </div>
-                    <div className="p-3 bg-slate-950/95 flex items-center justify-between text-xs font-bold text-sky-300 border-t border-white/10 shrink-0">
-                      <span>כניסה למשרד של {w.identity.nameHe}</span>
-                      <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-                    </div>
-                  </button>
-                );
-              })}
+        return (
+          <div className="fixed inset-0 z-40 bg-[#040710]/96 backdrop-blur-xl flex flex-col justify-between pt-14 pb-5 px-4">
+            {/* Compact Centered Header */}
+            <div className="flex items-center justify-center gap-3 shrink-0">
+              <span className="text-xs sm:text-sm font-bold text-cyan-200">
+                {safeIdx + 1} / {allWorkers.length} · עמידה של שנייה מפעילה סאונד
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  clearHoverSoundTimer();
+                  setUnmutedListingWorkerId(null);
+                  setMainOfficePhase('entry_loop');
+                }}
+                className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-200 transition cursor-pointer"
+              >
+                חזרה לכניסה
+              </button>
             </div>
 
-            {/* Left Triangle Button (Next in RTL) */}
-            <button
-              type="button"
-              onClick={() => scrollListingBy('next')}
-              aria-label="הבא"
-              className="hidden sm:flex absolute left-4 z-50 w-12 h-12 rounded-full bg-black/75 hover:bg-sky-500/25 border border-sky-400/50 text-sky-300 items-center justify-center shadow-2xl backdrop-blur-md transition hover:scale-110 cursor-pointer"
-            >
-              <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
-                <polygon points="16,5 5,12 16,19" />
-              </svg>
-            </button>
+            {/* Single Centered 9:16 Worker Card + Side Triangle Buttons */}
+            <div className="relative flex-1 flex items-center justify-center min-h-0 my-2">
+              {allWorkers.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => stepListing('prev')}
+                  aria-label="הקודם"
+                  className="absolute right-1 sm:right-8 z-50 w-12 h-12 rounded-full bg-black/80 hover:bg-sky-500/25 border border-sky-400/55 text-sky-300 flex items-center justify-center shadow-2xl backdrop-blur-md transition hover:scale-110 cursor-pointer"
+                >
+                  <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
+                    <polygon points="8,5 19,12 8,19" />
+                  </svg>
+                </button>
+              )}
+
+              <button
+                key={w.workerId}
+                type="button"
+                onMouseEnter={() => handleListingCardEnter(w.workerId)}
+                onMouseLeave={() => handleListingCardLeave(w.workerId)}
+                onFocus={() => handleListingCardEnter(w.workerId)}
+                onBlur={() => handleListingCardLeave(w.workerId)}
+                onClick={() => {
+                  clearHoverSoundTimer();
+                  setUnmutedListingWorkerId(null);
+                  pauseVideo();
+                  stopAudio();
+                  onSelectOfficeWorker?.(w.workerId);
+                }}
+                className={`group relative w-full max-w-[380px] h-full max-h-[78dvh] aspect-[9/16] rounded-3xl overflow-hidden bg-slate-900 border-2 transition-all duration-300 text-right shadow-2xl cursor-pointer flex flex-col ${
+                  isCardUnmuted
+                    ? 'border-sky-400 shadow-[0_0_45px_rgba(56,189,248,0.4)]'
+                    : 'border-white/20 hover:border-sky-400/80'
+                }`}
+              >
+                <div className="relative w-full flex-1 bg-black overflow-hidden">
+                  {wIntroVideo ? (
+                    <video
+                      key={wIntroVideo}
+                      src={wIntroVideo}
+                      poster={wPoster}
+                      autoPlay
+                      loop
+                      muted={!isCardUnmuted}
+                      playsInline
+                      className="w-full h-full object-cover object-center"
+                    />
+                  ) : (
+                    wPoster && (
+                      <img
+                        src={wPoster}
+                        alt={w.identity.nameHe}
+                        className="w-full h-full object-cover object-top"
+                      />
+                    )
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent" />
+
+                  <div className="absolute top-3 left-3">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold backdrop-blur-md border transition ${
+                        isCardUnmuted
+                          ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
+                          : 'bg-black/60 border-white/15 text-slate-300'
+                      }`}
+                    >
+                      {isCardUnmuted ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+                      <span>{isCardUnmuted ? 'סאונד פעיל' : 'המתן שנייה לשמע'}</span>
+                    </span>
+                  </div>
+
+                  <div className="absolute bottom-3 inset-x-4 space-y-1">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-[10px] font-bold text-sky-300">
+                      <span>{w.identity.department || 'עובד דיגיטלי'}</span>
+                    </div>
+                    <h3 className="text-xl font-black text-white">{w.identity.nameHe}</h3>
+                    <p className="text-xs text-slate-200/90 line-clamp-2">{w.identity.roleTitleHe}</p>
+                  </div>
+                </div>
+                <div className="p-3.5 bg-slate-950/95 flex items-center justify-between text-xs font-bold text-sky-300 border-t border-white/10 shrink-0">
+                  <span>כניסה למשרד של {w.identity.nameHe}</span>
+                  <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
+                </div>
+              </button>
+
+              {allWorkers.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => stepListing('next')}
+                  aria-label="הבא"
+                  className="absolute left-1 sm:left-8 z-50 w-12 h-12 rounded-full bg-black/80 hover:bg-sky-500/25 border border-sky-400/55 text-sky-300 flex items-center justify-center shadow-2xl backdrop-blur-md transition hover:scale-110 cursor-pointer"
+                >
+                  <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
+                    <polygon points="16,5 5,12 16,19" />
+                  </svg>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* UNOBTRUSIVE CORNER CONTROLS */}
       <div className="fixed top-4 right-4 z-50 flex items-center gap-2">
