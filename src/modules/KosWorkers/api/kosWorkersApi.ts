@@ -19,6 +19,10 @@ export async function executePurchaseWithContract(params: {
   itemId: string;
   signatureDataUrl?: string;
   enableOvertime?: boolean;
+  testSkipPayment?: boolean;
+  fallbackClientName?: string;
+  fallbackOwnerPhone?: string;
+  fallbackFullDomain?: string;
 }): Promise<{
   success: boolean;
   balanceCoins: number;

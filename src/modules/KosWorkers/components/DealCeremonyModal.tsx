@@ -113,13 +113,34 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
     setHasSigned(false);
   };
 
-  const handleTestBypass = () => {
+  const handleTestBypass = async () => {
     setErrorMsg(null);
-    setSignedContract({
-      contractId: `TEST-SIM-${Date.now().toString(36).toUpperCase()}`,
-      pdfUrl: '',
-      isSimulated: true,
-    });
+    const signatureDataUrl = hasSigned && canvasRef.current ? canvasRef.current.toDataURL('image/png') : undefined;
+    setSubmitting(true);
+    try {
+      const targetKind = selection.kind === 'wallet_topup' ? 'office_rent' : selection.kind;
+      const targetItemId = selection.kind === 'wallet_topup' ? 'office_base' : selection.itemId;
+      const buyRes = await executePurchaseWithContract({
+        tenantId,
+        kind: targetKind,
+        itemId: targetItemId,
+        signatureDataUrl,
+        testSkipPayment: true,
+        fallbackClientName: clientName,
+        fallbackOwnerPhone: ownerPhone,
+        fallbackFullDomain: fullDomain,
+      });
+      setSignedContract({
+        contractId: buyRes.contract.contractId,
+        pdfUrl: buyRes.contract.pdfUrl,
+        isSimulated: true,
+      });
+      onSuccess();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'שגיאה בהפעלת בדיקת הטסט בשרת.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleConfirm = async (e: React.FormEvent) => {
@@ -242,19 +263,14 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
             <div className="space-y-1">
               {signedContract.isSimulated && (
                 <div className="inline-block px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold mb-2">
-                  מצב טסט — פלט דמה (ללא חיוב כספי וללא קריאת שרת)
+                  מצב טסט — דילוג על חיוב כספי (PDF + וואטסאפ + עדכון משרד פעילים)
                 </div>
               )}
               <h3 className="text-2xl font-black text-white">
-                {signedContract.isSimulated
-                  ? 'סימולציית העסקה והפעלת העובד הושלמה'
-                  : 'ההסכם נחתם והנכס הופעל במשרד שלך'}
+                הסכם נחתם והנכס הופעל במשרד שלך
               </h3>
               <p className="text-sm text-slate-300">
-                מספר אסמכתא: <span className="font-mono text-emerald-300">{signedContract.contractId}</span>
-                {signedContract.isSimulated
-                  ? ` · פריט: ${selection.titleHe} (₪${effectiveAmount}) · דומיין: ${fullDomain}`
-                  : ' · העתק ה-PDF החתום נשלח כעת לוואטסאפ שלך ונשמר בקלסר המסמכים של המשרד.'}
+                מספר אסמכתא: <span className="font-mono text-emerald-300">{signedContract.contractId}</span> · העתק ה-PDF החתום נשלח כעת לוואטסאפ שלך ונשמר בקלסר המסמכים של המשרד.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -476,9 +492,10 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
               <button
                 type="button"
                 onClick={handleTestBypass}
-                className="w-full rounded-2xl py-2.5 px-4 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200 font-bold text-xs transition cursor-pointer"
+                disabled={submitting}
+                className="w-full rounded-2xl py-2.5 px-4 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200 font-bold text-xs transition cursor-pointer disabled:opacity-50"
               >
-                בדיקת טסט — דלג על תשלום והצג פלט דמה
+                {submitting ? 'מפעיל עובד ושולח מסמך לוואטסאפ...' : 'בדיקת טסט — דלג על תשלום (הפעל עובד + שלח PDF בוואטסאפ)'}
               </button>
             </div>
           </form>

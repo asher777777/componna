@@ -4163,6 +4163,10 @@ export const purchaseOfficeItemWithContract = functions
         const itemId = String(body.itemId || '').trim();
         const signatureDataUrl = body.signatureDataUrl ? String(body.signatureDataUrl) : undefined;
         const enableOvertime = typeof body.enableOvertime === 'boolean' ? body.enableOvertime : undefined;
+        const testSkipPayment = Boolean(body.testSkipPayment);
+        const fallbackClientName = body.fallbackClientName ? String(body.fallbackClientName) : undefined;
+        const fallbackOwnerPhone = body.fallbackOwnerPhone ? String(body.fallbackOwnerPhone) : undefined;
+        const fallbackFullDomain = body.fallbackFullDomain ? String(body.fallbackFullDomain) : undefined;
 
         if (!tenantId || !kind || !itemId) {
           res.status(400).json({ success: false, error: 'Missing tenantId, kind, or itemId' });
@@ -4176,6 +4180,10 @@ export const purchaseOfficeItemWithContract = functions
           itemId,
           signatureDataUrl,
           enableOvertime,
+          testSkipPayment,
+          fallbackClientName,
+          fallbackOwnerPhone,
+          fallbackFullDomain,
         });
         res.status(200).json(result);
       } catch (err: any) {

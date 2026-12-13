@@ -65,9 +65,9 @@ async function getTenantOfficeOverview(db, tenantId) {
 }
 exports.getTenantOfficeOverview = getTenantOfficeOverview;
 async function purchaseOfficeOrAgent(params) {
-    const { db, kind, itemId, signatureDataUrl, enableOvertime } = params;
+    const { db, kind, itemId, signatureDataUrl, enableOvertime, testSkipPayment = false, fallbackClientName, fallbackOwnerPhone, fallbackFullDomain, } = params;
     const cleanTenant = String(params.tenantId || '').trim().toLowerCase();
-    if (!cleanTenant || cleanTenant === '_master') {
+    if (!cleanTenant || (cleanTenant === '_master' && !testSkipPayment)) {
         throw new Error('Invalid tenantId for purchase');
     }
     let priceILS = 0;
@@ -154,13 +154,14 @@ async function purchaseOfficeOrAgent(params) {
             tx.get(walletRef),
             tx.get(rosterRef),
         ]);
-        if (!tenantSnap.exists) {
+        if (!tenantSnap.exists && !testSkipPayment) {
             throw new Error(`Tenant "${cleanTenant}" not found`);
         }
-        const tenantData = tenantSnap.data() || {};
+        const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
         const walletData = walletSnap.exists ? (walletSnap.data() || {}) : {};
         const currentBalance = Number((_d = (_c = (_b = (_a = walletData.balance) !== null && _a !== void 0 ? _a : walletData.coins) !== null && _b !== void 0 ? _b : tenantData.coinBalance) !== null && _c !== void 0 ? _c : tenantData.coins) !== null && _d !== void 0 ? _d : 0);
-        if (currentBalance < priceILS) {
+        const effectiveChargeILS = testSkipPayment ? 0 : priceILS;
+        if (!testSkipPayment && currentBalance < effectiveChargeILS) {
             throw new Error(`INSUFFICIENT_BALANCE: יתרתך (${currentBalance} ₪) אינה מספיקה לרכישה (${priceILS} ₪). נא לטעון מטבעות.`);
         }
         const prevRoster = rosterSnap.exists
@@ -173,13 +174,13 @@ async function purchaseOfficeOrAgent(params) {
                 updatedAtIso: nowIso,
             };
         // Validate add-on dependency
-        if (kind === 'agent') {
+        if (!testSkipPayment && kind === 'agent') {
             const reqId = (_e = pricingCatalog_1.AGENTS_CATALOG[itemId]) === null || _e === void 0 ? void 0 : _e.requiresAgentId;
             if (reqId && ((_g = (_f = prevRoster.hiredAgents) === null || _f === void 0 ? void 0 : _f[reqId]) === null || _g === void 0 ? void 0 : _g.status) !== 'active') {
                 throw new Error(`MISSING_DEPENDENCY: תוספת זו דורשת שקודם יגויס ${pricingCatalog_1.AGENTS_CATALOG[reqId].titleHe}.`);
             }
         }
-        const nextBalance = Number((currentBalance - priceILS).toFixed(2));
+        const nextBalance = Number((currentBalance - effectiveChargeILS).toFixed(2));
         const nextHiredAgents = Object.assign({}, (prevRoster.hiredAgents || {}));
         for (const aid of agentIdsToActivate) {
             const cfg = pricingCatalog_1.AGENTS_CATALOG[aid];
@@ -243,16 +244,16 @@ async function purchaseOfficeOrAgent(params) {
             id: ledgerRef.id,
             type: kind === 'bundle' || kind === 'office_rent' ? 'office_rent' : kind === 'overtime_pack' ? 'overtime' : 'agent_salary',
             itemId,
-            amountILS: -priceILS,
+            amountILS: -effectiveChargeILS,
             balanceAfterILS: nextBalance,
-            descriptionHe: purchaseTitleHe,
+            descriptionHe: testSkipPayment ? `[טסט] ${purchaseTitleHe}` : purchaseTitleHe,
             createdAtIso: nowIso,
             createdAtMs: nowMs,
         });
         return {
-            clientName: String(tenantData.clientName || cleanTenant),
-            ownerPhone: String(tenantData.ownerPhone || ''),
-            fullDomain: String(tenantData.fullDomain || `${cleanTenant}.kosun.pro`),
+            clientName: String(tenantData.clientName || fallbackClientName || cleanTenant),
+            ownerPhone: String(tenantData.ownerPhone || fallbackOwnerPhone || ''),
+            fullDomain: String(tenantData.fullDomain || fallbackFullDomain || `${cleanTenant}.kosun.pro`),
             nextBalance,
             activeAgentIds,
         };
@@ -264,9 +265,9 @@ async function purchaseOfficeOrAgent(params) {
         clientName: txResult.clientName,
         ownerPhone: txResult.ownerPhone,
         fullDomain: txResult.fullDomain,
-        purchaseTitleHe,
-        amountILS: priceILS,
-        paymentMethodHe: 'ארנק מטבעות המשרד',
+        purchaseTitleHe: testSkipPayment ? `[טסט] ${purchaseTitleHe}` : purchaseTitleHe,
+        amountILS: testSkipPayment ? 0 : priceILS,
+        paymentMethodHe: testSkipPayment ? 'מצב טסט (ללא חיוב)' : 'ארנק מטבעות המשרד',
         transactionId: ledgerRef.id,
         purchasedItemsHe,
         highlightsHe,
