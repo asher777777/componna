@@ -10,6 +10,7 @@ export interface KobyTenantAssets {
   dnaServices: string[];
   dnaAudiences: string[];
   pages: KobyTenantPageSummary[];
+  crmGroupNames?: string[];
   crmGroupsCount: number;
   formsCount: number;
 }
@@ -61,22 +62,22 @@ export interface KobyJourneyAnswers {
 function buildLinkedAssetOptions(assets: KobyTenantAssets): KobyJourneyOption[] {
   const opts: KobyJourneyOption[] = [];
 
-  for (const page of assets.pages.slice(0, 3)) {
+  for (const page of assets.pages.slice(0, 12)) {
     if (!page.title) continue;
     opts.push({
-      value: `עמוד: ${page.title}`,
-      label: `עמוד: ${page.title}`,
-      subtitle: page.slug ? `/${page.slug}` : 'עמוד נחיתה קיים',
+      value: `עמוד: ${page.title}${page.slug ? ` (/${page.slug})` : ''}`,
+      label: page.title,
+      subtitle: page.slug ? `עמוד באתר · /${page.slug}` : 'עמוד נחיתה קיים',
     });
   }
 
-  for (const srv of assets.dnaServices.slice(0, 3)) {
+  for (const srv of assets.dnaServices.slice(0, 4)) {
     if (!srv) continue;
     if (opts.some((o) => o.label.includes(srv))) continue;
     opts.push({
       value: `שירות: ${srv}`,
       label: srv,
-      subtitle: 'מתוך ה-DNA של העסק',
+      subtitle: 'שירות מתוך ה-DNA של העסק',
     });
   }
 
@@ -86,7 +87,7 @@ function buildLinkedAssetOptions(assets: KobyTenantAssets): KobyJourneyOption[] 
     subtitle: 'ללא חיבור לעמוד בודד',
   });
 
-  return opts.slice(0, 6);
+  return opts;
 }
 
 // =============================================================================

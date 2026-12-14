@@ -9,19 +9,9 @@ export interface FirebaseCredentialsConfig {
   databaseId?: string;
 }
 
-export type CollectionCategory =
-  | 'crm'
-  | 'payments'
-  | 'forms'
-  | 'whatsapp'
-  | 'video_studio'
-  | 'flow_player'
-  | 'media'
-  | 'page_builder'
-  | 'client_platform'
-  | 'auth'
-  | 'system'
-  | 'custom';
+import type { CollectionCategory } from '../../../core/contracts/collections';
+
+export type { CollectionCategory };
 
 export interface CollectionMetadata {
   id: string;

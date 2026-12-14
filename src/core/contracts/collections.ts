@@ -113,10 +113,37 @@ export const SYSTEM_COLLECTIONS = {
   PROJECTS: 'kos_projects',
   PROJECT_TASKS: 'kos_project_tasks',
   PROJECT_BLUEPRINTS: 'kos_project_blueprints',
+
+  // 16. KosWorkers ("העובדים הדיגיטליים" - Digital Employees & Conversations)
+  WORKERS: 'tenants/_public/workers',
+  WORKER_CONVERSATIONS: 'tenants/_master/worker_conversations',
 } as const;
 
 export type SystemCollectionKey = keyof typeof SYSTEM_COLLECTIONS;
 export type SystemCollectionName = typeof SYSTEM_COLLECTIONS[SystemCollectionKey];
+
+export type CollectionCategory =
+  | 'crm'
+  | 'payments'
+  | 'forms'
+  | 'whatsapp'
+  | 'workers'
+  | 'video_studio'
+  | 'flow_player'
+  | 'media'
+  | 'page_builder'
+  | 'client_platform'
+  | 'auth'
+  | 'system'
+  | 'custom';
+
+export interface ModuleCollectionManifestItem {
+  id: string;
+  name: string;
+  description: string;
+  category: CollectionCategory;
+  icon?: string;
+}
 
 /**
  * Global Platform Level Collections (Non-tenant collections for Root/SaaS marketplace)

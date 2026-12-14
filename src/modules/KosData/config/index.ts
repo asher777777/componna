@@ -1,4 +1,5 @@
-import { CollectionMetadata, FirebaseCredentialsConfig } from '../types';
+import { CollectionCategory, CollectionMetadata, FirebaseCredentialsConfig } from '../types';
+import { SYSTEM_COLLECTIONS, ModuleCollectionManifestItem } from '../../../core/contracts/collections';
 
 export const DEFAULT_ENV_CREDENTIALS: FirebaseCredentialsConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
@@ -11,7 +12,7 @@ export const DEFAULT_ENV_CREDENTIALS: FirebaseCredentialsConfig = {
   databaseId: import.meta.env.VITE_FIREBASE_DATABASE_ID || '(default)',
 };
 
-export const PREDEFINED_COLLECTIONS: CollectionMetadata[] = [
+const BASE_PREDEFINED_COLLECTIONS: CollectionMetadata[] = [
   // 1. CRM, Contacts & Community Collections
   {
     id: 'contacts',
@@ -360,3 +361,74 @@ export const PREDEFINED_COLLECTIONS: CollectionMetadata[] = [
     icon: 'FileText',
   },
 ];
+
+// Auto-discover per-module collection manifests (Zero Cross-Import)
+interface ModuleManifestExport {
+  COLLECTIONS_MANIFEST?: ModuleCollectionManifestItem[];
+  default?: ModuleCollectionManifestItem[];
+}
+
+const moduleManifestModules = import.meta.glob<ModuleManifestExport>(
+  '../../**/collections.manifest.ts',
+  { eager: true }
+);
+
+function inferCategoryFromContract(key: string, collectionId: string): CollectionCategory {
+  const k = key.toUpperCase();
+  const id = collectionId.toLowerCase();
+  if (k.includes('WORKER') || id.includes('worker')) return 'workers';
+  if (k.includes('WHATSAPP') || k.includes('WHATSUP') || id.startsWith('kos_whatsup_')) return 'whatsapp';
+  if (k.includes('KESHER') || id.startsWith('kesher_')) return 'payments';
+  if (k.includes('FORM') || k === 'SUBMISSIONS') return 'forms';
+  if (k.includes('MEDIA') || id.startsWith('sdo_media_')) return 'media';
+  if (k.includes('PAGE') || id.startsWith('kos_web_ai_')) return 'page_builder';
+  if (k.includes('VIDEO') || id.startsWith('sdo_video_')) return 'video_studio';
+  if (k.includes('PLAYER') || k.includes('KOS_LIVE') || id.startsWith('kos_live_')) return 'flow_player';
+  if (
+    k.includes('CRM') ||
+    k.includes('CONTACT') ||
+    k.includes('GROUP') ||
+    k.includes('INTERACTION') ||
+    k.includes('CHAT') ||
+    k.includes('CAMPAIGN') ||
+    k.includes('KOSUN_AM')
+  ) {
+    return 'crm';
+  }
+  return 'system';
+}
+
+function buildAutoDiscoveredCollections(): CollectionMetadata[] {
+  const byId = new Map<string, CollectionMetadata>();
+
+  // 1. Base predefined collections
+  for (const item of BASE_PREDEFINED_COLLECTIONS) {
+    byId.set(item.id, item);
+  }
+
+  // 2. Module manifests (each module can broadcast its own collections via collections.manifest.ts)
+  for (const mod of Object.values(moduleManifestModules)) {
+    const items = mod?.COLLECTIONS_MANIFEST || mod?.default || [];
+    for (const item of items) {
+      if (item?.id && !byId.has(item.id)) {
+        byId.set(item.id, item);
+      }
+    }
+  }
+
+  // 3. Fallback auto-sync from SYSTEM_COLLECTIONS contract
+  for (const [key, collectionId] of Object.entries(SYSTEM_COLLECTIONS)) {
+    if (!collectionId || byId.has(collectionId)) continue;
+    byId.set(collectionId, {
+      id: collectionId,
+      name: `${key.replace(/_/g, ' ')} (${collectionId})`,
+      description: `קולקציית מערכת מסונכרנת אוטומטית מחוזה SYSTEM_COLLECTIONS (${key})`,
+      category: inferCategoryFromContract(key, collectionId),
+      icon: 'Database',
+    });
+  }
+
+  return Array.from(byId.values());
+}
+
+export const PREDEFINED_COLLECTIONS: CollectionMetadata[] = buildAutoDiscoveredCollections();

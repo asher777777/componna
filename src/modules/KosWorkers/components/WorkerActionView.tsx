@@ -410,6 +410,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       dnaServices,
       dnaAudiences,
       pages: tenantPages,
+      crmGroupNames: crmGroups.map((g) => g.name).filter(Boolean),
       crmGroupsCount: crmGroups.length,
       formsCount: formsList.length,
     }),
@@ -421,7 +422,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       dnaServices,
       dnaAudiences,
       tenantPages,
-      crmGroups.length,
+      crmGroups,
       formsList.length,
     ]
   );
@@ -471,20 +472,56 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           }
         } catch {}
 
-        let loadedPages: KobyTenantPageSummary[] = [];
-        if (db && tenantId && tenantId !== '_public' && tenantId !== 'guest') {
+        const effTenant =
+          !tenantId || tenantId === 'default' || tenantId === 'master' ? '_master' : tenantId;
+
+        if (loadedGroups.length === 0 && db && effTenant !== '_public' && effTenant !== 'guest') {
           try {
-            const pagesSnap = await getDocs(
-              query(collection(db, 'tenants', tenantId, SYSTEM_COLLECTIONS.PAGES), limit(6))
+            const grpSnap = await getDocs(
+              query(collection(db, 'tenants', effTenant, SYSTEM_COLLECTIONS.GROUPS), limit(15))
             );
-            loadedPages = pagesSnap.docs
+            loadedGroups = grpSnap.docs
               .map((d) => {
                 const data = d.data() as any;
-                const title = String(data?.title || data?.seoTitle || data?.name || '').trim();
-                const slug = String(data?.slug || '').trim();
-                return { id: d.id, title, slug };
+                return {
+                  id: d.id,
+                  name: String(data?.name || data?.title || '').trim(),
+                  type: (data?.type || data?.category || 'group') as CrmGroupSummary['type'],
+                  count: typeof data?.memberCount === 'number' ? data.memberCount : data?.count,
+                };
               })
-              .filter((p) => Boolean(p.title));
+              .filter((g) => Boolean(g.name));
+          } catch {}
+        }
+
+        let loadedPages: KobyTenantPageSummary[] = [];
+        if (db && effTenant !== '_public' && effTenant !== 'guest') {
+          const mapPageDoc = (d: any): KobyTenantPageSummary => {
+            const data = d.data() as any;
+            const title = String(
+              data?.pageTitle ||
+                data?.metaTitle ||
+                data?.seoTitle ||
+                data?.title ||
+                data?.name ||
+                data?.globalSettings?.siteTitle ||
+                data?.slug ||
+                ''
+            ).trim();
+            const slug = String(data?.slug || '').trim();
+            return { id: d.id, title, slug };
+          };
+          try {
+            const pagesSnap = await getDocs(
+              query(collection(db, 'tenants', effTenant, SYSTEM_COLLECTIONS.PAGES), limit(20))
+            );
+            loadedPages = pagesSnap.docs.map(mapPageDoc).filter((p) => Boolean(p.title));
+            if (loadedPages.length === 0) {
+              const legacySnap = await getDocs(
+                query(collection(db, 'tenants', effTenant, 'mod_pages_documents'), limit(20))
+              );
+              loadedPages = legacySnap.docs.map(mapPageDoc).filter((p) => Boolean(p.title));
+            }
           } catch {}
         }
 
@@ -2145,6 +2182,33 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     kobyExecutionResult || workerLiveResult || saritSprintResult || aiResult || leadSubmitFeedback
   );
 
+  // Sync bottom input capsule automatically with active text/number question
+  useEffect(() => {
+    if (!processStarted || runningAi || submittingLead || hasResult || !currentStepConfig) {
+      return;
+    }
+    const needsTextInput =
+      Boolean(currentStepConfig.onSubmitText) &&
+      currentStepConfig.inputMode !== 'choice' &&
+      currentStepConfig.inputMode !== 'confirm';
+    if (needsTextInput) {
+      setVoiceCapsuleOpen(true);
+      const timer = window.setTimeout(() => {
+        capsuleInputRef.current?.focus();
+      }, 60);
+      return () => window.clearTimeout(timer);
+    } else {
+      setVoiceCapsuleOpen(false);
+    }
+  }, [
+    processStarted,
+    runningAi,
+    submittingLead,
+    hasResult,
+    currentStepConfig?.stepNumber,
+    currentStepConfig?.inputMode,
+  ]);
+
   const handleOpenMicCapsule = () => {
     stopAudio();
     setVoiceCapsuleOpen(true);
@@ -2736,18 +2800,31 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
             currentStepConfig && (
               <div className="w-full rounded-2xl bg-[#071726]/[0.86] border border-cyan-300/30 shadow-[0_14px_35px_rgba(0,0,0,0.65)] px-4 py-3.5 space-y-3 text-right backdrop-blur-md">
                 {/* Minimal Top Row: Back arrow + Step Counter */}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-cyan-300/90">
-                    שלב {currentStepConfig.stepNumber} מתוך {currentStepConfig.totalSteps}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleStepBack}
-                    title="חזרה לשלב הקודם"
-                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white transition"
-                  >
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-cyan-300/90">
+                      שלב {currentStepConfig.stepNumber} מתוך {currentStepConfig.totalSteps}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleStepBack}
+                      title="חזרה לשלב הקודם"
+                      className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white transition"
+                    >
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="w-full h-1 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-l from-cyan-400 to-emerald-400 transition-all duration-300"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round((currentStepConfig.stepNumber / Math.max(1, currentStepConfig.totalSteps)) * 100)
+                        )}%`,
+                      }}
+                    />
+                  </div>
                 </div>
 
                 {/* The Single Question */}
