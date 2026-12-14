@@ -51,12 +51,12 @@ export const SaritSprintResultCard: React.FC<SaritSprintResultCardProps> = ({
           {isExecuted ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[11px] font-black">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-              <span>הפעולה בוצעה בהצלחה</span>
+              <span>{result.badgeLabelHe || 'הפעולה בוצעה בהצלחה'}</span>
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[11px] font-black">
               <Eye className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>תצוגה מקדימה — מוכן לאישור</span>
+              <span>{result.badgeLabelHe || 'תצוגה מקדימה — מוכן לאישור'}</span>
             </span>
           )}
 

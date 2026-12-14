@@ -1,7 +1,17 @@
+import type { FirebaseApp } from 'firebase/app';
 import type { WorkerQuickActionDTO } from '../../../core/contracts';
 import { kesherService } from '../../KosPay/services/kesherService';
 import { nedarimService } from '../../KosNedarim/services/nedarimService';
-import { askWorkerStructuredPlan, executeWorkerActionOnServer } from '../api/kosWorkersApi';
+import {
+  bulkAddTagToContacts,
+  bulkAssignGroupToContacts,
+  createContact,
+  fetchLiveCrmAnalytics,
+  mergeDuplicateContactsInDb,
+  updateContactField,
+} from '../../KosCrm/services/crmAnalyticsService';
+import type { Contact, CRMAnalyticsFilter } from '../../KosCrm/types';
+import { askWorkerStructuredPlan } from '../api/kosWorkersApi';
 import type { WorkerBundleDTO } from '../types/kosWorkers.types';
 
 export type SaritFunnelModule = 'crm' | 'kesher' | 'nedarim';
@@ -37,6 +47,7 @@ export interface SaritSprintResult {
   module: SaritFunnelModule;
   titleHe: string;
   mode: 'executed' | 'preview';
+  badgeLabelHe?: string;
   summaryHe: string;
   warningHe?: string;
   collectedDataCards: SaritResultCardField[];
@@ -60,7 +71,8 @@ export const SARIT_EXTRA_QUICK_ACTIONS: WorkerQuickActionDTO[] = [
     targetSegmentId: 'seg_intro',
     functionCallName: 'sarit_crm_funnel',
     toolType: 'sarit_crm_funnel',
-    promptHint: 'פתיחת איש קשר, עדכון פרטי בנק/צ׳קים, רישום תשלום, הודעת וואטסאפ, מנויים, תיוג וסנכרון מקורות ב-CRM.',
+    promptHint:
+      'פילוח לקוחות מהשרת, פתיחת איש קשר, עדכון פרטי בנק/צ׳קים, רישום תשלום, הודעת וואטסאפ, תיוג מרוכז ומיזוג כפילויות.',
     whatsappCommand: 'פעולת CRM',
   },
   {
@@ -72,7 +84,8 @@ export const SARIT_EXTRA_QUICK_ACTIONS: WorkerQuickActionDTO[] = [
     targetSegmentId: 'seg_payment_collection',
     functionCallName: 'sarit_kesher_funnel',
     toolType: 'sarit_kesher_funnel',
-    promptHint: 'חיוב אשראי, בקשת Bit, קבלה ידנית באיזי קאונט, בדיקת כרטיס, פירוש קוד שגיאה וסנכרון עסקאות קשר.',
+    promptHint:
+      'חיוב אשראי, בקשת Bit, קבלה ידנית באיזי קאונט, בדיקת כרטיס, פירוש קוד שגיאה וסנכרון עסקאות קשר.',
     whatsappCommand: 'סליקה בקשר',
   },
   {
@@ -84,7 +97,8 @@ export const SARIT_EXTRA_QUICK_ACTIONS: WorkerQuickActionDTO[] = [
     targetSegmentId: 'seg_receipts',
     functionCallName: 'sarit_nedarim_funnel',
     toolType: 'sarit_nedarim_funnel',
-    promptHint: 'פתיחת עסקת סליקה באשראי/Bit, הפקת קבלה ידנית תמ״ל 3 ובדיקת קופות בנדרים פלוס.',
+    promptHint:
+      'פתיחת עסקת סליקה באשראי/Bit, הפקת קבלה ידנית תמ״ל 3 ובדיקת קופות בנדרים פלוס.',
     whatsappCommand: 'גבייה בנדרים',
   },
 ];
@@ -110,39 +124,78 @@ export const SARIT_FUNNEL_ACTIONS: SaritFunnelActionDef[] = [
   // 1. CRM FUNNELS
   // =========================================================================
   {
+    id: 'crm_ai_analytics',
+    module: 'crm',
+    titleHe: 'פילוח לקוחות ודוח CRM (שליפת שרת)',
+    subtitleHe: 'שליפה חיה ממאגר ה-CRM לפי קריטריון פילוח וסינון מדויק',
+    steps: [
+      {
+        key: 'segmentBy',
+        questionHe: 'לפי איזה קריטריון לפלח את הלקוחות?',
+        subtitleHe: 'הפילוח מתבצע ישירות מול מאגר הלקוחות בשרת',
+        inputMode: 'choice',
+        options: [
+          { value: 'city', label: 'פילוח לפי עיר / ישוב', subtitle: 'כמות לקוחות והכנסות בכל עיר' },
+          { value: 'tags', label: 'פילוח לפי תגיות', subtitle: 'התפלגות לקוחות לפי תגיות CRM' },
+          { value: 'community', label: 'פילוח לפי קהילה / קבוצה', subtitle: 'כמות חברים בכל קבוצה' },
+          { value: 'top_spenders', label: 'לקוחות מובילים (לפי הכנסות)', subtitle: 'דירוג המשלמים/תורמים הגבוהים ביותר' },
+          { value: 'hot_leads', label: 'לידים הממתינים לטיפול', subtitle: 'סינון רשומות בסטטוס ליד' },
+        ],
+      },
+      {
+        key: 'contactType',
+        questionHe: 'איזה סוג רשומות לכלול בפילוח?',
+        inputMode: 'choice',
+        options: [
+          { value: 'all', label: 'כל אנשי הקשר והלידים' },
+          { value: 'contacts', label: 'לקוחות משלמים בלבד' },
+          { value: 'leads', label: 'לידים בלבד' },
+        ],
+      },
+      {
+        key: 'filterValue',
+        questionHe: 'האם לסנן לערך ספציפי? (למשל שם עיר, שם תגית או סכום מינימלי)',
+        inputMode: 'text',
+        placeholderHe: 'לדוגמה: ירושלים / VIP / 500',
+        optional: true,
+        skipLabel: 'הצג את כל הפילוח ללא סינון',
+      },
+    ],
+  },
+  {
     id: 'crm_create_contact',
     module: 'crm',
     titleHe: 'פתיחת איש קשר / תורם חדש',
-    subtitleHe: 'קליטת כרטיס לקוח מלא ב-CRM ומניעת כפילויות',
+    subtitleHe: 'שמירת כרטיס לקוח חדש ישירות ב-Firestore',
     steps: [
       { key: 'fullName', questionHe: 'מה השם המלא של איש הקשר / התורם?', inputMode: 'text', placeholderHe: 'לדוגמה: ישראל ישראלי' },
       { key: 'phone', questionHe: 'מה מספר הטלפון הנייד?', inputMode: 'text', placeholderHe: 'לדוגמה: 050-1234567' },
       { key: 'email', questionHe: 'מה כתובת האימייל? (אופציונלי)', inputMode: 'text', placeholderHe: 'israel@example.com', optional: true, skipLabel: 'דלג' },
       { key: 'tz', questionHe: 'מה מספר ת.ז / ח.פ? (נדרש לקבלה סעיף 46)', inputMode: 'text', placeholderHe: '9 ספרות', optional: true, skipLabel: 'דלג' },
       { key: 'city', questionHe: 'מאיזו עיר / ישוב?', inputMode: 'text', placeholderHe: 'לדוגמה: ירושלים', optional: true, skipLabel: 'דלג' },
-      { key: 'company', questionHe: 'שם חברה / ארגון ומקור הגעה? (אופציונלי)', inputMode: 'text', placeholderHe: 'לדוגמה: אלפא בע״מ — פייסבוק', optional: true, skipLabel: 'דלג ושמור כרטיס' },
+      { key: 'company', questionHe: 'שם חברה / ארגון? (אופציונלי)', inputMode: 'text', placeholderHe: 'לדוגמה: אלפא בע״מ', optional: true, skipLabel: 'דלג ושמור כרטיס' },
     ],
   },
   {
     id: 'crm_bank_check_details',
     module: 'crm',
-    titleHe: 'שמירת פרטי בנק וצ׳קים בכרטיס',
-    subtitleHe: 'תיעוד פרטי חשבון בנק של הלקוח למילוי מהיר של קבלות והו״ק',
+    titleHe: 'שמירת פרטי בנק וצ׳קים בכרטיס לקוח',
+    subtitleHe: 'איתור הלקוח ב-CRM ועדכון פרטי הבנק שלו ב-Firestore',
     steps: [
-      { key: 'clientName', questionHe: 'לאיזה לקוח ב-CRM לשייך את פרטי הבנק?', inputMode: 'text', placeholderHe: 'שם מלא של הלקוח' },
+      { key: 'clientName', questionHe: 'מה שם הלקוח הקיים ב-CRM?', inputMode: 'text', placeholderHe: 'שם מלא של הלקוח' },
       { key: 'bankName', questionHe: 'מה שם או מספר הבנק?', inputMode: 'text', placeholderHe: 'לדוגמה: 12 הפועלים' },
       { key: 'branchNumber', questionHe: 'מה מספר הסניף?', inputMode: 'text', placeholderHe: 'לדוגמה: 760' },
       { key: 'accountNumber', questionHe: 'מה מספר החשבון?', inputMode: 'text', placeholderHe: 'לדוגמה: 123456' },
-      { key: 'accountOwner', questionHe: 'מה שם בעל החשבון ומספר האסמכתא/הרשאה?', inputMode: 'text', placeholderHe: 'שם מלא + מס׳ הרשאה', optional: true, skipLabel: 'דלג ושמור' },
+      { key: 'accountOwner', questionHe: 'מה שם בעל החשבון? (אופציונלי)', inputMode: 'text', placeholderHe: 'שם מלא', optional: true, skipLabel: 'דלג ושמור' },
     ],
   },
   {
     id: 'crm_financial_record',
     module: 'crm',
     titleHe: 'רישום תשלום פיננסי בכרטיס לקוח',
-    subtitleHe: 'תיעוד עסקה ותקבול ישירות בהיסטוריית הלקוח ב-CRM',
+    subtitleHe: 'עדכון סכום מצטבר ומספר עסקאות בכרטיס הלקוח ב-Firestore',
     steps: [
-      { key: 'clientName', questionHe: 'מה שם הלקוח המשלם?', inputMode: 'text', placeholderHe: 'שם מלא' },
+      { key: 'clientName', questionHe: 'מה שם הלקוח המשלם ב-CRM?', inputMode: 'text', placeholderHe: 'שם מלא' },
       { key: 'amount', questionHe: 'מה סכום התשלום שהתקבל (₪)?', inputMode: 'number', placeholderHe: 'לדוגמה: 1500' },
       {
         key: 'paymentMethod',
@@ -161,8 +214,8 @@ export const SARIT_FUNNEL_ACTIONS: SaritFunnelActionDef[] = [
   {
     id: 'crm_whatsapp_draft',
     module: 'crm',
-    titleHe: 'ניסוח ושליחת הודעת WhatsApp חכמה',
-    subtitleHe: 'הכנת הודעה מותאמת אישית ב-AI עם קישור שליחה מיידי',
+    titleHe: 'ניסוח ושליחת הודעת WhatsApp ללקוח',
+    subtitleHe: 'הכנת הודעה מותאמת אישית עם קישור שליחה מיידי ל-WhatsApp',
     steps: [
       { key: 'clientName', questionHe: 'למי מיועדת ההודעה?', inputMode: 'text', placeholderHe: 'שם הלקוח' },
       { key: 'phone', questionHe: 'מה מספר הנייד לשליחה?', inputMode: 'text', placeholderHe: '050-0000000' },
@@ -180,31 +233,10 @@ export const SARIT_FUNNEL_ACTIONS: SaritFunnelActionDef[] = [
     ],
   },
   {
-    id: 'crm_subscription_assign',
-    module: 'crm',
-    titleHe: 'שיוך מנוי וחבילת תוכן ללקוח',
-    subtitleHe: 'הפעלת מנוי חודשי/שנתי, מחיר וקישור תשלום בכרטיס הלקוח',
-    steps: [
-      { key: 'clientName', questionHe: 'לאיזה לקוח לשייך את המנוי?', inputMode: 'text', placeholderHe: 'שם מלא' },
-      { key: 'packageName', questionHe: 'מה שם החבילה / המנוי?', inputMode: 'text', placeholderHe: 'לדוגמה: Pro Plan' },
-      {
-        key: 'billingCycle',
-        questionHe: 'מה מחזור החיוב?',
-        inputMode: 'choice',
-        options: [
-          { value: 'חודשי', label: 'חודשי' },
-          { value: 'שנתי', label: 'שנתי' },
-          { value: 'חד פעמי', label: 'חד פעמי' },
-        ],
-      },
-      { key: 'price', questionHe: 'מה מחיר החבילה (₪)?', inputMode: 'number', placeholderHe: 'לדוגמה: 299' },
-    ],
-  },
-  {
     id: 'crm_bulk_tag_group',
     module: 'crm',
     titleHe: 'תיוג / שיוך קבוצה מרוכז ב-CRM',
-    subtitleHe: 'החלת תגית או שיוך לקהילה על קבוצת אנשי קשר לפי פילוח',
+    subtitleHe: 'סינון לקוחות מהשרת והחלת תגית או קבוצה ב-Firestore',
     steps: [
       {
         key: 'actionKind',
@@ -216,41 +248,39 @@ export const SARIT_FUNNEL_ACTIONS: SaritFunnelActionDef[] = [
         ],
       },
       { key: 'labelName', questionHe: 'מה שם התגית או הקבוצה להחלה?', inputMode: 'text', placeholderHe: 'לדוגמה: VIP / כנס 2026' },
-      { key: 'segmentFilter', questionHe: 'על איזה פלח לקוחות להחיל? (אופציונלי)', inputMode: 'text', placeholderHe: 'לדוגמה: כל התורמים מירושלים', optional: true, skipLabel: 'כל המסומנים' },
-    ],
-  },
-  {
-    id: 'crm_ai_analytics',
-    module: 'crm',
-    titleHe: 'תחקור לקוח / דוח BI חכם ב-AI',
-    subtitleHe: 'ניתוח סנטימנט, פילוח הכנסות או הפקת תובנות מהמאגר',
-    steps: [
-      { key: 'queryText', questionHe: 'מה תרצה ששרית תנתח או תבדוק ב-CRM?', inputMode: 'text', placeholderHe: 'לדוגמה: פילוח לקוחות לפי ערים / 4 לידים חמים' },
+      {
+        key: 'filterBy',
+        questionHe: 'על איזה לקוחות להחיל את הפעולה?',
+        inputMode: 'choice',
+        options: [
+          { value: 'city', label: 'לקוחות מעיר מסוימת' },
+          { value: 'leads', label: 'כל הלידים במאגר' },
+          { value: 'contacts', label: 'כל הלקוחות המשלמים' },
+          { value: 'all', label: 'כל אנשי הקשר במאגר' },
+        ],
+      },
+      {
+        key: 'filterCity',
+        questionHe: 'מה שם העיר לסינון?',
+        inputMode: 'text',
+        placeholderHe: 'לדוגמה: ירושלים',
+        condition: (a) => a.filterBy === 'city',
+      },
     ],
   },
   {
     id: 'crm_sync_sources',
     module: 'crm',
-    titleHe: 'סנכרון וטיוב מקורות נתונים ל-CRM',
-    subtitleHe: 'חיבור Google Sheets, טפסים חכמים, WhatsApp או מיזוג כפילויות',
+    titleHe: 'מיזוג כפילויות וטיוב מאגר CRM',
+    subtitleHe: 'איתור ואיחוד רשומות כפולות ב-Firestore לפי טלפון/מייל',
     steps: [
       {
-        key: 'sourceType',
-        questionHe: 'מאיזה מקור לבצע סנכרון או טיוב?',
+        key: 'confirmDedup',
+        questionHe: 'האם להריץ סריקה ומיזוג כפילויות על מאגר ה-CRM?',
         inputMode: 'choice',
         options: [
-          { value: 'google_sheets', label: 'סנכרון Google Sheets' },
-          { value: 'smart_forms', label: 'סנכרון טפסים חכמים' },
-          { value: 'whatsapp_groups', label: 'ייבוא מקבוצות WhatsApp' },
-          { value: 'dedup', label: 'איתור ומיזוג כפילויות' },
+          { value: 'run', label: 'כן — אתר ומזג רשומות כפולות עכשיו' },
         ],
-      },
-      {
-        key: 'sourceRef',
-        questionHe: 'הדבק קישור לגיליון Google Sheet או שם קבוצה:',
-        inputMode: 'text',
-        placeholderHe: 'https://docs.google.com/spreadsheets/d/...',
-        condition: (a) => a.sourceType === 'google_sheets' || a.sourceType === 'whatsapp_groups',
       },
     ],
   },
@@ -329,12 +359,10 @@ export const SARIT_FUNNEL_ACTIONS: SaritFunnelActionDef[] = [
       { key: 'phone', questionHe: 'מה הטלפון הנייד של הלקוח?', inputMode: 'text', placeholderHe: '050-0000000', optional: true, skipLabel: 'דלג' },
       { key: 'email', questionHe: 'מה האימייל לשליחת המסמך?', inputMode: 'text', placeholderHe: 'israel@gmail.com', optional: true, skipLabel: 'דלג' },
       { key: 'tz', questionHe: 'מספר ת.ז / ח.פ:', inputMode: 'text', placeholderHe: '9 ספרות', optional: true, skipLabel: 'דלג' },
-      // שדות מותנים לצ'ק
       { key: 'checkNumber', questionHe: 'מה מספר הצ׳ק?', inputMode: 'text', placeholderHe: 'לדוגמה: 100234', condition: (a) => a.paymentType === 'Check' },
       { key: 'bankName', questionHe: 'מה מספר או שם הבנק על הצ׳ק?', inputMode: 'text', placeholderHe: 'לדוגמה: 12 (הפועלים)', condition: (a) => a.paymentType === 'Check' || a.paymentType === 'BankTransfer' },
       { key: 'branchNumber', questionHe: 'מה מספר הסניף?', inputMode: 'text', placeholderHe: 'לדוגמה: 760', condition: (a) => a.paymentType === 'Check' || a.paymentType === 'BankTransfer' },
       { key: 'accountNumber', questionHe: 'מה מספר החשבון?', inputMode: 'text', placeholderHe: 'לדוגמה: 123456', condition: (a) => a.paymentType === 'Check' || a.paymentType === 'BankTransfer' },
-      // שדה מותנה להעברה
       { key: 'transferRef', questionHe: 'מה מספר האסמכתא של ההעברה הבנקאית?', inputMode: 'text', placeholderHe: 'TRF_987654', condition: (a) => a.paymentType === 'BankTransfer' },
     ],
   },
@@ -359,8 +387,8 @@ export const SARIT_FUNNEL_ACTIONS: SaritFunnelActionDef[] = [
   {
     id: 'kesher_sync_crm',
     module: 'kesher',
-    titleHe: 'שליפת יומן עסקאות וסנכרון ל-CRM',
-    subtitleHe: 'משיכת עסקאות ממסוף קשר וסנכרון לקוחות ותקבולים',
+    titleHe: 'שליפת יומן עסקאות ממסוף קשר',
+    subtitleHe: 'משיכת עסקאות ממסוף קשר לפי טווח זמן',
     steps: [
       {
         key: 'timeframe',
@@ -440,14 +468,11 @@ export const SARIT_FUNNEL_ACTIONS: SaritFunnelActionDef[] = [
       { key: 'details', questionHe: 'מה פירוט / מטרת הקבלה?', inputMode: 'text', placeholderHe: 'לדוגמה: תרומה כללית' },
       { key: 'zeout', questionHe: 'תעודת זהות (אופציונלי):', inputMode: 'text', placeholderHe: '9 ספרות', optional: true, skipLabel: 'דלג' },
       { key: 'phone', questionHe: 'מספר טלפון (אופציונלי):', inputMode: 'text', placeholderHe: '050-0000000', optional: true, skipLabel: 'דלג' },
-      // מותנה לצ'ק
       { key: 'checkNumber', questionHe: 'מה מספר הצ׳ק?', inputMode: 'text', placeholderHe: 'מספר צ׳ק', condition: (a) => a.paymentType === 'Check' },
       { key: 'bankName', questionHe: 'מה שם הבנק?', inputMode: 'text', placeholderHe: 'שם בנק', condition: (a) => a.paymentType === 'Check' },
       { key: 'branchNumber', questionHe: 'מה מספר הסניף?', inputMode: 'text', placeholderHe: 'סניף', condition: (a) => a.paymentType === 'Check' },
       { key: 'accountNumber', questionHe: 'מה מספר החשבון?', inputMode: 'text', placeholderHe: 'חשבון', condition: (a) => a.paymentType === 'Check' },
-      // מותנה להעברה
       { key: 'transferRef', questionHe: 'מה מספר האסמכתא של ההעברה?', inputMode: 'text', placeholderHe: 'מספר אסמכתא', condition: (a) => a.paymentType === 'BankTransfer' },
-      // מותנה לאשראי חיצוני
       { key: 'last4Digits', questionHe: 'מה 4 הספרות האחרונות של הכרטיס?', inputMode: 'text', placeholderHe: 'לדוגמה: 4567', condition: (a) => a.paymentType === 'Credit' },
     ],
   },
@@ -499,12 +524,23 @@ function buildCollectedCards(
   return cards;
 }
 
+function findContactByName(contacts: Contact[], queryName: string): Contact | undefined {
+  const norm = queryName.trim().toLowerCase();
+  if (!norm) return undefined;
+  return contacts.find((c) => {
+    const name = String(c.conta_name || c.fullName || '').trim().toLowerCase();
+    const phone = String(c.conta_phone || c.phone || '').trim().toLowerCase();
+    return name === norm || name.includes(norm) || (phone && phone.includes(norm));
+  });
+}
+
 export async function executeSaritSprintFunnel(params: {
   funnelId: string;
   answers: Record<string, string>;
   tenantId: string;
   isGuest: boolean;
   worker: WorkerBundleDTO;
+  firebaseApp?: FirebaseApp;
 }): Promise<SaritSprintResult> {
   const funnel = SARIT_FUNNEL_ACTIONS.find((f) => f.id === params.funnelId);
   if (!funnel) {
@@ -518,420 +554,432 @@ export async function executeSaritSprintFunnel(params: {
     ['guest', 'anonymous', 'demo'].includes(params.tenantId.toLowerCase());
 
   // -------------------------------------------------------------------------
-  // KESHER FUNNELS
+  // 1. CRM SERVER QUERIES & WRITES (Real Firestore, NO Gemini fallback!)
   // -------------------------------------------------------------------------
-  if (funnel.id === 'kesher_card_check') {
-    const res = kesherService.validateCreditCard(params.answers.cardNumber || '');
-    return {
-      funnelId: funnel.id,
-      module: funnel.module,
-      titleHe: funnel.titleHe,
-      mode: 'executed',
-      summaryHe: res.isValid
-        ? `הכרטיס תקין! מותג שזוהה: ${res.brand}.`
-        : 'מספר הכרטיס אינו עובר אימות ספרת ביקורת (Luhn).',
-      collectedDataCards,
-      outputCards: [
-        {
-          titleHe: 'תוצאת אימות כרטיס אשראי',
-          badgeHe: res.isValid ? 'כרטיס תקין' : 'לא תקין',
-          fields: [
-            { labelHe: 'סטטוס Luhn', value: res.isValid ? 'תקין' : 'שגוי', highlight: true },
-            { labelHe: 'מותג כרטיס', value: res.brand || 'לא ידוע' },
-          ],
-        },
-      ],
-    };
-  }
-
-  if (funnel.id === 'kesher_error_lookup') {
-    const code = (params.answers.errorCode || '').trim();
-    const res = kesherService.getErrorDescription(code);
-    return {
-      funnelId: funnel.id,
-      module: funnel.module,
-      titleHe: funnel.titleHe,
-      mode: 'executed',
-      summaryHe: `פירוש קוד שגיאה ${code}: ${res.message}`,
-      collectedDataCards,
-      outputCards: [
-        {
-          titleHe: `קוד שגיאה ${code}`,
-          badgeHe: 'שב״א / קשר',
-          fields: [
-            { labelHe: 'משמעות הקוד', value: res.message, highlight: true },
-            { labelHe: 'המלצה לפתרון', value: res.suggestion },
-          ],
-        },
-      ],
-    };
-  }
-
-  if (funnel.id === 'kesher_credit_charge') {
-    const amount = Number(params.answers.amount || 0);
-    if (guest || !kesherService.isConfigured()) {
+  if (funnel.id === 'crm_ai_analytics') {
+    if (guest || !params.firebaseApp) {
       return {
         funnelId: funnel.id,
         module: funnel.module,
         titleHe: funnel.titleHe,
         mode: 'preview',
-        summaryHe: `הכנתי חיוב אשראי בסך ${amount.toLocaleString('he-IL')} ₪ עבור ${params.answers.clientName || 'לקוח'} במסוף קשר.`,
-        warningHe: guest
-          ? 'מצב אורח: החיוב לא שודר למסוף. התחבר למשרד כדי לבצע סליקה חיה.'
-          : 'מסוף קשר טרם הוגדר בטננט זה — הנתונים נאספו ומוכנים לשידור לאחר חיבור המסוף.',
-        collectedDataCards,
-        outputCards: [
-          {
-            titleHe: 'סיכום עסקת אשראי (קשר)',
-            badgeHe: 'מוכן לשידור',
-            fields: [
-              { labelHe: 'לקוח', value: params.answers.clientName || '—' },
-              { labelHe: 'סכום לחיוב', value: `${amount.toLocaleString('he-IL')} ₪`, highlight: true },
-              { labelHe: 'קוד מסמך', value: params.answers.documentType || '405' },
-            ],
-          },
-        ],
-      };
-    }
-
-    const isJ5 = params.answers.creditType === 'J5';
-    const res = await kesherService.sendTransaction({
-      cardNumber: params.answers.cardNumber || '',
-      expiry: params.answers.expiry || '',
-      cvv: params.answers.cvv || '',
-      amount,
-      creditType: isJ5 ? 1 : (Number(params.answers.creditType || 1) as 1 | 8 | 10),
-      installments: params.answers.installments ? Number(params.answers.installments) : undefined,
-      paramJ: isJ5 ? 'J5' : 'J4',
-      clientName: params.answers.clientName || '',
-      phone: params.answers.phone,
-      email: params.answers.email,
-      tz: params.answers.tz,
-      documentType: Number(params.answers.documentType || 405) as any,
-    });
-
-    return {
-      funnelId: funnel.id,
-      module: funnel.module,
-      titleHe: funnel.titleHe,
-      mode: 'executed',
-      summaryHe: res.Message || res.Description || 'העסקה שודרה למסוף קשר.',
-      collectedDataCards,
-      outputCards: [
-        {
-          titleHe: 'אישור סליקה — קשר',
-          badgeHe: res.Status || res.Success || res.success ? 'אושר' : 'בבדיקה',
-          fields: [
-            { labelHe: 'מזהה עסקה', value: String(res.TransactionId || res.HoldId || '—'), highlight: true },
-            { labelHe: 'הודעת מסוף', value: String(res.Message || res.Description || 'בוצע') },
-          ],
-        },
-      ],
-    };
-  }
-
-  if (funnel.id === 'kesher_bit_payment') {
-    const amount = Number(params.answers.amount || 0);
-    if (guest || !kesherService.isConfigured()) {
-      return {
-        funnelId: funnel.id,
-        module: funnel.module,
-        titleHe: funnel.titleHe,
-        mode: 'preview',
-        summaryHe: `הכנתי בקשת תשלום ב-Bit בסך ${amount.toLocaleString('he-IL')} ₪ אל ${params.answers.phoneNumber}.`,
-        warningHe: 'נדרש חיבור פעיל למסוף קשר כדי לשגר את בקשת ה-Bit.',
-        collectedDataCards,
-        outputCards: [
-          {
-            titleHe: 'פרטי בקשת Bit (קשר)',
-            badgeHe: 'תצוגה מקדימה',
-            fields: [
-              { labelHe: 'טלפון למשלוח', value: params.answers.phoneNumber || '—' },
-              { labelHe: 'סכום', value: `${amount.toLocaleString('he-IL')} ₪`, highlight: true },
-            ],
-          },
-        ],
-      };
-    }
-
-    const res = await kesherService.sendBitTransaction({
-      phoneNumber: params.answers.phoneNumber || '',
-      amount,
-      description: params.answers.description,
-      clientName: params.answers.clientName,
-      documentType: Number(params.answers.documentType || 405) as any,
-    });
-    return {
-      funnelId: funnel.id,
-      module: funnel.module,
-      titleHe: funnel.titleHe,
-      mode: 'executed',
-      summaryHe: res.Message || res.Description || 'בקשת התשלום ב-Bit נשלחה ללקוח.',
-      collectedDataCards,
-      outputCards: [
-        {
-          titleHe: 'בקשת Bit נשלחה',
-          badgeHe: 'נשלח',
-          fields: [
-            { labelHe: 'מזהה עסקה', value: String(res.TransactionId || '—'), highlight: true },
-            { labelHe: 'סטטוס', value: String(res.Message || res.Description || 'ממתין לאישור הלקוח') },
-          ],
-        },
-      ],
-    };
-  }
-
-  if (funnel.id === 'kesher_manual_receipt') {
-    const amount = Number(params.answers.amount || 0);
-    if (guest || !kesherService.isConfigured()) {
-      return {
-        funnelId: funnel.id,
-        module: funnel.module,
-        titleHe: funnel.titleHe,
-        mode: 'preview',
-        summaryHe: `הכנתי קבלה ידנית (${params.answers.receiptType || '405'}) בסך ${amount.toLocaleString('he-IL')} ₪ עבור ${params.answers.clientName}.`,
-        warningHe: 'נדרש חיבור פעיל למסוף קשר ואיזי קאונט להפקת מסמך רשמי.',
-        collectedDataCards,
-        outputCards: [
-          {
-            titleHe: 'טיוטת קבלה ידנית (קשר)',
-            badgeHe: 'מוכן להפקה',
-            fields: [
-              { labelHe: 'לכבוד', value: params.answers.clientName || '—' },
-              { labelHe: 'סכום', value: `${amount.toLocaleString('he-IL')} ₪`, highlight: true },
-              { labelHe: 'מטרה', value: params.answers.purpose || '—' },
-            ],
-          },
-        ],
-      };
-    }
-
-    const res = await kesherService.sendCashTransaction({
-      clientName: params.answers.clientName || '',
-      amount,
-      paymentType: (params.answers.paymentType || 'Cash') as any,
-      receiptType: params.answers.receiptType || '405',
-      purpose: params.answers.purpose,
-      details: params.answers.purpose,
-      phone: params.answers.phone,
-      email: params.answers.email,
-      tz: params.answers.tz,
-      checkNumber: params.answers.checkNumber,
-      bankName: params.answers.bankName,
-      branchNumber: params.answers.branchNumber,
-      accountNumber: params.answers.accountNumber,
-      transferRef: params.answers.transferRef,
-    });
-
-    return {
-      funnelId: funnel.id,
-      module: funnel.module,
-      titleHe: funnel.titleHe,
-      mode: 'executed',
-      summaryHe: res.Message || res.Description || 'הקבלה הופקה בהצלחה בקשר ואיזי קאונט.',
-      collectedDataCards,
-      outputCards: [
-        {
-          titleHe: 'קבלה ידנית הופקה',
-          badgeHe: 'הופק',
-          fields: [
-            { labelHe: 'מזהה מסמך', value: String(res.TransactionId || '—'), highlight: true },
-            { labelHe: 'סכום', value: `${amount.toLocaleString('he-IL')} ₪` },
-          ],
-        },
-      ],
-    };
-  }
-
-  if (funnel.id === 'kesher_sync_crm') {
-    const timeframe = (params.answers.timeframe || '3months') as 'all' | 'year' | '3months' | 'week';
-    if (guest || !kesherService.isConfigured()) {
-      return {
-        funnelId: funnel.id,
-        module: funnel.module,
-        titleHe: funnel.titleHe,
-        mode: 'preview',
-        summaryHe: 'נדרש חיבור פעיל למסוף קשר כדי לשלוף ולסנכרן עסקאות אמיתיות.',
-        warningHe: 'התחבר למשרד והגדר מפתחות קשר לסנכרון אוטומטי.',
+        badgeLabelHe: 'דרוש חיבור לשרת',
+        summaryHe: 'פילוח לקוחות מתבצע ישירות מול מאגר ה-CRM של הטננט בשרת. התחברי למשרד כדי לשלוף נתונים חיים.',
+        warningHe: 'לא ניתן לשלוף נתוני לקוחות אמיתיים במצב אורח.',
         collectedDataCards,
         outputCards: [],
       };
     }
-    const txs = await kesherService.getTransactions(timeframe);
+
+    const segmentBy = params.answers.segmentBy || 'city';
+    const typeFilter = (params.answers.contactType || 'all') as CRMAnalyticsFilter['typeFilter'];
+    const filterValue = (params.answers.filterValue || '').trim();
+
+    const filter: CRMAnalyticsFilter = {
+      typeFilter,
+      ...(segmentBy === 'tags' && filterValue ? { tag: filterValue } : {}),
+      ...(segmentBy === 'community' && filterValue ? { community: filterValue } : {}),
+      ...(segmentBy !== 'tags' && segmentBy !== 'community' && filterValue
+        ? { searchTerm: filterValue }
+        : {}),
+    };
+
+    const data = await fetchLiveCrmAnalytics(params.firebaseApp, params.tenantId, filter);
+    const list =
+      segmentBy === 'city' && filterValue
+        ? (data.contacts || []).filter((c) =>
+            String(c.mh_crm_city || c.kosun_crm_city || '')
+              .toLowerCase()
+              .includes(filterValue.toLowerCase())
+          )
+        : data.contacts || [];
+    const avgSpent =
+      data.totalContacts > 0 ? Math.round(data.totalSpent / data.totalContacts) : 0;
+
+    const breakdownFields: SaritResultCardField[] = [];
+    if (segmentBy === 'city') {
+      const counts = new Map<string, { count: number; rev: number }>();
+      for (const c of list) {
+        const key = String(c.mh_crm_city || 'ללא עיר').trim();
+        const prev = counts.get(key) || { count: 0, rev: 0 };
+        counts.set(key, { count: prev.count + 1, rev: prev.rev + Number(c.total_spent || 0) });
+      }
+      Array.from(counts.entries())
+        .sort((a, b) => b[1].count - a[1].count)
+        .slice(0, 8)
+        .forEach(([city, stat]) => {
+          breakdownFields.push({
+            labelHe: city,
+            value: `${stat.count} לקוחות (${stat.rev.toLocaleString('he-IL')} ₪)`,
+            highlight: stat.rev > 0,
+          });
+        });
+    } else if (segmentBy === 'tags') {
+      const counts = new Map<string, number>();
+      for (const c of list) {
+        const tags = Array.isArray(c.tags) && c.tags.length > 0 ? c.tags : ['ללא תגית'];
+        for (const t of tags) counts.set(t, (counts.get(t) || 0) + 1);
+      }
+      Array.from(counts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .forEach(([tag, cnt]) => {
+          breakdownFields.push({ labelHe: tag, value: `${cnt} רשומות` });
+        });
+    } else if (segmentBy === 'community') {
+      const counts = new Map<string, number>();
+      for (const c of list) {
+        const comm = String(c.community || 'ללא קהילה').trim();
+        counts.set(comm, (counts.get(comm) || 0) + 1);
+      }
+      Array.from(counts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .forEach(([comm, cnt]) => {
+          breakdownFields.push({ labelHe: comm, value: `${cnt} חברים` });
+        });
+    } else if (segmentBy === 'top_spenders') {
+      const minAmt = Number(filterValue.replace(/[^\d.]/g, '')) || 0;
+      list
+        .filter((c) => Number(c.total_spent || 0) >= minAmt)
+        .sort((a, b) => Number(b.total_spent || 0) - Number(a.total_spent || 0))
+        .slice(0, 8)
+        .forEach((c) => {
+          breakdownFields.push({
+            labelHe: `${c.conta_name || 'ללא שם'} (${c.conta_phone || '—'})`,
+            value: `${Number(c.total_spent || 0).toLocaleString('he-IL')} ₪`,
+            highlight: true,
+          });
+        });
+    } else {
+      // hot_leads
+      list
+        .filter((c) => c.is_lead || c.contact_type === 'lead')
+        .slice(0, 8)
+        .forEach((c) => {
+          breakdownFields.push({
+            labelHe: c.conta_name || 'ליד ללא שם',
+            value: `${c.conta_phone || 'ללא טלפון'} · ${c.mh_crm_city || '—'}`,
+          });
+        });
+    }
+
     return {
       funnelId: funnel.id,
       module: funnel.module,
       titleHe: funnel.titleHe,
       mode: 'executed',
-      summaryHe: `נשלפו ${txs.length} עסקאות ממסוף קשר בטווח שנבחר.`,
+      badgeLabelHe: 'שליפה חיה מהשרת (קריאה בלבד)',
+      summaryHe: `נשלפו ${data.totalContacts} רשומות תואמות מהשרת (סה״כ הכנסות בפלח: ${data.totalSpent.toLocaleString('he-IL')} ₪).`,
       collectedDataCards,
       outputCards: [
         {
-          titleHe: 'סיכום יומן עסקאות קשר',
-          badgeHe: `${txs.length} רשומות`,
+          titleHe: 'מדדי הפילוח מהשרת',
+          badgeHe: `${data.totalContacts} תוצאות`,
           fields: [
-            { labelHe: 'כמות עסקאות שנשלפו', value: String(txs.length), highlight: true },
+            { labelHe: 'סה״כ רשומות בפלח', value: String(data.totalContacts), highlight: true },
+            { labelHe: 'סה״כ הכנסות בפלח', value: `${data.totalSpent.toLocaleString('he-IL')} ₪`, highlight: true },
+            { labelHe: 'לידים בפלח', value: String(data.totalLeads) },
+            { labelHe: 'ממוצע ללקוח', value: `${avgSpent.toLocaleString('he-IL')} ₪` },
           ],
+        },
+        {
+          titleHe: 'פירוט תוצאות הפילוח',
+          badgeHe: `${breakdownFields.length} שורות`,
+          fields:
+            breakdownFields.length > 0
+              ? breakdownFields
+              : [{ labelHe: 'תוצאה', value: 'לא נמצאו רשומות התואמות לסינון שנבחר' }],
         },
       ],
     };
   }
 
-  // -------------------------------------------------------------------------
-  // NEDARIM FUNNELS
-  // -------------------------------------------------------------------------
-  if (funnel.id === 'nedarim_test_connection') {
-    if (guest) {
+  if (funnel.id === 'crm_create_contact') {
+    const fullName = (params.answers.fullName || '').trim();
+    const phone = (params.answers.phone || '').trim();
+    if (guest || !params.firebaseApp) {
       return {
         funnelId: funnel.id,
         module: funnel.module,
         titleHe: funnel.titleHe,
         mode: 'preview',
-        summaryHe: 'בדיקת חיבור נדרים פלוס זמינה לאחר התחברות למשרד הטננט.',
-        warningHe: 'מצב אורח — לא ניתן לבצע קריאת API מול נדרים.',
+        badgeLabelHe: 'תצוגה מקדימה (לא נשמר)',
+        summaryHe: `כרטיס הלקוח "${fullName}" מוכן לשמירה, אך במצב אורח לא מתבצעת כתיבה ל-Firestore.`,
+        warningHe: 'התחברי למשרד כדי לשמור את איש הקשר במאגר החי.',
         collectedDataCards,
         outputCards: [],
       };
     }
-    const creds = params.answers.mosadid ? { mosadid: params.answers.mosadid.trim() } : undefined;
-    const res = await nedarimService.testConnection(creds, params.tenantId);
-    const count = Array.isArray(res.data) ? res.data.length : 0;
-    return {
-      funnelId: funnel.id,
-      module: funnel.module,
-      titleHe: funnel.titleHe,
-      mode: 'executed',
-      summaryHe: res.success
-        ? `החיבור לנדרים פלוס תקין! נמצאו ${count} קופות פעילות.`
-        : res.error || 'בדיקת החיבור לנדרים פלוס נכשלה.',
-      collectedDataCards,
-      outputCards: [
-        {
-          titleHe: 'סטטוס חיבור נדרים פלוס',
-          badgeHe: res.success ? 'מחובר' : 'שגיאה',
-          fields: [
-            { labelHe: 'סטטוס', value: res.success ? 'תקין' : 'נכשל', highlight: true },
-            { labelHe: 'קופות פעילות', value: String(count) },
-          ],
-        },
-      ],
-    };
-  }
 
-  if (funnel.id === 'nedarim_create_tx') {
-    const amount = Number(params.answers.amount || 0);
-    if (guest) {
-      return {
-        funnelId: funnel.id,
-        module: funnel.module,
-        titleHe: funnel.titleHe,
-        mode: 'preview',
-        summaryHe: `הכנתי עסקת נדרים פלוס בסך ${amount.toLocaleString('he-IL')} ₪ עבור ${params.answers.clientName}.`,
-        warningHe: 'מצב אורח: פתיחת עסקת סליקה חיה בנדרים פלוס מתבצעת מתוך המשרד המחובר.',
-        collectedDataCards,
-        outputCards: [
-          {
-            titleHe: 'סיכום עסקת נדרים פלוס',
-            badgeHe: 'תצוגה מקדימה',
-            fields: [
-              { labelHe: 'משלם', value: params.answers.clientName || '—' },
-              { labelHe: 'סכום', value: `${amount.toLocaleString('he-IL')} ₪`, highlight: true },
-            ],
-          },
-        ],
-      };
-    }
-    const res = await nedarimService.createTransaction(
+    const created = await createContact(
+      params.firebaseApp,
       {
-        amount,
-        paymentType: (params.answers.paymentType === 'bit' ? 'bit' : 'credit'),
-        clientName: params.answers.clientName || '',
-        phone: params.answers.phone || '',
-        mail: params.answers.mail || '',
-        receiptType: params.answers.receiptType || '405',
-        isRecurring: params.answers.isRecurring === 'yes',
-        installments: params.answers.installments ? Number(params.answers.installments) : 1,
+        conta_name: fullName,
+        conta_phone: phone,
+        email: params.answers.email || '',
+        tg1: params.answers.tz || '',
+        mh_crm_city: params.answers.city || '',
+        company_name: params.answers.company || '',
+        lead_source: 'שרית — משרד דיגיטלי',
       },
       params.tenantId
     );
+
     return {
       funnelId: funnel.id,
       module: funnel.module,
       titleHe: funnel.titleHe,
       mode: 'executed',
-      summaryHe: 'עסקת נדרים פלוס נפתחה בהצלחה!',
+      badgeLabelHe: 'נשמר ב-Firestore',
+      summaryHe: `איש הקשר "${created.conta_name}" נשמר בהצלחה במאגר ה-CRM.`,
       collectedDataCards,
       outputCards: [
         {
-          titleHe: 'מזהה עסקת נדרים פלוס',
-          badgeHe: 'נפתחה',
+          titleHe: 'רשומה שנשמרה ב-CRM',
+          badgeHe: `ID: ${created.id || '—'}`,
           fields: [
-            { labelHe: 'מזהה עסקה', value: String(res?.ID || res?.PreTransactionId || '—'), highlight: true },
-            { labelHe: 'סכום', value: `${amount.toLocaleString('he-IL')} ₪` },
+            { labelHe: 'מזהה מסמך', value: created.id || '—', highlight: true },
+            { labelHe: 'שם מלא', value: created.conta_name || fullName },
+            { labelHe: 'טלפון', value: created.conta_phone || phone },
+            ...(created.email ? [{ labelHe: 'אימייל', value: created.email }] : []),
+            ...(created.mh_crm_city ? [{ labelHe: 'עיר', value: created.mh_crm_city }] : []),
           ],
         },
       ],
     };
   }
 
-  if (funnel.id === 'nedarim_manual_invoice') {
-    const amount = Number(params.answers.amount || 0);
-    if (guest) {
+  if (funnel.id === 'crm_bank_check_details') {
+    const clientName = (params.answers.clientName || '').trim();
+    if (guest || !params.firebaseApp) {
       return {
         funnelId: funnel.id,
         module: funnel.module,
         titleHe: funnel.titleHe,
         mode: 'preview',
-        summaryHe: `הכנתי קבלה ידנית בנדרים פלוס בסך ${amount.toLocaleString('he-IL')} ₪ עבור ${params.answers.clientName}.`,
-        warningHe: 'מצב אורח: הפקת קבלה חיה בנדרים פלוס מתבצעת מתוך המשרד המחובר.',
+        badgeLabelHe: 'תצוגה מקדימה (לא נשמר)',
+        summaryHe: `נדרש חיבור למשרד כדי לעדכן פרטי בנק עבור "${clientName}" ב-Firestore.`,
         collectedDataCards,
         outputCards: [],
       };
     }
-    const res = await nedarimService.createManualInvoice(
-      {
-        clientName: params.answers.clientName || '',
-        amount,
-        paymentType: (params.answers.paymentType || 'Cash') as any,
-        receiptType: params.answers.receiptType || '405',
-        details: params.answers.details,
-        zeout: params.answers.zeout,
-        phone: params.answers.phone,
-        date: new Date().toISOString().split('T')[0],
-        checkNumber: params.answers.checkNumber,
-        bankName: params.answers.bankName,
-        branchNumber: params.answers.branchNumber,
-        accountNumber: params.answers.accountNumber,
-        transferRef: params.answers.transferRef,
-        last4Digits: params.answers.last4Digits,
-      },
-      params.tenantId
-    );
+
+    const data = await fetchLiveCrmAnalytics(params.firebaseApp, params.tenantId);
+    const contact = findContactByName(data.contacts, clientName);
+    if (!contact || !contact.id) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'לקוח לא נמצא',
+        summaryHe: `לא נמצא לקוח בשם "${clientName}" במאגר ה-CRM של הטננט, ולכן לא נשמרו נתונים.`,
+        warningHe: 'בדקי את איות השם או צרי תחילה את איש הקשר.',
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+
+    await updateContactField(params.firebaseApp, contact.id, 'bank_name', params.answers.bankName || '');
+    await updateContactField(params.firebaseApp, contact.id, 'bank_branch', params.answers.branchNumber || '');
+    await updateContactField(params.firebaseApp, contact.id, 'bank_account', params.answers.accountNumber || '');
+    if (params.answers.accountOwner) {
+      await updateContactField(params.firebaseApp, contact.id, 'bank_account_owner', params.answers.accountOwner);
+    }
+
     return {
       funnelId: funnel.id,
       module: funnel.module,
       titleHe: funnel.titleHe,
       mode: 'executed',
-      summaryHe: res.success
-        ? res.message || 'הקבלה הופקה בהצלחה בנדרים פלוס!'
-        : res.error || 'שגיאה בהפקת הקבלה בנדרים פלוס.',
+      badgeLabelHe: 'עודכן ב-Firestore',
+      summaryHe: `פרטי הבנק נשמרו בכרטיס של "${contact.conta_name}".`,
       collectedDataCards,
       outputCards: [
         {
-          titleHe: 'אישור קבלה — נדרים פלוס',
-          badgeHe: res.success ? 'הופקה' : 'שגיאה',
+          titleHe: 'שדות שנשמרו בכרטיס הלקוח',
+          badgeHe: `ID: ${contact.id}`,
           fields: [
-            { labelHe: 'מזהה תנועה', value: String(res.achnasotId || '—'), highlight: true },
-            { labelHe: 'סטטוס', value: res.success ? 'הופקה בהצלחה' : (res.error || 'נכשל') },
+            { labelHe: 'לקוח שעודכן', value: contact.conta_name || clientName, highlight: true },
+            { labelHe: 'בנק (bank_name)', value: params.answers.bankName || '—' },
+            { labelHe: 'סניף (bank_branch)', value: params.answers.branchNumber || '—' },
+            { labelHe: 'חשבון (bank_account)', value: params.answers.accountNumber || '—' },
           ],
         },
       ],
     };
   }
 
-  // -------------------------------------------------------------------------
-  // CRM FUNNELS (AI-assisted + Live Server Execution where applicable)
-  // -------------------------------------------------------------------------
+  if (funnel.id === 'crm_financial_record') {
+    const clientName = (params.answers.clientName || '').trim();
+    const amount = Number(params.answers.amount || 0);
+    if (guest || !params.firebaseApp) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'תצוגה מקדימה (לא נשמר)',
+        summaryHe: `נדרש חיבור למשרד כדי לתעד תשלום בסך ${amount.toLocaleString('he-IL')} ₪ עבור "${clientName}".`,
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+
+    const data = await fetchLiveCrmAnalytics(params.firebaseApp, params.tenantId);
+    const contact = findContactByName(data.contacts, clientName);
+    if (!contact || !contact.id) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'לקוח לא נמצא',
+        summaryHe: `לא נמצא לקוח בשם "${clientName}" במאגר ה-CRM — התשלום לא נשמר.`,
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+
+    const nextSpent = Number(contact.total_spent || 0) + amount;
+    const nextOrders = Number(contact.order_count || 0) + 1;
+    await updateContactField(params.firebaseApp, contact.id, 'total_spent', nextSpent);
+    await updateContactField(params.firebaseApp, contact.id, 'order_count', nextOrders);
+    await updateContactField(params.firebaseApp, contact.id, 'last_payment_method', params.answers.paymentMethod || '');
+
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: 'נשמר ב-Firestore',
+      summaryHe: `תשלום בסך ${amount.toLocaleString('he-IL')} ₪ תועד בכרטיס של "${contact.conta_name}".`,
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'שדות שעודכנו בכרטיס הלקוח',
+          badgeHe: `ID: ${contact.id}`,
+          fields: [
+            { labelHe: 'לקוח', value: contact.conta_name || clientName },
+            { labelHe: 'סה״כ מצטבר חדש (total_spent)', value: `${nextSpent.toLocaleString('he-IL')} ₪`, highlight: true },
+            { labelHe: 'מספר עסקאות (order_count)', value: String(nextOrders) },
+            { labelHe: 'אמצעי תשלום (last_payment_method)', value: params.answers.paymentMethod || '—' },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (funnel.id === 'crm_bulk_tag_group') {
+    const labelName = (params.answers.labelName || '').trim();
+    const actionKind = params.answers.actionKind || 'tag';
+    const filterBy = params.answers.filterBy || 'all';
+    const filterCity = (params.answers.filterCity || '').trim();
+
+    if (guest || !params.firebaseApp) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'תצוגה מקדימה (לא נשמר)',
+        summaryHe: 'פעולות תיוג מרוכז דורשות חיבור פעיל למשרד ה-CRM.',
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+
+    const filter: CRMAnalyticsFilter = {
+      typeFilter: filterBy === 'leads' ? 'leads' : filterBy === 'contacts' ? 'contacts' : 'all',
+      ...(filterBy === 'city' && filterCity ? { searchTerm: filterCity } : {}),
+    };
+    const data = await fetchLiveCrmAnalytics(params.firebaseApp, params.tenantId, filter);
+    const matchedContacts =
+      filterBy === 'city' && filterCity
+        ? data.contacts.filter((c) =>
+            String(c.mh_crm_city || c.kosun_crm_city || '')
+              .toLowerCase()
+              .includes(filterCity.toLowerCase())
+          )
+        : data.contacts;
+    const ids = matchedContacts.map((c) => c.id).filter((id): id is string => Boolean(id));
+
+    if (ids.length === 0) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'executed',
+        badgeLabelHe: '0 רשומות תואמות',
+        summaryHe: 'לא נמצאו אנשי קשר התואמים לקריטריון הסינון — לא בוצע שינוי.',
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+
+    if (actionKind === 'group') {
+      await bulkAssignGroupToContacts(params.firebaseApp, ids, labelName);
+    } else {
+      await bulkAddTagToContacts(params.firebaseApp, ids, labelName);
+    }
+
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: `עודכנו ${ids.length} רשומות`,
+      summaryHe: `התגית/קבוצה "${labelName}" הוחלה בהצלחה על ${ids.length} אנשי קשר ב-Firestore.`,
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'סיכום עדכון מרוכז ב-CRM',
+          badgeHe: 'נשמר ב-Firestore',
+          fields: [
+            { labelHe: 'תגית / קבוצה שהוחלה', value: labelName, highlight: true },
+            { labelHe: 'כמות רשומות שעודכנו', value: String(ids.length), highlight: true },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (funnel.id === 'crm_sync_sources') {
+    if (guest || !params.firebaseApp) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'תצוגה מקדימה',
+        summaryHe: 'מיזוג כפילויות דורש חיבור פעיל למאגר הטננט.',
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+    const res = await mergeDuplicateContactsInDb(params.firebaseApp);
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: 'בוצע ב-Firestore',
+      summaryHe: `מיזוג הכפילויות הסתיים: אוחדו ${res.mergedCount} רשומות והוסרו ${res.removedCount} כפילויות.`,
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'תוצאת מיזוג כפילויות',
+          badgeHe: 'הושלם',
+          fields: [
+            { labelHe: 'רשומות שאוחדו', value: String(res.mergedCount), highlight: true },
+            { labelHe: 'כפילויות שהוסרו', value: String(res.removedCount) },
+          ],
+        },
+      ],
+    };
+  }
+
   if (funnel.id === 'crm_whatsapp_draft') {
     const clientName = params.answers.clientName || 'לקוח';
     const phone = params.answers.phone || '';
@@ -962,6 +1010,7 @@ export async function executeSaritSprintFunnel(params: {
       module: funnel.module,
       titleHe: funnel.titleHe,
       mode: 'executed',
+      badgeLabelHe: 'מוכן לשליחה (לא נשמר)',
       summaryHe: `הכנתי עבורך טיוטת הודעת WhatsApp מותאמת ל-${clientName}.`,
       collectedDataCards,
       outputCards: [
@@ -977,57 +1026,386 @@ export async function executeSaritSprintFunnel(params: {
     };
   }
 
-  // Default CRM execution (create contact / financial / bank / subscription / bulk / analytics / sync)
-  if (!guest && (funnel.id === 'crm_create_contact' || funnel.id === 'crm_financial_record')) {
-    try {
-      await executeWorkerActionOnServer({
-        tenantId: params.tenantId,
-        workerId: params.worker.workerId || 'sarit_accounting',
-        actionType: 'crm_pipeline',
-        payload: {
-          name: params.answers.fullName || params.answers.clientName || 'לקוח חדש',
-          phone: params.answers.phone || '',
-          email: params.answers.email || '',
-          note: `${funnel.titleHe}: ${JSON.stringify(params.answers)}`,
+  // -------------------------------------------------------------------------
+  // 2. KESHER FUNNELS
+  // -------------------------------------------------------------------------
+  if (funnel.id === 'kesher_card_check') {
+    const res = kesherService.validateCreditCard(params.answers.cardNumber || '');
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: res.isValid ? 'כרטיס תקין' : 'כרטיס שגוי',
+      summaryHe: res.isValid
+        ? `הכרטיס תקין! מותג שזוהה: ${res.brand}.`
+        : 'מספר הכרטיס אינו עובר אימות ספרת ביקורת (Luhn).',
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'תוצאת אימות כרטיס אשראי',
+          badgeHe: res.isValid ? 'תקין' : 'לא תקין',
+          fields: [
+            { labelHe: 'סטטוס Luhn', value: res.isValid ? 'תקין' : 'שגוי', highlight: true },
+            { labelHe: 'מותג כרטיס', value: res.brand || 'לא ידוע' },
+          ],
         },
-      });
-    } catch (err) {
-      console.warn('[saritSprintFunnels] Server CRM sync notice:', err);
+      ],
+    };
+  }
+
+  if (funnel.id === 'kesher_error_lookup') {
+    const code = (params.answers.errorCode || '').trim();
+    const res = kesherService.getErrorDescription(code);
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: 'מילון שגיאות שב״א',
+      summaryHe: `פירוש קוד שגיאה ${code}: ${res.message}`,
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: `קוד שגיאה ${code}`,
+          badgeHe: 'שב״א / קשר',
+          fields: [
+            { labelHe: 'משמעות הקוד', value: res.message, highlight: true },
+            { labelHe: 'המלצה לפתרון', value: res.suggestion },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (funnel.id === 'kesher_credit_charge') {
+    const amount = Number(params.answers.amount || 0);
+    if (guest || !kesherService.isConfigured()) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'תצוגה מקדימה (לא שודר)',
+        summaryHe: `הכנתי חיוב אשראי בסך ${amount.toLocaleString('he-IL')} ₪ עבור ${params.answers.clientName || 'לקוח'} במסוף קשר.`,
+        warningHe: guest
+          ? 'מצב אורח: החיוב לא שודר למסוף. התחברי למשרד כדי לבצע סליקה חיה.'
+          : 'מסוף קשר טרם הוגדר בטננט זה — הנתונים נאספו ומוכנים לשידור לאחר חיבור המסוף.',
+        collectedDataCards,
+        outputCards: [],
+      };
     }
-  }
 
-  let aiSummary = `כל הנתונים עבור "${funnel.titleHe}" נאספו ועובדו בהצלחה.`;
-  try {
-    const plan = await askWorkerStructuredPlan<{ summaryHe?: string; nextActionHe?: string }>({
-      tenantId: guest ? '_master' : params.tenantId,
-      workerId: params.worker.workerId || 'sarit_accounting',
-      systemPrompt: 'את שרית, מנהלת החשבונות וה-CRM. סכמי במשפט אחד ברור בעברית את הפעולה שבוצעה ואת הצעד הבא המומלץ. החזירי JSON עם "summaryHe" ו-"nextActionHe".',
-      userMessage: `פעולה: ${funnel.titleHe}\nנתונים: ${JSON.stringify(params.answers)}`,
-      functionCallName: `sarit_${funnel.id}`,
-      toolType: 'sarit_crm_funnel',
+    const isJ5 = params.answers.creditType === 'J5';
+    const res = await kesherService.sendTransaction({
+      cardNumber: params.answers.cardNumber || '',
+      expiry: params.answers.expiry || '',
+      cvv: params.answers.cvv || '',
+      amount,
+      creditType: isJ5 ? 1 : (Number(params.answers.creditType || 1) as 1 | 8 | 10),
+      installments: params.answers.installments ? Number(params.answers.installments) : undefined,
+      paramJ: isJ5 ? 'J5' : 'J4',
+      clientName: params.answers.clientName || '',
+      phone: params.answers.phone,
+      email: params.answers.email,
+      tz: params.answers.tz,
+      documentType: Number(params.answers.documentType || 405) as any,
     });
-    if (plan?.summaryHe) aiSummary = plan.summaryHe;
-  } catch {
-    // Keep clean default summary
+
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: 'שודר למסוף קשר',
+      summaryHe: res.Message || res.Description || 'העסקה שודרה למסוף קשר.',
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'אישור סליקה — קשר',
+          badgeHe: res.Status || res.Success || res.success ? 'אושר' : 'בבדיקה',
+          fields: [
+            { labelHe: 'מזהה עסקה', value: String(res.TransactionId || res.HoldId || '—'), highlight: true },
+            { labelHe: 'הודעת מסוף', value: String(res.Message || res.Description || 'בוצע') },
+          ],
+        },
+      ],
+    };
   }
 
+  if (funnel.id === 'kesher_bit_payment') {
+    const amount = Number(params.answers.amount || 0);
+    if (guest || !kesherService.isConfigured()) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'תצוגה מקדימה (לא שודר)',
+        summaryHe: `הכנתי בקשת תשלום ב-Bit בסך ${amount.toLocaleString('he-IL')} ₪ אל ${params.answers.phoneNumber}.`,
+        warningHe: 'נדרש חיבור פעיל למסוף קשר כדי לשגר את בקשת ה-Bit.',
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+
+    const res = await kesherService.sendBitTransaction({
+      phoneNumber: params.answers.phoneNumber || '',
+      amount,
+      description: params.answers.description,
+      clientName: params.answers.clientName,
+      documentType: Number(params.answers.documentType || 405) as any,
+    });
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: 'נשלח ל-Bit',
+      summaryHe: res.Message || res.Description || 'בקשת התשלום ב-Bit נשלחה ללקוח.',
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'בקשת Bit נשלחה',
+          badgeHe: 'נשלח',
+          fields: [
+            { labelHe: 'מזהה עסקה', value: String(res.TransactionId || '—'), highlight: true },
+            { labelHe: 'סטטוס', value: String(res.Message || res.Description || 'ממתין לאישור הלקוח') },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (funnel.id === 'kesher_manual_receipt') {
+    const amount = Number(params.answers.amount || 0);
+    if (guest || !kesherService.isConfigured()) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'תצוגה מקדימה (לא הופק)',
+        summaryHe: `הכנתי קבלה ידנית (${params.answers.receiptType || '405'}) בסך ${amount.toLocaleString('he-IL')} ₪ עבור ${params.answers.clientName}.`,
+        warningHe: 'נדרש חיבור פעיל למסוף קשר ואיזי קאונט להפקת מסמך רשמי.',
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+
+    const res = await kesherService.sendCashTransaction({
+      clientName: params.answers.clientName || '',
+      amount,
+      paymentType: (params.answers.paymentType || 'Cash') as any,
+      receiptType: params.answers.receiptType || '405',
+      purpose: params.answers.purpose,
+      details: params.answers.purpose,
+      phone: params.answers.phone,
+      email: params.answers.email,
+      tz: params.answers.tz,
+      checkNumber: params.answers.checkNumber,
+      bankName: params.answers.bankName,
+      branchNumber: params.answers.branchNumber,
+      accountNumber: params.answers.accountNumber,
+      transferRef: params.answers.transferRef,
+    });
+
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: 'הופקה קבלה באיזי קאונט',
+      summaryHe: res.Message || res.Description || 'הקבלה הופקה בהצלחה בקשר ואיזי קאונט.',
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'קבלה ידנית הופקה',
+          badgeHe: 'הופק',
+          fields: [
+            { labelHe: 'מזהה מסמך', value: String(res.TransactionId || '—'), highlight: true },
+            { labelHe: 'סכום', value: `${amount.toLocaleString('he-IL')} ₪` },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (funnel.id === 'kesher_sync_crm') {
+    const timeframe = (params.answers.timeframe || '3months') as 'all' | 'year' | '3months' | 'week';
+    if (guest || !kesherService.isConfigured()) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'דרוש חיבור לקשר',
+        summaryHe: 'נדרש חיבור פעיל למסוף קשר כדי לשלוף עסקאות אמיתיות.',
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+    const txs = await kesherService.getTransactions(timeframe);
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: `נשלפו ${txs.length} עסקאות`,
+      summaryHe: `נשלפו ${txs.length} עסקאות ממסוף קשר בטווח שנבחר.`,
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'סיכום יומן עסקאות קשר',
+          badgeHe: `${txs.length} רשומות`,
+          fields: [{ labelHe: 'כמות עסקאות שנשלפו', value: String(txs.length), highlight: true }],
+        },
+      ],
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // 3. NEDARIM FUNNELS
+  // -------------------------------------------------------------------------
+  if (funnel.id === 'nedarim_test_connection') {
+    if (guest) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'דרוש חיבור למשרד',
+        summaryHe: 'בדיקת חיבור נדרים פלוס זמינה לאחר התחברות למשרד הטננט.',
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+    const creds = params.answers.mosadid ? { mosadid: params.answers.mosadid.trim() } : undefined;
+    const res = await nedarimService.testConnection(creds, params.tenantId);
+    const count = Array.isArray(res.data) ? res.data.length : 0;
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: res.success ? 'חיבור תקין' : 'שגיאת חיבור',
+      summaryHe: res.success
+        ? `החיבור לנדרים פלוס תקין! נמצאו ${count} קופות פעילות.`
+        : res.error || 'בדיקת החיבור לנדרים פלוס נכשלה.',
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'סטטוס חיבור נדרים פלוס',
+          badgeHe: res.success ? 'מחובר' : 'שגיאה',
+          fields: [
+            { labelHe: 'סטטוס', value: res.success ? 'תקין' : 'נכשל', highlight: true },
+            { labelHe: 'קופות פעילות', value: String(count) },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (funnel.id === 'nedarim_create_tx') {
+    const amount = Number(params.answers.amount || 0);
+    if (guest) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'תצוגה מקדימה (לא שודר)',
+        summaryHe: `הכנתי עסקת נדרים פלוס בסך ${amount.toLocaleString('he-IL')} ₪ עבור ${params.answers.clientName}.`,
+        warningHe: 'מצב אורח: פתיחת עסקת סליקה חיה בנדרים פלוס מתבצעת מתוך המשרד המחובר.',
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+    const res = await nedarimService.createTransaction(
+      {
+        amount,
+        paymentType: params.answers.paymentType === 'bit' ? 'bit' : 'credit',
+        clientName: params.answers.clientName || '',
+        phone: params.answers.phone || '',
+        mail: params.answers.mail || '',
+        receiptType: params.answers.receiptType || '405',
+        isRecurring: params.answers.isRecurring === 'yes',
+        installments: params.answers.installments ? Number(params.answers.installments) : 1,
+      },
+      params.tenantId
+    );
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: 'נפתחה עסקה בנדרים',
+      summaryHe: 'עסקת נדרים פלוס נפתחה בהצלחה!',
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'מזהה עסקת נדרים פלוס',
+          badgeHe: 'נפתחה',
+          fields: [
+            { labelHe: 'מזהה עסקה', value: String(res?.ID || res?.PreTransactionId || '—'), highlight: true },
+            { labelHe: 'סכום', value: `${amount.toLocaleString('he-IL')} ₪` },
+          ],
+        },
+      ],
+    };
+  }
+
+  // nedarim_manual_invoice
+  const amount = Number(params.answers.amount || 0);
+  if (guest) {
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'preview',
+      badgeLabelHe: 'תצוגה מקדימה (לא הופק)',
+      summaryHe: `הכנתי קבלה ידנית בנדרים פלוס בסך ${amount.toLocaleString('he-IL')} ₪ עבור ${params.answers.clientName}.`,
+      warningHe: 'מצב אורח: הפקת קבלה חיה בנדרים פלוס מתבצעת מתוך המשרד המחובר.',
+      collectedDataCards,
+      outputCards: [],
+    };
+  }
+  const res = await nedarimService.createManualInvoice(
+    {
+      clientName: params.answers.clientName || '',
+      amount,
+      paymentType: (params.answers.paymentType || 'Cash') as any,
+      receiptType: params.answers.receiptType || '405',
+      details: params.answers.details,
+      zeout: params.answers.zeout,
+      phone: params.answers.phone,
+      date: new Date().toISOString().split('T')[0],
+      checkNumber: params.answers.checkNumber,
+      bankName: params.answers.bankName,
+      branchNumber: params.answers.branchNumber,
+      accountNumber: params.answers.accountNumber,
+      transferRef: params.answers.transferRef,
+      last4Digits: params.answers.last4Digits,
+    },
+    params.tenantId
+  );
   return {
     funnelId: funnel.id,
     module: funnel.module,
     titleHe: funnel.titleHe,
-    mode: guest ? 'preview' : 'executed',
-    summaryHe: aiSummary,
-    warningHe: guest
-      ? 'מצב אורח: הנתונים הוצגו בתצוגה מקדימה. התחברי למשרד כדי לשמור אותם ישירות ב-Firestore.'
-      : undefined,
+    mode: 'executed',
+    badgeLabelHe: res.success ? 'הופקה קבלה בנדרים' : 'שגיאה',
+    summaryHe: res.success
+      ? res.message || 'הקבלה הופקה בהצלחה בנדרים פלוס!'
+      : res.error || 'שגיאה בהפקת הקבלה בנדרים פלוס.',
     collectedDataCards,
     outputCards: [
       {
-        titleHe: 'סיכום ביצוע ב-CRM',
-        badgeHe: guest ? 'תצוגה מקדימה' : 'נשמר במערכת',
+        titleHe: 'אישור קבלה — נדרים פלוס',
+        badgeHe: res.success ? 'הופקה' : 'שגיאה',
         fields: [
-          { labelHe: 'פעולה', value: funnel.titleHe, highlight: true },
-          { labelHe: 'סטטוס', value: guest ? 'מוכן לשמירה במשרד' : 'הושלם ותועד' },
+          { labelHe: 'מזהה תנועה', value: String(res.achnasotId || '—'), highlight: true },
+          { labelHe: 'סטטוס', value: res.success ? 'הופקה בהצלחה' : res.error || 'נכשל' },
         ],
       },
     ],

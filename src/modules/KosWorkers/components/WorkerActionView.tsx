@@ -1,4 +1,5 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
 import {
   ArrowRight,
   Building2,
@@ -23,7 +24,9 @@ import {
 } from 'lucide-react';
 import { useSystemConnection } from '../../../core/connection/SystemConnectionContext';
 import { useHostCapabilities } from '../../../core/bridge/HostCapabilitiesContext';
+import { SYSTEM_COLLECTIONS } from '../../../core/contracts/collections';
 import type {
+  BrandDna,
   BrandDnaContract,
   CrmGroupsContract,
   CrmGroupSummary,
@@ -72,11 +75,13 @@ import type {
 
 function buildKnowledgeContext(
   worker: WorkerBundleDTO,
-  action?: WorkerQuickActionDTO | null
+  action?: WorkerQuickActionDTO | null,
+  dnaContext?: string
 ): string {
   const collections = worker.knowledgeCollections || {};
   const entries = Object.entries(collections);
-  if (entries.length === 0) return '';
+  const dnaPrefix = dnaContext?.trim() ? `[DNA של העסק]\n${dnaContext.trim()}\n\n` : '';
+  if (entries.length === 0) return dnaPrefix.trim();
 
   const hints = [action?.toolType || '', action?.functionCallName || '', action?.labelHe || '']
     .join(' ')
@@ -102,8 +107,8 @@ function buildKnowledgeContext(
     }
   }
 
-  const combined = [...prioritized, ...general].slice(0, 8).join('\n');
-  return combined.length > 1600 ? `${combined.slice(0, 1590).trim()}…` : combined;
+  const combined = `${dnaPrefix}${[...prioritized, ...general].slice(0, 8).join('\n')}`.trim();
+  return combined.length > 2200 ? `${combined.slice(0, 2190).trim()}…` : combined;
 }
 
 const WHATSAPP_FLOW_OPTIONS = [
@@ -280,6 +285,122 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       !tenantId ||
       tenantId === '_public' ||
       tenantId === 'guest');
+
+  // --- Tenant Brand DNA Connection (Capability + Firestore fallback) ---
+  const [brandDna, setBrandDna] = useState<BrandDna | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadTenantBrandDna = async () => {
+      // 1. Try Host Capability first
+      try {
+        const brandCap = getCapability<BrandDnaContract>('brand-dna');
+        const capDna = brandCap?.getBrandDna?.();
+        if (
+          capDna &&
+          (capDna.identity?.companyName?.trim() ||
+            capDna.identity?.organizationPurpose?.trim() ||
+            capDna.brandSummaryParagraph?.trim())
+        ) {
+          if (!cancelled) setBrandDna(capDna);
+        }
+      } catch {}
+
+      // 2. Load directly from Firestore tenant settings/kos_branding_dna (with legacy brand_dna fallback)
+      if (!db || !tenantId || tenantId === '_public' || tenantId === 'guest') return;
+      try {
+        const primaryRef = doc(
+          db,
+          'tenants',
+          tenantId,
+          SYSTEM_COLLECTIONS.SETTINGS,
+          SYSTEM_COLLECTIONS.BRAND_DNA_DOC
+        );
+        const primarySnap = await getDoc(primaryRef);
+        if (primarySnap.exists()) {
+          if (!cancelled) setBrandDna(primarySnap.data() as BrandDna);
+          return;
+        }
+        const legacyRef = doc(db, 'tenants', tenantId, SYSTEM_COLLECTIONS.SETTINGS, 'brand_dna');
+        const legacySnap = await getDoc(legacyRef);
+        if (legacySnap.exists() && !cancelled) {
+          setBrandDna(legacySnap.data() as BrandDna);
+        }
+      } catch {}
+    };
+
+    void loadTenantBrandDna();
+    return () => {
+      cancelled = true;
+    };
+  }, [db, tenantId, getCapability]);
+
+  const dnaCompanyName = useMemo(
+    () => (brandDna?.identity?.companyName || '').trim(),
+    [brandDna]
+  );
+
+  const dnaServices = useMemo(() => {
+    const services = (brandDna?.ecosystem?.services || [])
+      .map((s: any) => (typeof s === 'string' ? s : s?.name || s?.title || ''))
+      .filter(Boolean);
+    const products = (brandDna?.ecosystem?.products || [])
+      .map((p: any) => (typeof p === 'string' ? p : p?.name || p?.title || ''))
+      .filter(Boolean);
+    return [...services, ...products].slice(0, 5);
+  }, [brandDna]);
+
+  const dnaAudiences = useMemo(
+    () =>
+      (brandDna?.audience?.targetAudiences || [])
+        .map((a: any) => (typeof a === 'string' ? a : a?.name || a?.title || ''))
+        .filter(Boolean)
+        .slice(0, 4),
+    [brandDna]
+  );
+
+  const dnaNiche = useMemo(() => {
+    const parts = [
+      brandDna?.identity?.organizationPurpose?.trim(),
+      brandDna?.identity?.shortVision?.trim(),
+      brandDna?.identity?.slogan?.trim(),
+      dnaServices.length > 0 ? dnaServices.slice(0, 3).join(', ') : '',
+    ].filter(Boolean) as string[];
+    if (parts.length > 0) return parts.join(' · ').slice(0, 180);
+    if (brandDna?.brandSummaryParagraph?.trim()) {
+      return brandDna.brandSummaryParagraph.trim().slice(0, 180);
+    }
+    return '';
+  }, [brandDna, dnaServices]);
+
+  const dnaKnowledgeBlock = useMemo(() => {
+    if (!brandDna) return '';
+    const lines = [
+      dnaCompanyName ? `שם העסק: ${dnaCompanyName}` : '',
+      brandDna.identity?.organizationPurpose ? `תחום ומטרה: ${brandDna.identity.organizationPurpose}` : '',
+      brandDna.identity?.slogan ? `סלוגן: ${brandDna.identity.slogan}` : '',
+      dnaServices.length > 0 ? `שירותים ומוצרים: ${dnaServices.join(', ')}` : '',
+      dnaAudiences.length > 0 ? `קהל יעד: ${dnaAudiences.join(', ')}` : '',
+      brandDna.audience?.mainUvp ? `הצעת ערך: ${brandDna.audience.mainUvp}` : '',
+      brandDna.brandSummaryParagraph ? `תקציר מותג: ${brandDna.brandSummaryParagraph.slice(0, 300)}` : '',
+    ].filter(Boolean);
+    return lines.join('\n');
+  }, [brandDna, dnaCompanyName, dnaServices, dnaAudiences]);
+
+  const hasDnaNiche = Boolean(dnaNiche);
+  const hasDnaCompany = Boolean(dnaCompanyName);
+
+  useEffect(() => {
+    if (dnaCompanyName) {
+      setBusinessName(dnaCompanyName);
+    }
+  }, [dnaCompanyName]);
+
+  useEffect(() => {
+    if (dnaNiche && !waBusinessNiche) {
+      setWaBusinessNiche(dnaNiche);
+    }
+  }, [dnaNiche]);
 
   // Load CRM capabilities silently in the background when needed
   useEffect(() => {
@@ -525,8 +646,10 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   // --- Action Executors (supporting direct overrides from the single-step capsule) ---
 
   const runMarketResearch = async (hintOverride?: string) => {
-    if (!businessFocus.trim() || runningAi) return;
+    const effectiveFocus = businessFocus.trim() || dnaNiche;
+    if (!effectiveFocus || runningAi) return;
     const finalHint = hintOverride !== undefined ? hintOverride : competitorHint;
+    const effectiveName = businessName.trim() || dnaCompanyName || 'העסק שלי';
     setRunningAi(true);
     setAiError(null);
     setAiResult(null);
@@ -538,10 +661,10 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         tenantId,
         isGuest: isGuestViewer,
         worker,
-        businessName: businessName.trim() || 'העסק שלי',
-        businessNiche: businessFocus.trim(),
+        businessName: effectiveName,
+        businessNiche: effectiveFocus,
         businessGoal: finalHint.trim() || undefined,
-        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
       });
       setWorkerLiveResult(execResult);
       await persistConversationStep({
@@ -551,8 +674,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         stepTitle: 'הפקת דוח מחקר שוק',
         value: finalHint || 'הושלם',
         answers: {
-          businessName: businessName || 'העסק שלי',
-          businessFocus,
+          businessName: effectiveName,
+          businessFocus: effectiveFocus,
           competitorHint: finalHint || 'לא צוין',
         },
         completed: true,
@@ -581,7 +704,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         worker,
         businessName: businessName.trim() || 'המותג שלי',
         businessStyle: finalFocus.trim(),
-        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
       });
       setWorkerLiveResult(execResult);
       await persistConversationStep({
@@ -624,7 +747,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         serviceTitle: payServiceTitle.trim(),
         amountILS: parsedAmount,
         clientName: finalClient.trim() || undefined,
-        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
       });
       setWorkerLiveResult(execResult);
       await persistConversationStep({
@@ -676,7 +799,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         description: finalDesc.trim(),
         docType: receiptDocType,
         paymentMethod: receiptPaymentMethod,
-        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
       });
       setWorkerLiveResult(execResult);
       await persistConversationStep({
@@ -724,7 +847,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         expenseText: expenseText.trim(),
         amountILS: validAmount,
         supplierName: expenseSupplierName.trim() || undefined,
-        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
       });
       setWorkerLiveResult(execResult);
       await persistConversationStep({
@@ -838,7 +961,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         workerId: worker.workerId,
         functionCallName: action.functionCallName,
         toolType: action.toolType,
-        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
         systemPrompt: `${worker.systemPrompts.corePersonaPrompt}\nבנה הצעת שלד ממירה לדף נחיתה בעברית: כותרת Hero חדה, תת-כותרת, 3 נקודות כאב, 3 יתרונות מרכזיים, וקריאה לפעולה (CTA).`,
         userMessage: `נתוני דף הנחיתה מהשיחה:\n${summary || businessFocus || 'עמוד נחיתה עסקי ממיר'}`,
       });
@@ -867,7 +990,12 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   }) => {
     if (runningAi) return;
     const finalFlow = overrides?.flowType ?? waFlowType;
-    const finalNiche = (overrides?.niche ?? waBusinessNiche).trim() || businessName || 'עסק שירותים';
+    const finalNiche =
+      (overrides?.niche ?? waBusinessNiche).trim() ||
+      dnaNiche ||
+      dnaCompanyName ||
+      businessName ||
+      'עסק שירותים';
     const finalTrigger = (overrides?.trigger ?? waTriggerKeyword).trim();
 
     setRunningAi(true);
@@ -885,7 +1013,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         flowType: finalFlow,
         businessNiche: finalNiche,
         triggerKeyword: finalTrigger || undefined,
-        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
       });
       setKobyExecutionResult(execResult);
       await persistConversationStep({
@@ -976,8 +1104,11 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       const crmGroupsCap = getCapability<CrmGroupsContract>('crm-groups');
       const formBuilderCap = getCapability<FormBuilderContract>('form-builder');
       const businessSummary = [
-        `שם העסק: ${businessName || overview?.clientName || 'העסק שלי'}`,
-        finalNote ? `מיקוד עסקי: ${finalNote}` : '',
+        `שם העסק: ${dnaCompanyName || businessName || overview?.clientName || 'העסק שלי'}`,
+        dnaNiche ? `תחום ו-DNA: ${dnaNiche}` : '',
+        dnaServices.length > 0 ? `שירותים: ${dnaServices.join(', ')}` : '',
+        dnaAudiences.length > 0 ? `קהל יעד: ${dnaAudiences.join(', ')}` : '',
+        finalNote ? `מיקוד לידים: ${finalNote}` : '',
         `טפסים קיימים במערכת: ${formsList.length}`,
         `קבוצות CRM קיימות: ${crmGroups.length}`,
       ]
@@ -989,7 +1120,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         isGuest: isGuestViewer,
         worker,
         businessSummary,
-        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
         crmGroupsCap,
         formBuilderCap,
       });
@@ -1048,7 +1179,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         worker,
         communityTopic: finalTopic,
         communityGoal: finalGoal,
-        knowledgeContext: buildKnowledgeContext(worker, action) || undefined,
+        knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
         crmGroupsCap,
       });
       setKobyExecutionResult(execResult);
@@ -1093,6 +1224,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         tenantId,
         isGuest: isGuestViewer,
         worker,
+        firebaseApp: db?.app,
       });
       setSaritSprintResult(result);
     } catch (err: any) {
@@ -1148,13 +1280,15 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   const currentStepConfig: SingleStepConfig | null = useMemo(() => {
     if (!processStarted) return null;
 
-    // 1. WHATSAPP AUTOMATION (3 single questions)
+    // 1. WHATSAPP AUTOMATION (DNA-aware: skips business niche question when Brand DNA already has it)
     if (action.toolType === 'whatsapp_automation') {
+      const totalWaSteps = hasDnaNiche ? 2 : 3;
       if (convStep === 0) {
         return {
           stepNumber: 1,
-          totalSteps: 3,
+          totalSteps: totalWaSteps,
           questionHe: 'איזה תהליך אוטומציה בוואטסאפ נבנה?',
+          subtitleHe: dnaCompanyName ? `מחובר ל-DNA של ${dnaCompanyName}` : undefined,
           inputMode: 'choice_or_text',
           placeholderHe: 'או כתוב / אמור סוג תהליך אחר...',
           options: WHATSAPP_FLOW_OPTIONS.map((opt) => ({ value: opt, label: opt })),
@@ -1174,7 +1308,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           },
         };
       }
-      if (convStep === 1) {
+      if (!hasDnaNiche && convStep === 1) {
         return {
           stepNumber: 2,
           totalSteps: 3,
@@ -1198,9 +1332,12 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         };
       }
       return {
-        stepNumber: 3,
-        totalSteps: 3,
+        stepNumber: totalWaSteps,
+        totalSteps: totalWaSteps,
         questionHe: 'איזו מילת טריגר תפעיל את האוטומציה?',
+        subtitleHe: hasDnaNiche
+          ? `מותאם אוטומטית ל-${dnaCompanyName || 'ה-DNA של העסק'}`
+          : undefined,
         inputMode: 'text',
         placeholderHe: 'למשל: פרטים / תור / מחירון...',
         optional: true,
@@ -1209,12 +1346,12 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           const clean = val.trim();
           setWaTriggerKeyword(clean);
           setCapsuleInput('');
-          runWhatsappAutomation({ trigger: clean });
+          runWhatsappAutomation({ trigger: clean, niche: hasDnaNiche ? dnaNiche : undefined });
         },
         onSkip: () => {
           setWaTriggerKeyword('');
           setCapsuleInput('');
-          runWhatsappAutomation({ trigger: '' });
+          runWhatsappAutomation({ trigger: '', niche: hasDnaNiche ? dnaNiche : undefined });
         },
       };
     }
@@ -1348,12 +1485,20 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       };
     }
 
-    // 4. MARKET RESEARCH (3 single questions)
+    // 4. MARKET RESEARCH (DNA-aware: skips company name & niche when already in Brand DNA)
     if (action.toolType === 'market_research') {
-      if (convStep === 0) {
+      const mrSteps: Array<'name' | 'focus' | 'competitor'> = [
+        ...(!hasDnaCompany ? (['name'] as const) : []),
+        ...(!hasDnaNiche ? (['focus'] as const) : []),
+        'competitor',
+      ];
+      const activeMrStep = mrSteps[Math.min(convStep, mrSteps.length - 1)];
+      const stepNum = Math.min(convStep + 1, mrSteps.length);
+
+      if (activeMrStep === 'name') {
         return {
-          stepNumber: 1,
-          totalSteps: 3,
+          stepNumber: stepNum,
+          totalSteps: mrSteps.length,
           questionHe: 'איך נקרא העסק או המותג שלך?',
           inputMode: 'text',
           placeholderHe: 'לדוגמה: סטודיו לייזר / משרד עו״ד כהן...',
@@ -1362,23 +1507,24 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
             setBusinessName(clean);
             persistConversationStep({
               stepId: 'business_name',
-              stepIndex: 0,
-              totalSteps: 3,
+              stepIndex: convStep,
+              totalSteps: mrSteps.length,
               stepTitle: 'שם העסק',
               value: clean,
               answers: { businessName: clean },
             });
             setCapsuleInput('');
             setVoiceCapsuleOpen(false);
-            setConvStep(1);
+            setConvStep((s) => s + 1);
           },
         };
       }
-      if (convStep === 1) {
+      if (activeMrStep === 'focus') {
         return {
-          stepNumber: 2,
-          totalSteps: 3,
+          stepNumber: stepNum,
+          totalSteps: mrSteps.length,
           questionHe: 'מה השירות או המוצר המרכזי, ומי קהל היעד?',
+          subtitleHe: dnaCompanyName ? `עבור ${dnaCompanyName}` : undefined,
           inputMode: 'text',
           placeholderHe: 'ספר בקצרה מה אנחנו מוכרים ולמי...',
           onSubmitText: (val) => {
@@ -1387,22 +1533,23 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
             setBusinessFocus(clean);
             persistConversationStep({
               stepId: 'business_focus',
-              stepIndex: 1,
-              totalSteps: 3,
+              stepIndex: convStep,
+              totalSteps: mrSteps.length,
               stepTitle: 'שירות וקהל יעד',
               value: clean,
-              answers: { businessName, businessFocus: clean },
+              answers: { businessName: dnaCompanyName || businessName, businessFocus: clean },
             });
             setCapsuleInput('');
             setVoiceCapsuleOpen(false);
-            setConvStep(2);
+            setConvStep((s) => s + 1);
           },
         };
       }
       return {
-        stepNumber: 3,
-        totalSteps: 3,
+        stepNumber: stepNum,
+        totalSteps: mrSteps.length,
         questionHe: 'יש מתחרים עיקריים או אתר שכדאי לסרוק?',
+        subtitleHe: dnaCompanyName ? `מחקר מותאם ל-DNA של ${dnaCompanyName}` : undefined,
         inputMode: 'text',
         placeholderHe: 'שם מתחרה או כתובת אתר (אופציונלי)',
         optional: true,
@@ -1421,9 +1568,10 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       };
     }
 
-    // 5. VISUAL UPGRADE (2 single questions)
+    // 5. VISUAL UPGRADE (DNA-aware: skips brand name step when already in Brand DNA)
     if (action.toolType === 'visual_upgrade') {
-      if (convStep === 0) {
+      const totalVuSteps = hasDnaCompany ? 1 : 2;
+      if (!hasDnaCompany && convStep === 0) {
         return {
           stepNumber: 1,
           totalSteps: 2,
@@ -1448,9 +1596,10 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         };
       }
       return {
-        stepNumber: 2,
-        totalSteps: 2,
+        stepNumber: totalVuSteps,
+        totalSteps: totalVuSteps,
         questionHe: 'איזו תחושה המותג צריך לשדר?',
+        subtitleHe: dnaCompanyName ? `מחובר ל-DNA של ${dnaCompanyName}` : undefined,
         inputMode: 'choice_or_text',
         placeholderHe: 'או כתוב / אמור במילים שלך את הסגנון...',
         options: VISUAL_STYLE_PRESETS.map((p) => ({ value: p, label: p })),
@@ -1958,6 +2107,10 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     expenseAmountILS,
     saritFunnelId,
     saritFunnelAnswers,
+    hasDnaNiche,
+    hasDnaCompany,
+    dnaCompanyName,
+    dnaNiche,
   ]);
 
   const hasResult = Boolean(
@@ -2581,29 +2734,41 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                   )}
                 </div>
 
-                {/* Choice Buttons (only when this single question has choices) */}
+                {/* Selectable Choice Cards (כרטסיות לבחירה) */}
                 {currentStepConfig.options && currentStepConfig.options.length > 0 && (
                   <div
-                    className={`grid gap-2 ${
-                      currentStepConfig.options.length === 4 ||
-                      currentStepConfig.options.length === 2
+                    className={`grid gap-2 max-h-[38dvh] overflow-y-auto pl-0.5 ${
+                      currentStepConfig.options.length === 2 ||
+                      currentStepConfig.options.length === 4
                         ? 'grid-cols-2'
                         : 'grid-cols-1'
                     }`}
                   >
-                    {currentStepConfig.options.map((opt) => (
+                    {currentStepConfig.options.map((opt, optIdx) => (
                       <button
                         key={opt.value}
                         type="button"
                         onClick={() => currentStepConfig.onSelectOption?.(opt.value)}
-                        className="rounded-xl px-3 py-2.5 text-xs font-bold bg-slate-900/85 hover:bg-cyan-500/20 border border-cyan-400/30 hover:border-cyan-300 text-white text-right transition cursor-pointer"
+                        className="group rounded-2xl px-3.5 py-3 bg-gradient-to-l from-slate-900/95 to-slate-950/90 hover:from-cyan-950/80 hover:to-slate-900/95 border border-cyan-400/30 hover:border-cyan-300/80 shadow-[0_6px_18px_rgba(0,0,0,0.35)] text-white text-right transition-all cursor-pointer flex items-center justify-between gap-2.5"
                       >
-                        <div>{opt.label}</div>
-                        {opt.subtitle && (
-                          <div className="text-[10px] font-normal text-slate-300 mt-0.5">
-                            {opt.subtitle}
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <span className="w-6 h-6 rounded-lg bg-cyan-500/15 border border-cyan-400/35 text-cyan-300 text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-cyan-400 group-hover:text-slate-950 transition-colors">
+                            {optIdx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-[13px] font-black leading-snug text-white group-hover:text-cyan-100">
+                              {opt.label}
+                            </div>
+                            {opt.subtitle && (
+                              <div className="text-[10px] sm:text-[11px] font-normal text-slate-300/90 mt-0.5 leading-snug">
+                                {opt.subtitle}
+                              </div>
+                            )}
                           </div>
-                        )}
+                        </div>
+                        <span className="text-cyan-300/70 group-hover:text-cyan-200 text-xs font-black shrink-0">
+                          ◀
+                        </span>
                       </button>
                     ))}
                   </div>
