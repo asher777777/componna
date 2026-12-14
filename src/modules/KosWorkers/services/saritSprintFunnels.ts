@@ -983,7 +983,7 @@ export async function executeSaritSprintFunnel(params: {
       await executeWorkerActionOnServer({
         tenantId: params.tenantId,
         workerId: params.worker.workerId || 'sarit_accounting',
-        actionType: 'crm_lead',
+        actionType: 'crm_pipeline',
         payload: {
           name: params.answers.fullName || params.answers.clientName || 'לקוח חדש',
           phone: params.answers.phone || '',
