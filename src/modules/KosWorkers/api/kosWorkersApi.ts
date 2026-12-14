@@ -133,3 +133,104 @@ export async function askWorkerViaServer(params: {
     'קיבלתי את בקשתך. בוא נתקדם לשלב הבא במשרד.';
   return String(text).trim();
 }
+
+export async function askWorkerStructuredPlan<T>(params: {
+  tenantId: string;
+  workerId: string;
+  systemPrompt: string;
+  userMessage: string;
+  functionCallName?: string;
+  toolType?: string;
+  knowledgeContext?: string;
+}): Promise<T> {
+  const knowledgeBlock = params.knowledgeContext?.trim()
+    ? `\n\nמאגר ידע מקצועי רלוונטי של העובד:\n${params.knowledgeContext.trim()}`
+    : '';
+
+  const requestBody: Record<string, unknown> = {
+    tenantId: params.tenantId,
+    workerId: params.workerId,
+    model: 'gemini-3.6-flash',
+    responseMimeType: 'application/json',
+    temperature: 0.4,
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: `${params.systemPrompt}${knowledgeBlock}\n\nבקשת המשתמש:\n${params.userMessage}\n\nהחזר JSON תקין בלבד (ללא טקסט חופשי לפני או אחרי).`,
+          },
+        ],
+      },
+    ],
+  };
+
+  if (params.functionCallName) {
+    requestBody.functionCallName = params.functionCallName;
+  }
+  if (params.toolType) {
+    requestBody.toolType = params.toolType;
+  }
+
+  const resp = await fetch(`${FUNCTIONS_BASE}/geminiAiProxy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(requestBody),
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    throw new Error(data.error || 'שגיאה בתקשורת מול העובד.');
+  }
+
+  const rawText = String(
+    data?.candidates?.[0]?.content?.parts?.[0]?.text || data?.text || ''
+  ).trim();
+
+  if (!rawText) {
+    throw new Error('לא התקבלה תשובה מובנית מהעובד.');
+  }
+
+  // Strip optional markdown code fences (```json ... ```)
+  const stripped = rawText
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  try {
+    return JSON.parse(stripped) as T;
+  } catch {
+    // Fallback: attempt to extract the first top-level JSON object
+    const firstBrace = stripped.indexOf('{');
+    const lastBrace = stripped.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(stripped.slice(firstBrace, lastBrace + 1)) as T;
+    }
+    throw new Error('התשובה מהעובד לא הייתה בפורמט JSON תקין.');
+  }
+}
+
+export async function executeWorkerActionOnServer(params: {
+  tenantId: string;
+  workerId: string;
+  actionType:
+    | 'whatsapp_automation'
+    | 'crm_pipeline'
+    | 'community_hub'
+    | 'payment_request'
+    | 'receipt_issue'
+    | 'expenses_tracker'
+    | 'visual_upgrade'
+    | 'market_research';
+  payload: any;
+}): Promise<any> {
+  const resp = await fetch(`${FUNCTIONS_BASE}/executeWorkerAction`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await resp.json();
+  if (!resp.ok || !data?.success) {
+    throw new Error(data?.error || 'הפעולה בשרת נכשלה. נסה שוב.');
+  }
+  return data;
+}

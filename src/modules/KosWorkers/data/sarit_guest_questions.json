@@ -1,0 +1,186 @@
+{
+  "schemaVersion": "1.0",
+  "workerId": "sarit_accounting",
+  "questions": [
+    {
+      "id": "q_sarit_01",
+      "category": "onboarding",
+      "canonicalQuestionHe": "מה שרית בעצם עושה בעסק שלי? זו מערכת הנהלת חשבונות, סליקה או גם מעקב הוצאות וספקים?",
+      "heatScore": 2,
+      "keywords": ["מה שרית עושה", "שרית", "הנהלת חשבונות", "חשבונאות", "סליקה", "קבלות", "הוצאות", "ספקים"],
+      "negativeKeywords": ["מחיר", "כמה עולה"],
+      "cooldownGroup": "sarit_overview",
+      "questionExpression": "greeting",
+      "expressionVariants": [
+        { "expression": "greeting", "imageSlotKey": "greeting" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "answerId": "a_sarit_01"
+    },
+    {
+      "id": "q_sarit_02",
+      "category": "capabilities",
+      "canonicalQuestionHe": "איך שולחים ללקוח קישור תשלום מהיר באשראי או בביט ישירות לוואטסאפ?",
+      "heatScore": 5,
+      "keywords": ["קישור תשלום", "לינק תשלום", "גבייה", "אשראי", "ביט", "וואטסאפ", "בקשת תשלום"],
+      "negativeKeywords": ["עמלה", "מסוף"],
+      "cooldownGroup": "payment_links",
+      "questionExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_sarit_02"
+    },
+    {
+      "id": "q_sarit_03",
+      "category": "capabilities",
+      "canonicalQuestionHe": "איך עובדת הפקת הקבלות והחשבוניות האוטומטית ברגע שלקוח משלם?",
+      "heatScore": 6,
+      "keywords": ["קבלה", "קבלות", "חשבונית", "חשבוניות", "הפקה אוטומטית", "מסמך", "חשבונית מס"],
+      "negativeKeywords": [],
+      "cooldownGroup": "automated_receipts",
+      "questionExpression": "listening",
+      "expressionVariants": [
+        { "expression": "listening", "imageSlotKey": "listening" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_sarit_03"
+    },
+    {
+      "id": "q_sarit_04",
+      "category": "capabilities",
+      "canonicalQuestionHe": "איך שרית עוזרת לתעד הוצאות עסקיות ולעקוב אחרי תשלומים לספקים?",
+      "heatScore": 6,
+      "keywords": ["הוצאות", "הוצאה", "ספקים", "ספק", "צילום קבלה", "תזרים", "מעקב הוצאות", "חשבונית ספק"],
+      "negativeKeywords": [],
+      "cooldownGroup": "expenses_and_suppliers",
+      "questionExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_sarit_04"
+    },
+    {
+      "id": "q_sarit_05",
+      "category": "pricing",
+      "canonicalQuestionHe": "כמה עולה לגייס את שרית, ובאילו חבילות היא ותוסף ההוצאות כלולים?",
+      "heatScore": 8,
+      "keywords": ["כמה עולה", "מחיר", "111", "pro", "649", "all-in", "949", "חבילה", "תוסף הוצאות"],
+      "negativeKeywords": [],
+      "cooldownGroup": "sarit_pricing",
+      "questionExpression": "listening",
+      "expressionVariants": [
+        { "expression": "listening", "imageSlotKey": "listening" },
+        { "expression": "closing", "imageSlotKey": "closing" }
+      ],
+      "answerId": "a_sarit_05"
+    },
+    {
+      "id": "q_sarit_06",
+      "category": "integrations",
+      "canonicalQuestionHe": "עם אילו חברות סליקה שרית עובדת (קשר, נדרים פלוס, ביט, אשראי)?",
+      "heatScore": 7,
+      "keywords": ["קשר", "נדרים", "נדרים פלוס", "ביט", "אשראי", "סליקה", "מסוף", "תשלומים", "הוראת קבע"],
+      "negativeKeywords": [],
+      "cooldownGroup": "clearing_providers",
+      "questionExpression": "listening",
+      "expressionVariants": [
+        { "expression": "listening", "imageSlotKey": "listening" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_sarit_06"
+    },
+    {
+      "id": "q_sarit_07",
+      "category": "compliance",
+      "canonicalQuestionHe": "האם הקבלות והדוחות של שרית מוכרים במס הכנסה ומתאימים להעברה לרואה החשבון?",
+      "heatScore": 7,
+      "keywords": ["מס הכנסה", "רואה חשבון", "מע\"מ", "מעמ", "עוסק פטור", "עוסק מורשה", "חברה בע\"מ", "דוח", "חוקי"],
+      "negativeKeywords": [],
+      "cooldownGroup": "tax_compliance_cpa",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_sarit_07"
+    },
+    {
+      "id": "q_sarit_08",
+      "category": "onboarding",
+      "canonicalQuestionHe": "כמה זמן לוקח להקים את שרית והאם צריך ידע בהנהלת חשבונות?",
+      "heatScore": 7,
+      "keywords": ["ידע", "כמה זמן", "הקמה", "לאוויר", "מסובך", "קל", "להתחיל", "הגדרות"],
+      "negativeKeywords": [],
+      "cooldownGroup": "sarit_easy_setup",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "answerId": "a_sarit_08"
+    },
+    {
+      "id": "q_sarit_09",
+      "category": "integrations",
+      "canonicalQuestionHe": "איך שרית עובדת יחד עם קובי (CRM ווואטסאפ), יוני (מיתוג) ואיתי (מנהל המשרד)?",
+      "heatScore": 5,
+      "keywords": ["קובי", "יוני", "איתי", "צוות", "העברה", "crm", "מיתוג", "מנהל משרד", "סנכרון"],
+      "negativeKeywords": [],
+      "cooldownGroup": "team_handoff",
+      "questionExpression": "greeting",
+      "expressionVariants": [
+        { "expression": "greeting", "imageSlotKey": "greeting" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_sarit_09"
+    },
+    {
+      "id": "q_sarit_10",
+      "category": "capabilities",
+      "canonicalQuestionHe": "מה קורה כשלקוח שוכח לשלם? האם שרית עוקבת אחרי חובות פתוחים ותזכורות גבייה?",
+      "heatScore": 6,
+      "keywords": ["חובות", "לא שילם", "תזכורת תשלום", "גבייה", "פתוח", "איחור", "תזרים"],
+      "negativeKeywords": [],
+      "cooldownGroup": "unpaid_reminders",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_sarit_10"
+    },
+    {
+      "id": "q_sarit_11",
+      "category": "security",
+      "canonicalQuestionHe": "האם הנתונים הפיננסיים והמסמכים של העסק מאובטחים ונשמרים בפרטיות מלאה?",
+      "heatScore": 7,
+      "keywords": ["אבטחה", "פרטיות", "בעלות", "סודי", "מוצפן", "מסמכים", "ארכיון", "7 שנים"],
+      "negativeKeywords": [],
+      "cooldownGroup": "financial_privacy_security",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "closing", "imageSlotKey": "closing" }
+      ],
+      "answerId": "a_sarit_11"
+    },
+    {
+      "id": "q_sarit_12",
+      "category": "support",
+      "canonicalQuestionHe": "מה קורה בחודש חזק עם הרבה קבלות והוצאות — האם יש הפתעות בחיוב?",
+      "heatScore": 6,
+      "keywords": ["מכסה", "שעות נוספות", "עומס", "הרבה קבלות", "חריגה", "חיוב מפתיע", "פעולות"],
+      "negativeKeywords": [],
+      "cooldownGroup": "sarit_quota_overtime",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_sarit_12"
+    }
+  ]
+}

@@ -1,0 +1,362 @@
+{
+  "schemaVersion": "1.0",
+  "workerId": "yony_branding",
+  "fallbackAnswerId": "a_yony_fallback",
+  "answers": [
+    {
+      "id": "a_yony_01",
+      "questionId": "q_yony_01",
+      "heatScore": 3,
+      "heatDeltaOnView": 1,
+      "keywords": ["Brand DNA", "שפה חזותית", "מחקר שוק", "דפי נחיתה"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "הכול תחת קורת גג אחת בסטודיו שלי: אני בונה לך Brand DNA מלא — פלטת צבעים, כיוון לוגו, שפה חזותית וקופירייטינג חד — חוקר את המתחרים שלך בשוק, ומתרגם את הכול לדפי נחיתה ועמודי תדמית מעוצבים שממירים גולשים ללקוחות."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שהצגתי על הסטודיו שלי במשרד, ",
+          "textHe": "המטרה שלי היא שהעסק שלך ייראה כמו מותג מוביל מהשנייה הראשונה — בלי לרדוף אחרי מעצבים, קופירייטרים ובוני אתרים נפרדים."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_01_1", "labelHe": "בנה לי Brand DNA ושפה חזותית", "cardType": "quick_action", "quickActionId": "qa_yony_visual_brand", "targetHeatScore": 6 },
+        { "id": "fc_yony_01_2", "labelHe": "איך עובד מחקר המתחרים והשוק?", "cardType": "question", "nextQuestionId": "q_yony_03", "targetHeatScore": 6 },
+        { "id": "fc_yony_01_3", "labelHe": "כמה עולה לגייס את יוני?", "cardType": "question", "nextQuestionId": "q_yony_06", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_yony_02",
+      "questionId": "q_yony_02",
+      "heatScore": 5,
+      "heatDeltaOnView": 1,
+      "keywords": ["Brand DNA", "פלטת צבעים", "לוגו", "קופירייטינג"],
+      "answerExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "מתחילים משיחה קצרה על העסק, הקהל והאופי שאתה רוצה לשדר. משם אני מגבש לך ספר מותג תמציתי (Brand DNA): פלטת צבעים מדויקת, טיפוגרפיה, כיוון לוגו וסגנון ויזואלי, יחד עם סלוגן, מסרי ליבה וקופי שיווקי שמתאים בדיוק לשפה של הלקוחות שלך."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "מעבר לבניית ה-Brand DNA שדיברנו עליו, ",
+          "textHe": "כל בחירה עיצובית וטקסטואלית נשמרת במערכת כדי שכל דף, מודעה או פוסט שתייצר בהמשך ייראו אחידים ומקצועיים."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_02_1", "labelHe": "התחל עכשיו בניית Brand DNA", "cardType": "quick_action", "quickActionId": "qa_yony_visual_brand", "targetHeatScore": 8 },
+        { "id": "fc_yony_02_2", "labelHe": "איזה דפי נחיתה יוני בונה?", "cardType": "question", "nextQuestionId": "q_yony_04", "targetHeatScore": 6 }
+      ]
+    },
+    {
+      "id": "a_yony_03",
+      "questionId": "q_yony_03",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["מחקר שוק", "ניתוח מתחרים", "מיצוב", "בידול"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "listening", "imageSlotKey": "listening" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "לפני שמעצבים פיקסל אחד, אני ממפה עבורך את השוק והמתחרים המובילים בתחום שלך: מה הם מבטיחים, איפה הם נראים אותו הדבר, ואיפה נמצא הפער שבו אתה יכול לבלוט. בסוף המחקר אתה מקבל זווית בידול חדה והצעת ערך שמבדלת אותך מיד."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בהמשך למחקר המתחרים והמיצוב, ",
+          "textHe": "התובנות האלה הופכות ישירות לכותרות, למבנה הדף ולהבטחה המרכזית שלך — כדי שלקוחות יבינו תוך 3 שניות למה לבחור דווקא בך."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_03_1", "labelHe": "הפעל עכשיו מחקר שוק ומתחרים", "cardType": "quick_action", "quickActionId": "qa_yony_market_research", "targetHeatScore": 8 },
+        { "id": "fc_yony_03_2", "labelHe": "תרגם את הבידול לדף נחיתה", "cardType": "quick_action", "quickActionId": "qa_yony_landing_asset", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_yony_04",
+      "questionId": "q_yony_04",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["דף נחיתה", "עמוד תדמית", "המרה", "מובייל"],
+      "answerExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "אני בונה עבורך דפי נחיתה לקמפיינים, עמודי תדמית דיגיטליים (Showcase), עמודי שירות ומוצר וכרטיסי מותג מותאמים למובייל — עם היררכיה שיווקית ברורה, קופי משכנע, עיצוב תואם Brand DNA וקריאות לפעולה שמייצרות פניות."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בנוסף לעמודי התדמית ודפי הנחיתה, ",
+          "textHe": "כל עמוד שאני בונה מחובר מראש לתשתית המשרד כך שאפשר לשתף אותו מיד ברשתות, בוואטסאפ או בקמפיינים ממומנים."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_04_1", "labelHe": "בנה לי עמוד נחיתה או תדמית", "cardType": "quick_action", "quickActionId": "qa_yony_landing_asset", "targetHeatScore": 8 },
+        { "id": "fc_yony_04_2", "labelHe": "איך זה מתחבר ל-CRM של קובי?", "cardType": "question", "nextQuestionId": "q_yony_09", "targetHeatScore": 6 }
+      ]
+    },
+    {
+      "id": "a_yony_05",
+      "questionId": "q_yony_05",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["מיתוג מחדש", "ריברנדינג", "שדרוג", "אחידות"],
+      "answerExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "זו בדיוק ההתמחות שלי! אנחנו לא זורקים לפח את מה שבנית — אני לוקח את המוניטין והערכים שכבר עובדים לך, מנקה רעש עיצובי, מרענן את הצבעים, הטיפוגרפיה והמסרים, ויוצר מראה עדכני ואחיד שמעלה את תחושת היוקרה והאמון של העסק."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שהסברתי על שדרוג מיתוג קיים, ",
+          "textHe": "במקום להיראות כמו עוד עסק קטן, תקבל נראות מלוטשת שמאפשרת לך לתמחר גבוה יותר ולסגור לקוחות איכותיים יותר."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_05_1", "labelHe": "שדרג לי את המיתוג והנראות", "cardType": "quick_action", "quickActionId": "qa_yony_visual_brand", "targetHeatScore": 8 },
+        { "id": "fc_yony_05_2", "labelHe": "בדוק איך אני נראה מול המתחרים", "cardType": "quick_action", "quickActionId": "qa_yony_market_research", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_yony_06",
+      "questionId": "q_yony_06",
+      "heatScore": 8,
+      "heatDeltaOnView": 2,
+      "keywords": ["178", "Starter 249", "Growth 379", "Pro 649", "All-In 949", "2GB"],
+      "answerExpression": "closing",
+      "expressionVariants": [
+        { "expression": "closing", "imageSlotKey": "closing" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "אפשר לגייס אותי כעובד בודד ב-178 ש\"ח לחודש (מעל משרד הבסיס, כולל 2GB אחסון מדיה לנכסי המותג שלך). אני גם כבר כלול בכל החבילות המשתלמות: Starter (249 ש\"ח), Growth (379 ש\"ח — יחד עם קובי ל-CRM), Pro (649 ש\"ח) ו-All-In (949 ש\"ח) — ללא התחייבות מתמשכת."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בהמשך לתמחור שפירטתי: ",
+          "textHe": "חבילת Starter ב-249 ש\"ח כוללת את המשרד + אותי כסוכן מיתוג מלא, ואם תרצה גם לקלוט ולנהל לידים אוטומטית מהדפים שאבנה — חבילת Growth ב-379 ש\"ח מחברת אותי יחד עם קובי."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_06_1", "labelHe": "גייס את יוני בחבילת Starter (249 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "starter", "targetHeatScore": 10 },
+        { "id": "fc_yony_06_2", "labelHe": "גייס יוני + קובי בחבילת Growth (379 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "growth", "targetHeatScore": 10 },
+        { "id": "fc_yony_06_3", "labelHe": "התחבר וקבל 100 מטבעות היכרות", "cardType": "action_auth", "targetHeatScore": 10 }
+      ]
+    },
+    {
+      "id": "a_yony_07",
+      "questionId": "q_yony_07",
+      "heatScore": 7,
+      "heatDeltaOnView": 1,
+      "keywords": ["מאפס", "ללא רקע עיצובי", "קופירייטינג", "לוגו"],
+      "answerExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "empathy", "imageSlotKey": "empathy" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "ממש לא צריך להגיע מוכן! גם אם יש לך רק רעיון בראש או כמה משפטים על מה שאתה עושה — אני שואל אותך שאלות פשוטות בעברית, ומייצר מאפס את כיוון הלוגו, הצבעים, הכותרות, הטקסטים השיווקיים ומבנה הדף."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שהרגעתי לגבי ההתחלה מאפס: ",
+          "textHe": "ואם כבר יש לך תמונות, לוגו או סגנון שאהבת — אפשר להעלות אותם לאחסון המדיה שלך (2GB כלולים) ואני אבנה מסביבם שפה מותגית שלמה."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_07_1", "labelHe": "בוא נבנה Brand DNA מאפס", "cardType": "quick_action", "quickActionId": "qa_yony_visual_brand", "targetHeatScore": 8 },
+        { "id": "fc_yony_07_2", "labelHe": "כמה זמן לוקח לראות תוצאה ראשונה?", "cardType": "question", "nextQuestionId": "q_yony_08", "targetHeatScore": 7 }
+      ]
+    },
+    {
+      "id": "a_yony_08",
+      "questionId": "q_yony_08",
+      "heatScore": 7,
+      "heatDeltaOnView": 1,
+      "keywords": ["מהירות", "דקות", "עלייה לאוויר", "דף נחיתה"],
+      "answerExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "במקום לחכות שבועות לסטודיו מסורתי — תוך דקות ספורות יש לך הצעת Brand DNA, מפת מתחרים או טיוטת דף נחיתה מעוצבת שאפשר לערוך, לאשר ולפרסם באוויר עוד באותו היום."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "לגבי קצב העבודה אצלי בסטודיו: ",
+          "textHe": "אתה מתקדם בקצב של שיחה חיה — רואה תוצאות מיד, מדייק מה שחשוב לך ועולה לאוויר בלי עיכובים."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_08_1", "labelHe": "צור לי עכשיו טיוטת דף נחיתה", "cardType": "quick_action", "quickActionId": "qa_yony_landing_asset", "targetHeatScore": 8 },
+        { "id": "fc_yony_08_2", "labelHe": "התחבר ופתח סטודיו עם 100 מטבעות", "cardType": "action_auth", "targetHeatScore": 10 }
+      ]
+    },
+    {
+      "id": "a_yony_09",
+      "questionId": "q_yony_09",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["קובי", "שרית", "איתי", "צוות", "שיתוף פעולה"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "greeting", "imageSlotKey": "greeting" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "אנחנו עובדים כמו צוות משרד מסונכרן: אני (יוני) בונה את המיתוג, מחקר השוק ודפי הנחיתה שלך; קובי (CRM ווואטסאפ) קולט אוטומטית כל ליד שנרשם בדפים ומטפח אותו 24/7; שרית (מנהלת החשבונות הדיגיטלית) סוגרת סליקה, קבלות וחשבוניות; ואיתי לוי מנהל את בסיס המשרד, הדומיין והנכסים."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בהמשך לשיתוף הפעולה בין העובדים במשרד: ",
+          "textHe": "ברגע שסיימנו לבנות דף נחיתה מעוצב, הוא כבר מוכן לחיבור ישיר לקובי לניהול הלידים ולשרית לגבייה — בלי מתכנתים באמצע."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_09_1", "labelHe": "בנה דף נחיתה מוכן לחיבור לצוות", "cardType": "quick_action", "quickActionId": "qa_yony_landing_asset", "targetHeatScore": 8 },
+        { "id": "fc_yony_09_2", "labelHe": "כמה עולות החבילות עם הצוות?", "cardType": "question", "nextQuestionId": "q_yony_06", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_yony_10",
+      "questionId": "q_yony_10",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["רשתות חברתיות", "כרטיס ביקור", "קמפיינים", "שפה אחידה"],
+      "answerExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "בוודאי! ה-Brand DNA שאני בונה לך כולל קודי צבע מדויקים, כיוון ויזואלי ומסרי קופי שמתלבשים חלק על פוסטים וסטוריז באינסטגרם ובפייסבוק, כרטיס ביקור דיגיטלי, מודעות ממומנות ועמודי תדמית — כך שהעסק שלך נראה מזוהה ועקבי בכל מקום."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "לגבי השימוש בנכסי המותג בכל הערוצים: ",
+          "textHe": "כל הקבצים, הגרפיקות והתמונות נשמרים מאורגנים באחסון המדיה שלך (2GB כלולים) וזמינים לשיתוף בכל קמפיין."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_10_1", "labelHe": "גבש לי שפה חזותית לכל הערוצים", "cardType": "quick_action", "quickActionId": "qa_yony_visual_brand", "targetHeatScore": 8 },
+        { "id": "fc_yony_10_2", "labelHe": "האם כל הנכסים בבעלותי המלאה?", "cardType": "question", "nextQuestionId": "q_yony_11", "targetHeatScore": 7 }
+      ]
+    },
+    {
+      "id": "a_yony_11",
+      "questionId": "q_yony_11",
+      "heatScore": 7,
+      "heatDeltaOnView": 1,
+      "keywords": ["בעלות", "זכויות", "פרטיות", "טננט"],
+      "answerExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "closing", "imageSlotKey": "closing" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "ב-100%. כל לוגו, פלטת צבעים, טקסט שיווקי, תמונה ודף נחיתה שיוצרים יחד שייכים אך ורק לעסק שלך ושמורים בסביבה המבודדת (Tenant) שלך — עם זכויות שימוש מלאות וללא שיתוף עם עסקים אחרים."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שהתחייבתי לגבי בעלות מלאה על המותג שלך: ",
+          "textHe": "המותג והנכסים הדיגיטליים הם שלך לצמיתות, גם אם תחליט לשנות חבילה או להרחיב את הפעילות לערוצים נוספים."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_11_1", "labelHe": "התחבר ופתח מרחב מיתוג פרטי", "cardType": "action_auth", "targetHeatScore": 10 },
+        { "id": "fc_yony_11_2", "labelHe": "כמה עולה יוני והחבילות?", "cardType": "question", "nextQuestionId": "q_yony_06", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_yony_12",
+      "questionId": "q_yony_12",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["שינויים", "דיוק", "עריכה", "גמישות"],
+      "answerExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "זה חלק טבעי מהתהליך אצלי בסטודיו! לא אוהב צבע מסוים, רוצה טון יותר יוקרתי או יותר קליל, או לשנות כותרת בדף? פשוט כותבים לי בעברית מה לדייק ואני מפיק גרסה מעודכנת מיד — בלי עלויות תיקון נסתרות ובלי להמתין ימים."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "לגבי הגמישות בתיקונים ושינויים: ",
+          "textHe": "אנחנו משייפים את העיצוב והקופי עד שאתה מרגיש גאווה אמיתית לשלוח את הקישור ללקוחות."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_12_1", "labelHe": "בוא נדייק את ה-Brand DNA שלך", "cardType": "quick_action", "quickActionId": "qa_yony_visual_brand", "targetHeatScore": 8 },
+        { "id": "fc_yony_12_2", "labelHe": "גייס את יוני בחבילת Starter (249 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "starter", "targetHeatScore": 10 }
+      ]
+    },
+    {
+      "id": "a_yony_fallback",
+      "questionId": null,
+      "heatScore": 3,
+      "heatDeltaOnView": 0,
+      "keywords": [],
+      "answerExpression": "greeting",
+      "expressionVariants": [
+        { "expression": "greeting", "imageSlotKey": "greeting" },
+        { "expression": "listening", "imageSlotKey": "listening" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "כיף שאתה כאן בסטודיו! אני יוני, ואני עוזר לעסקים לבנות מותג בלתי נשכח ודפי נחיתה שמביאים תוצאות. מאיפה הכי מתאים שנתחיל — שדרוג שפה חזותית ו-Brand DNA, מחקר שוק ומתחרים, או בניית דף נחיתה חדש?"
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בוא נמקד את הכיוון היצירתי יחד: ",
+          "textHe": "בחר אחת מהפעולות למטה ונתחיל לעצב לעסק שלך נוכחות שמבליטה אותו מעל כולם."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_yony_fb_1", "labelHe": "בנה לי Brand DNA ושפה חזותית", "cardType": "quick_action", "quickActionId": "qa_yony_visual_brand", "targetHeatScore": 6 },
+        { "id": "fc_yony_fb_2", "labelHe": "הרץ מחקר שוק וניתוח מתחרים", "cardType": "quick_action", "quickActionId": "qa_yony_market_research", "targetHeatScore": 7 },
+        { "id": "fc_yony_fb_3", "labelHe": "בנה לי דף נחיתה מעוצב", "cardType": "quick_action", "quickActionId": "qa_yony_landing_asset", "targetHeatScore": 7 },
+        { "id": "fc_yony_fb_4", "labelHe": "כמה עולה לגייס את יוני?", "cardType": "question", "nextQuestionId": "q_yony_06", "targetHeatScore": 8 }
+      ]
+    }
+  ]
+}

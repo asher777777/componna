@@ -2,6 +2,10 @@ import itayQuestionsRaw from '../data/itay_guest_questions.json';
 import itayAnswersRaw from '../data/itay_guest_answers.json';
 import kobyQuestionsRaw from '../data/koby_guest_questions.json';
 import kobyAnswersRaw from '../data/koby_guest_answers.json';
+import saritQuestionsRaw from '../data/sarit_guest_questions.json';
+import saritAnswersRaw from '../data/sarit_guest_answers.json';
+import yonyQuestionsRaw from '../data/yony_guest_questions.json';
+import yonyAnswersRaw from '../data/yony_guest_answers.json';
 import type {
   GuestAnswerItem,
   GuestAnswersJsonFile,
@@ -86,6 +90,8 @@ export function buildGuestQaCollection(
 
 let cachedItayCollection: GuestQaCollection | null = null;
 let cachedKobyCollection: GuestQaCollection | null = null;
+let cachedSaritCollection: GuestQaCollection | null = null;
+let cachedYonyCollection: GuestQaCollection | null = null;
 
 /**
  * Prebuilt relational collection for Itay Levi (itay_reception).
@@ -114,6 +120,32 @@ export function getKobyGuestQaCollection(): GuestQaCollection {
 }
 
 /**
+ * Prebuilt relational collection for Sarit (sarit_accounting).
+ */
+export function getSaritGuestQaCollection(): GuestQaCollection {
+  if (!cachedSaritCollection) {
+    cachedSaritCollection = buildGuestQaCollection(
+      saritQuestionsRaw as GuestQuestionsJsonFile,
+      saritAnswersRaw as GuestAnswersJsonFile
+    );
+  }
+  return cachedSaritCollection;
+}
+
+/**
+ * Prebuilt relational collection for Yony (yony_branding).
+ */
+export function getYonyGuestQaCollection(): GuestQaCollection {
+  if (!cachedYonyCollection) {
+    cachedYonyCollection = buildGuestQaCollection(
+      yonyQuestionsRaw as GuestQuestionsJsonFile,
+      yonyAnswersRaw as GuestAnswersJsonFile
+    );
+  }
+  return cachedYonyCollection;
+}
+
+/**
  * Resolves the prebuilt guest Q&A collection by workerId, or null if unsupported.
  */
 export function getWorkerGuestQaCollection(workerId: string): GuestQaCollection | null {
@@ -122,6 +154,12 @@ export function getWorkerGuestQaCollection(workerId: string): GuestQaCollection 
   }
   if (workerId === 'koby_crm') {
     return getKobyGuestQaCollection();
+  }
+  if (workerId === 'sarit_accounting') {
+    return getSaritGuestQaCollection();
+  }
+  if (workerId === 'yony_branding') {
+    return getYonyGuestQaCollection();
   }
   return null;
 }

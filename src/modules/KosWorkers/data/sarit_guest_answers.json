@@ -1,0 +1,361 @@
+{
+  "schemaVersion": "1.0",
+  "workerId": "sarit_accounting",
+  "fallbackAnswerId": "a_sarit_fallback",
+  "answers": [
+    {
+      "id": "a_sarit_01",
+      "questionId": "q_sarit_01",
+      "heatScore": 3,
+      "heatDeltaOnView": 1,
+      "keywords": ["הנהלת חשבונות דיגיטלית", "קישורי תשלום", "קבלות", "הוצאות וספקים"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "הכול מסודר תחת קורת גג אחת: אני שולחת ללקוחות שלך קישורי תשלום מהירים (אשראי, ביט, קשר ונדרים), מפיקה ושולחת קבלות וחשבוניות אוטומטית ברגע שהכסף נכנס, וגם מתעדת עבורך הוצאות ותשלומים לספקים כדי שתהיה בשליטה מלאה על התזרים."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שהצגתי על התפקיד שלי במשרד, ",
+          "textHe": "המטרה שלי היא להוריד ממך את ההתעסקות המייגעת בקבלות, רדיפה אחרי תשלומים וניירת — כדי שכל שקל בעסק יהיה מתועד ומסודר."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_01_1", "labelHe": "צור קישור תשלום לדוגמה", "cardType": "quick_action", "quickActionId": "qa_sarit_payment_request", "targetHeatScore": 6 },
+        { "id": "fc_sarit_01_2", "labelHe": "איך עובדת הפקת הקבלות האוטומטית?", "cardType": "question", "nextQuestionId": "q_sarit_03", "targetHeatScore": 6 },
+        { "id": "fc_sarit_01_3", "labelHe": "כמה עולה לגייס את שרית?", "cardType": "question", "nextQuestionId": "q_sarit_05", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_sarit_02",
+      "questionId": "q_sarit_02",
+      "heatScore": 5,
+      "heatDeltaOnView": 1,
+      "keywords": ["קישור תשלום", "אשראי", "ביט", "וואטסאפ", "גבייה"],
+      "answerExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "בפקודה קצרה אחת (אפילו ישירות מהוואטסאפ) אני מפיקה קישור תשלום ממותג עם שם הלקוח, הפירוט והסכום. הלקוח לוחץ, משלם באשראי או בביט תוך שניות — והעסקה מתעדכנת מיד במשרד בלי טלפונים ובלי מספרי כרטיס בעל-פה."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בהמשך לשליחת קישורי הגבייה המהירים, ",
+          "textHe": "ברגע שהתשלום מאושר, הקבלה יוצאת אוטומטית ללקוח והסכום נרשם לך ביומן ההכנסות."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_02_1", "labelHe": "בוא נכין קישור תשלום ללקוח", "cardType": "quick_action", "quickActionId": "qa_sarit_payment_request", "targetHeatScore": 8 },
+        { "id": "fc_sarit_02_2", "labelHe": "עם אילו חברות סליקה שרית עובדת?", "cardType": "question", "nextQuestionId": "q_sarit_06", "targetHeatScore": 7 }
+      ]
+    },
+    {
+      "id": "a_sarit_03",
+      "questionId": "q_sarit_03",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["קבלות", "חשבוניות", "הפקה אוטומטית", "מסמך חתום"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "ברגע שלקוח משלם בקישור (או כשאתה מדווח לי על העברה בנקאית / מזומן), אני מפיקה מיד קבלה או חשבונית מס-קבלה חתומה דיגיטלית עם הלוגו שלך, שולחת אותה ללקוח בוואטסאפ ובמייל ושומרת עותק מסודר בארכיון העסק."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שהסברתי על הפקת הקבלות האוטומטית, ",
+          "textHe": "לא תצטרך לשבת בסוף היום מול מערכת מסורבלת — כל תשלום סוגר את עצמו עם מסמך תקני וממוספר."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_03_1", "labelHe": "הפק קבלה או חשבונית לדוגמה", "cardType": "quick_action", "quickActionId": "qa_sarit_receipt_issue", "targetHeatScore": 8 },
+        { "id": "fc_sarit_03_2", "labelHe": "האם המסמכים מוכרים לרואה החשבון?", "cardType": "question", "nextQuestionId": "q_sarit_07", "targetHeatScore": 7 }
+      ]
+    },
+    {
+      "id": "a_sarit_04",
+      "questionId": "q_sarit_04",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["הוצאות", "ספקים", "צילום קבלה", "תזרים"],
+      "answerExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "במקום לאסוף פתקים בארנק או במייל, אתה פשוט שולח לי צילום קבלה או חשבונית ספק (או כותב לי 'רשום הוצאה'). אני מסווגת את ההוצאה לפי קטגוריה, עוקבת אחרי מועדי תשלום לספקים ומציגה לך תמונת הכנסות מול הוצאות ברורה בכל רגע."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בהמשך לניהול ההוצאות והספקים, ",
+          "textHe": "בסוף החודש כל הקבלות והחשבוניות כבר משויכות לספקים ומוכנות בתיקייה אחת נקייה לרואה החשבון."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_04_1", "labelHe": "רשום הוצאה או ספק לדוגמה", "cardType": "quick_action", "quickActionId": "qa_sarit_expenses_suppliers", "targetHeatScore": 8 },
+        { "id": "fc_sarit_04_2", "labelHe": "כמה עולה שרית ותוסף ההוצאות?", "cardType": "question", "nextQuestionId": "q_sarit_05", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_sarit_05",
+      "questionId": "q_sarit_05",
+      "heatScore": 8,
+      "heatDeltaOnView": 2,
+      "keywords": ["111", "Pro 649", "All-In 949", "תוסף הוצאות 111"],
+      "answerExpression": "closing",
+      "expressionVariants": [
+        { "expression": "closing", "imageSlotKey": "closing" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "אפשר לגייס אותי כעובדת בודדת ב-111 ש\"ח לחודש (מעל משרד הבסיס) לגבייה, קישורי תשלום והפקת קבלות. מודול תיעוד ההוצאות והספקים זמין כתוסף ייעודי ב-111 ש\"ח לחודש — ואני כבר כלולה בחבילות Pro (649 ש\"ח) ו-All-In (949 ש\"ח), ללא התחייבות מתמשכת."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בהמשך לתמחור שפירטתי: ",
+          "textHe": "אם אתה רוצה גם אותי, גם את קובי (CRM ווואטסאפ פרטי) וגם את יוני (מיתוג), חבילת Pro ב-649 ש\"ח או All-In ב-949 ש\"ח נותנות את כל המשרד במחיר משתלם במיוחד."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_05_1", "labelHe": "גייס את שרית בחבילת Pro (649 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "pro", "targetHeatScore": 10 },
+        { "id": "fc_sarit_05_2", "labelHe": "גייס את כל הצוות ב-All-In (949 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "all_in", "targetHeatScore": 10 },
+        { "id": "fc_sarit_05_3", "labelHe": "התחבר וקבל 100 מטבעות היכרות", "cardType": "action_auth", "targetHeatScore": 10 }
+      ]
+    },
+    {
+      "id": "a_sarit_06",
+      "questionId": "q_sarit_06",
+      "heatScore": 7,
+      "heatDeltaOnView": 1,
+      "keywords": ["קשר", "נדרים פלוס", "ביט", "אשראי", "סליקה"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "listening", "imageSlotKey": "listening" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "אני מתחברת בצורה חלקה למסופי סליקה מובילים בישראל כמו קשר (Kesher) ונדרים פלוס (Nedarim), ותומכת בתשלומי אשראי, תשלומים חודשיים, הוראות קבע וביט (Bit). אם יש לך כבר מסוף קיים — מחברים אותו; ואם אין — נעזור לך לחבר מסוף מהיר."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "לגבי חיבור הסליקה שציינתי: ",
+          "textHe": "גם אם לקוח משלם בהעברה בנקאית או במזומן מחוץ למסוף, אני עדיין מתעדת את התשלום ומפיקה לו קבלה תוך שניות."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_06_1", "labelHe": "נסה יצירת קישור תשלום", "cardType": "quick_action", "quickActionId": "qa_sarit_payment_request", "targetHeatScore": 8 },
+        { "id": "fc_sarit_06_2", "labelHe": "הפק קבלה להעברה בנקאית", "cardType": "quick_action", "quickActionId": "qa_sarit_receipt_issue", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_sarit_07",
+      "questionId": "q_sarit_07",
+      "heatScore": 7,
+      "heatDeltaOnView": 1,
+      "keywords": ["מס הכנסה", "רואה חשבון", "עוסק פטור", "עוסק מורשה", "מע\"מ"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "empathy", "imageSlotKey": "empathy" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "בהחלט. אני מותאמת לעוסק פטור, עוסק מורשה וחברה בע\"מ, עם מספור רציף, חתימה דיגיטלית, חישוב מע\"מ מדויק וריכוז הכנסות והוצאות מסודר שאפשר לייצא בלחיצה אחת ישירות לרואה החשבון שלך."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שציינתי לגבי התאימות לרואה החשבון, ",
+          "textHe": "במקום לרדוף אחרי מסמכים ב-14 לחודש, אתה שולח לרואה החשבון דוח חודשי או דו-חודשי נקי ומוכן."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_07_1", "labelHe": "הפק מסמך קבלה לדוגמה", "cardType": "quick_action", "quickActionId": "qa_sarit_receipt_issue", "targetHeatScore": 8 },
+        { "id": "fc_sarit_07_2", "labelHe": "איך מתעדים הוצאות לרואה החשבון?", "cardType": "question", "nextQuestionId": "q_sarit_04", "targetHeatScore": 6 }
+      ]
+    },
+    {
+      "id": "a_sarit_08",
+      "questionId": "q_sarit_08",
+      "heatScore": 7,
+      "heatDeltaOnView": 1,
+      "keywords": ["ללא ידע חשבונאי", "הקמה מהירה", "עלייה לאוויר"],
+      "answerExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "empathy", "imageSlotKey": "empathy" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "ממש לא צריך להיות רואה חשבון. אתה מזין פעם אחת את פרטי העסק (ח.פ / עוסק, לוגו ומסוף סליקה אם יש), ומהרגע הזה פשוט מדבר איתי בעברית רגילה: 'שלח קישור ליוסי על 450 ש\"ח' או 'רשום הוצאת דלק 280 ש\"ח' — ואני מטפלת בשאר."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שהרגעתי לגבי הפשטות בהקמה: ",
+          "textHe": "תוך כמה דקות המשרד שלך כבר מוכן לגבות כסף, להפיק קבלות ולתעד הוצאות בלי שום מונחים מסובכים."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_08_1", "labelHe": "נסה יצירת קישור תשלום עכשיו", "cardType": "quick_action", "quickActionId": "qa_sarit_payment_request", "targetHeatScore": 8 },
+        { "id": "fc_sarit_08_2", "labelHe": "התחבר ופתח משרד עם 100 מטבעות", "cardType": "action_auth", "targetHeatScore": 10 }
+      ]
+    },
+    {
+      "id": "a_sarit_09",
+      "questionId": "q_sarit_09",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["קובי", "יוני", "איתי", "צוות", "שיתוף פעולה"],
+      "answerExpression": "explaining",
+      "expressionVariants": [
+        { "expression": "explaining", "imageSlotKey": "explaining" },
+        { "expression": "greeting", "imageSlotKey": "greeting" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "אנחנו עובדים בסנכרון מלא: קובי (CRM ווואטסאפ) קולט ומטפח את הליד עד לסגירה ואז מעביר אליי לגבייה ולקבלה אוטומטית; יוני (מיתוג) דואג שהלוגו והמיתוג שלך יופיעו מושלם על דף התשלום והקבלות; ואיתי לוי מנהל את כל הגדרות המשרד, הדומיין והנכסים."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בהמשך לעבודת הצוות במשרד: ",
+          "textHe": "ברגע שלקוח משלם דרכי, הכרטיס שלו אצל קובי מתעדכן אוטומטית כ'לקוח משלם', ואם תצטרך עיצוב מיוני או הגדרות מאיתי — אעביר אותך אליהם בלחיצה."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_09_1", "labelHe": "כמה עולות חבילות הצוות (Pro / All-In)?", "cardType": "question", "nextQuestionId": "q_sarit_05", "targetHeatScore": 8 },
+        { "id": "fc_sarit_09_2", "labelHe": "הפק קישור תשלום ממותג", "cardType": "quick_action", "quickActionId": "qa_sarit_payment_request", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_sarit_10",
+      "questionId": "q_sarit_10",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["גבייה", "תזכורות תשלום", "חובות פתוחים", "תזרים"],
+      "answerExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "זה בדיוק המקום שבו אני חוסכת לך אי-נעימות וכסף אבוד: כל בקשת תשלום שלא שולמה מסומנת בלוח הגבייה הפתוח, ואני יכולה לשלוח ללקוח תזכורת מנומסת ונעימה עם קישור התשלום הישיר כדי לסגור את היתרה בזמן."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בהמשך למעקב הגבייה הפתוחה: ",
+          "textHe": "אתה רואה במבט אחד כמה כסף כבר נכנס וכמה עדיין ממתין לגבייה — בלי לחפור בהודעות ישנות."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_10_1", "labelHe": "צור בקשת תשלום עם מעקב", "cardType": "quick_action", "quickActionId": "qa_sarit_payment_request", "targetHeatScore": 8 },
+        { "id": "fc_sarit_10_2", "labelHe": "נהל הוצאות ותשלומים לספקים", "cardType": "quick_action", "quickActionId": "qa_sarit_expenses_suppliers", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_sarit_11",
+      "questionId": "q_sarit_11",
+      "heatScore": 7,
+      "heatDeltaOnView": 1,
+      "keywords": ["אבטחה", "פרטיות", "בעלות", "טננט", "גיבוי"],
+      "answerExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "closing", "imageSlotKey": "closing" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "ב-100%. כל המסמכים החשבונאיים, הקבלות, נתוני הספקים והתזרים נשמרים במרחב מבודד ומוצפן (Tenant) ששייך אך ורק לעסק שלך. הסליקה עוברת בתקן אבטחה מחמיר ללא שמירת פרטי אשראי חשופים, ויש לך תמיד בעלות מלאה וייצוא מסודר."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "כמו שהתחייבתי לגבי האבטחה והפרטיות הפיננסית שלך, ",
+          "textHe": "כל הקבלות והחשבוניות מגובות בענן וזמינות לך להורדה ולביקורת בכל רגע שתרצה."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_11_1", "labelHe": "התחבר ופתח משרד פיננסי מאובטח", "cardType": "action_auth", "targetHeatScore": 10 },
+        { "id": "fc_sarit_11_2", "labelHe": "כמה עולה לגייס את שרית?", "cardType": "question", "nextQuestionId": "q_sarit_05", "targetHeatScore": 8 }
+      ]
+    },
+    {
+      "id": "a_sarit_12",
+      "questionId": "q_sarit_12",
+      "heatScore": 6,
+      "heatDeltaOnView": 1,
+      "keywords": ["מכסה", "שעות נוספות", "שליטה", "ללא הפתעות"],
+      "answerExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "שום הפתעה בחיוב. המערכת מציגה לך את מצב הפעולות החודשי בשקיפות מלאה, ויש לך שליטה במתג 'שעות נוספות': כשהוא כבוי לא יורד שום חיוב נוסף, וכשהוא דלוק (או עם בנק שעות נוספות) — אני ממשיכה להפיק קבלות ולקלוט הוצאות ברצף גם בחודשי שיא."
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "לגבי השליטה המלאה במכסת הפעולות: ",
+          "textHe": "המערכת מתריעה מראש לפני סיום המכסה כדי שתמיד תוכל להחליט בנחת ובלי שהגבייה תיעצר."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_12_1", "labelHe": "רשום הוצאה או ספק לדוגמה", "cardType": "quick_action", "quickActionId": "qa_sarit_expenses_suppliers", "targetHeatScore": 8 },
+        { "id": "fc_sarit_12_2", "labelHe": "גייס את שרית בחבילת Pro (649 ₪)", "cardType": "action_ceremony", "ceremonyItemId": "pro", "targetHeatScore": 10 }
+      ]
+    },
+    {
+      "id": "a_sarit_fallback",
+      "questionId": null,
+      "heatScore": 3,
+      "heatDeltaOnView": 0,
+      "keywords": [],
+      "answerExpression": "greeting",
+      "expressionVariants": [
+        { "expression": "greeting", "imageSlotKey": "greeting" },
+        { "expression": "listening", "imageSlotKey": "listening" }
+      ],
+      "variants": [
+        {
+          "variantIndex": 0,
+          "textHe": "נעים מאוד! אני שרית, מנהלת החשבונות הדיגיטלית שלך. אני כאן כדי להפוך את הגבייה, הקבלות וההוצאות שלך לקלים ומסודרים. במה תרצה שנתחיל עכשיו — יצירת קישור תשלום ללקוח, הפקת קבלה אוטומטית או תיעוד הוצאות וספקים?"
+        },
+        {
+          "variantIndex": 1,
+          "alreadyAnsweredBridgeHe": "בוא נמקד את הפעולה הראשונה יחד: ",
+          "textHe": "בחר אחת מהאפשרויות למטה ונעשה סדר פיננסי מהיר בעסק שלך."
+        }
+      ],
+      "followUpCards": [
+        { "id": "fc_sarit_fb_1", "labelHe": "צור קישור תשלום מהיר", "cardType": "quick_action", "quickActionId": "qa_sarit_payment_request", "targetHeatScore": 6 },
+        { "id": "fc_sarit_fb_2", "labelHe": "הפק קבלה או חשבונית", "cardType": "quick_action", "quickActionId": "qa_sarit_receipt_issue", "targetHeatScore": 7 },
+        { "id": "fc_sarit_fb_3", "labelHe": "כמה עולה לגייס את שרית?", "cardType": "question", "nextQuestionId": "q_sarit_05", "targetHeatScore": 8 }
+      ]
+    }
+  ]
+}

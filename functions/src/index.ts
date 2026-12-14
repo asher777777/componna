@@ -27,6 +27,7 @@ import {
   resolveCapabilityQuickActionCommand,
 } from './whatsappCapabilityRegistry';
 import { handleServiceTreeAndManagerGateway } from './whatsappServiceTreeRouter';
+import { handleExecuteWorkerAction } from './workerActionExecutor';
 
 const cors = corsLib({ origin: true });
 
@@ -4295,6 +4296,33 @@ export const dailyOfficeBillingCron = functions.pubsub
   .onRun(async () => {
     const summary = await runDailyBillingAndLifecycleCron(db);
     console.log('[dailyOfficeBillingCron] Completed:', summary);
+  });
+
+/**
+ * Executes real persisted Firestore worker actions (WhatsApp service tree, CRM pipeline, Community Hub)
+ * for digital employees such as Koby (`koby_crm`).
+ */
+export const executeWorkerAction = functions
+  .runWith({ timeoutSeconds: 60, memory: '256MB' })
+  .https.onRequest((req, res) => {
+    cors(req, res, async () => {
+      if (req.method === 'OPTIONS') {
+        res.status(204).send('');
+        return;
+      }
+      if (req.method !== 'POST') {
+        res.status(405).json({ success: false, error: 'Method not allowed' });
+        return;
+      }
+      try {
+        const result = await handleExecuteWorkerAction(db, req.body || {});
+        const statusCode = result.statusCode || (result.success ? 200 : 400);
+        res.status(statusCode).json(result);
+      } catch (err: any) {
+        console.error('[executeWorkerAction] Error:', err);
+        res.status(500).json({ success: false, error: err?.message || String(err) });
+      }
+    });
   });
 
 

@@ -1,0 +1,186 @@
+{
+  "schemaVersion": "1.0",
+  "workerId": "yony_branding",
+  "questions": [
+    {
+      "id": "q_yony_01",
+      "category": "onboarding",
+      "canonicalQuestionHe": "מה יוני בעצם עושה בסטודיו המיתוג? זה לוגו ושפה חזותית או גם דפי נחיתה וקופירייטינג?",
+      "heatScore": 2,
+      "keywords": ["מה יוני עושה", "יוני", "מיתוג", "סטודיו", "לוגו", "שפה חזותית", "דף נחיתה", "קופירייטינג"],
+      "negativeKeywords": ["מחיר", "כמה עולה"],
+      "cooldownGroup": "yony_overview",
+      "questionExpression": "greeting",
+      "expressionVariants": [
+        { "expression": "greeting", "imageSlotKey": "greeting" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "answerId": "a_yony_01"
+    },
+    {
+      "id": "q_yony_02",
+      "category": "capabilities",
+      "canonicalQuestionHe": "איך עובד תהליך בניית ה-Brand DNA, פלטת הצבעים, הלוגו והקופירייטינג?",
+      "heatScore": 5,
+      "keywords": ["brand dna", "פלטת צבעים", "צבעים", "לוגו", "קופי", "קופירייטינג", "שפה מותגית", "זהות מותג"],
+      "negativeKeywords": [],
+      "cooldownGroup": "brand_dna_process",
+      "questionExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_yony_02"
+    },
+    {
+      "id": "q_yony_03",
+      "category": "capabilities",
+      "canonicalQuestionHe": "איך יוני מבצע מחקר שוק, ניתוח מתחרים ומיצוב עסקי?",
+      "heatScore": 6,
+      "keywords": ["מחקר שוק", "מתחרים", "ניתוח מתחרים", "מיצוב", "בידול", "קהל יעד", "מודיעין עסקי"],
+      "negativeKeywords": [],
+      "cooldownGroup": "market_competitor_research",
+      "questionExpression": "listening",
+      "expressionVariants": [
+        { "expression": "listening", "imageSlotKey": "listening" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_yony_03"
+    },
+    {
+      "id": "q_yony_04",
+      "category": "capabilities",
+      "canonicalQuestionHe": "איזה דפי נחיתה ועמודי תדמית דיגיטליים יוני בונה לעסק שלי?",
+      "heatScore": 6,
+      "keywords": ["דף נחיתה", "דפי נחיתה", "עמוד תדמית", "נכס דיגיטלי", "אתר", "המרה", "עמוד מכירה"],
+      "negativeKeywords": [],
+      "cooldownGroup": "landing_showcase_pages",
+      "questionExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "greeting", "imageSlotKey": "greeting" }
+      ],
+      "answerId": "a_yony_04"
+    },
+    {
+      "id": "q_yony_05",
+      "category": "capabilities",
+      "canonicalQuestionHe": "יש לי כבר עסק פעיל — איך יוני עוזר לשדרג מיתוג קיים שנראה מיושן או לא אחיד?",
+      "heatScore": 6,
+      "keywords": ["מיתוג מחדש", "שדרוג מיתוג", "מיושן", "ריברנדינג", "לא אחיד", "ריענון", "נראות"],
+      "negativeKeywords": [],
+      "cooldownGroup": "rebranding_upgrade",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_yony_05"
+    },
+    {
+      "id": "q_yony_06",
+      "category": "pricing",
+      "canonicalQuestionHe": "כמה עולה לגייס את יוני, ובאילו חבילות הוא כבר כלול?",
+      "heatScore": 8,
+      "keywords": ["כמה עולה", "מחיר", "178", "starter", "249", "growth", "379", "pro", "649", "all-in", "949", "חבילה", "אחסון", "2gb"],
+      "negativeKeywords": [],
+      "cooldownGroup": "yony_pricing",
+      "questionExpression": "listening",
+      "expressionVariants": [
+        { "expression": "listening", "imageSlotKey": "listening" },
+        { "expression": "closing", "imageSlotKey": "closing" }
+      ],
+      "answerId": "a_yony_06"
+    },
+    {
+      "id": "q_yony_07",
+      "category": "onboarding",
+      "canonicalQuestionHe": "האם צריך להגיע עם לוגו, טקסטים או תמונות מוכנות, או שיוני בונה הכול מאפס?",
+      "heatScore": 7,
+      "keywords": ["מאפס", "אין לי לוגו", "אין לי טקסטים", "תמונות", "חומרים מוכנים", "רקע עיצובי", "להתחיל"],
+      "negativeKeywords": [],
+      "cooldownGroup": "start_from_scratch",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "answerId": "a_yony_07"
+    },
+    {
+      "id": "q_yony_08",
+      "category": "onboarding",
+      "canonicalQuestionHe": "כמה זמן לוקח לראות כיוון מיתוג או דף נחיתה ראשון מוכן לאוויר?",
+      "heatScore": 7,
+      "keywords": ["כמה זמן", "מהר", "עלייה לאוויר", "דקות", "זמן הקמה", "זמינות", "מתי מוכן"],
+      "negativeKeywords": [],
+      "cooldownGroup": "yony_speed_turnaround",
+      "questionExpression": "enthusiastic",
+      "expressionVariants": [
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_yony_08"
+    },
+    {
+      "id": "q_yony_09",
+      "category": "integrations",
+      "canonicalQuestionHe": "איך יוני עובד יחד עם קובי (CRM ווואטסאפ), שרית (חשבונאות) ואיתי (מנהל המשרד)?",
+      "heatScore": 5,
+      "keywords": ["קובי", "שרית", "איתי", "צוות", "העברה", "crm", "וואטסאפ", "חשבונאות", "מנהל משרד"],
+      "negativeKeywords": [],
+      "cooldownGroup": "yony_team_handoff",
+      "questionExpression": "greeting",
+      "expressionVariants": [
+        { "expression": "greeting", "imageSlotKey": "greeting" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_yony_09"
+    },
+    {
+      "id": "q_yony_10",
+      "category": "capabilities",
+      "canonicalQuestionHe": "אפשר להשתמש בשפה החזותית ובנכסים שיוני בונה גם לרשתות חברתיות, כרטיס ביקור וקמפיינים?",
+      "heatScore": 6,
+      "keywords": ["רשתות חברתיות", "אינסטגרם", "פייסבוק", "כרטיס ביקור", "קמפיינים", "נכסי מותג", "תבניות"],
+      "negativeKeywords": [],
+      "cooldownGroup": "omnichannel_brand_assets",
+      "questionExpression": "listening",
+      "expressionVariants": [
+        { "expression": "listening", "imageSlotKey": "listening" },
+        { "expression": "enthusiastic", "imageSlotKey": "enthusiastic" }
+      ],
+      "answerId": "a_yony_10"
+    },
+    {
+      "id": "q_yony_11",
+      "category": "security",
+      "canonicalQuestionHe": "האם הלוגו, העיצובים, הדפים והטקסטים שיוני יוצר נשארים בבעלותי המלאה?",
+      "heatScore": 7,
+      "keywords": ["בעלות", "זכויות", "פרטיות", "הנכסים שלי", "ייצוא", "מופרד", "קניין"],
+      "negativeKeywords": [],
+      "cooldownGroup": "brand_ownership_privacy",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "closing", "imageSlotKey": "closing" }
+      ],
+      "answerId": "a_yony_11"
+    },
+    {
+      "id": "q_yony_12",
+      "category": "support",
+      "canonicalQuestionHe": "מה קורה אם אני רוצה לשנות צבעים, טקסטים או כיוון עיצובי אחרי הגרסה הראשונה?",
+      "heatScore": 6,
+      "keywords": ["שינויים", "תיקונים", "לשנות צבעים", "לערוך טקסט", "גרסה", "דיוק", "התאמות"],
+      "negativeKeywords": [],
+      "cooldownGroup": "brand_revisions_flexibility",
+      "questionExpression": "empathy",
+      "expressionVariants": [
+        { "expression": "empathy", "imageSlotKey": "empathy" },
+        { "expression": "explaining", "imageSlotKey": "explaining" }
+      ],
+      "answerId": "a_yony_12"
+    }
+  ]
+}

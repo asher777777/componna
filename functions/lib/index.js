@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.dailyOfficeBillingCron = exports.toggleAgentOvertime = exports.kesherWalletTopup = exports.purchaseOfficeItemWithContract = exports.getTenantOfficeBillingOverview = exports.completeWhatsAppOnboarding = exports.getWhatsAppOnboardingSession = exports.ogMetaProxy = exports.imageProxy = exports.geminiAiProxy = exports.sitemapXml = exports.mediaProxy = exports.tiktokWebhook = exports.triggerScheduledReminders = exports.dispatchScheduledReminders = exports.tenantAdminAuth = exports.kesherMasterBilling = exports.nedarimProxy = exports.kesherProxy = exports.whatsappWebhook = void 0;
+exports.executeWorkerAction = exports.dailyOfficeBillingCron = exports.toggleAgentOvertime = exports.kesherWalletTopup = exports.purchaseOfficeItemWithContract = exports.getTenantOfficeBillingOverview = exports.completeWhatsAppOnboarding = exports.getWhatsAppOnboardingSession = exports.ogMetaProxy = exports.imageProxy = exports.geminiAiProxy = exports.sitemapXml = exports.mediaProxy = exports.tiktokWebhook = exports.triggerScheduledReminders = exports.dispatchScheduledReminders = exports.tenantAdminAuth = exports.kesherMasterBilling = exports.nedarimProxy = exports.kesherProxy = exports.whatsappWebhook = void 0;
 const functions = require("firebase-functions");
 const admin = require("firebase-admin");
 const generative_ai_1 = require("@google/generative-ai");
@@ -16,6 +16,7 @@ const pricingCatalog_1 = require("./pricingCatalog");
 const billingGateway_1 = require("./billingGateway");
 const whatsappCapabilityRegistry_1 = require("./whatsappCapabilityRegistry");
 const whatsappServiceTreeRouter_1 = require("./whatsappServiceTreeRouter");
+const workerActionExecutor_1 = require("./workerActionExecutor");
 const cors = corsLib({ origin: true });
 admin.initializeApp();
 const db = admin.firestore();
@@ -3963,5 +3964,32 @@ exports.dailyOfficeBillingCron = functions.pubsub
     .onRun(async () => {
     const summary = await (0, billingGateway_1.runDailyBillingAndLifecycleCron)(db);
     console.log('[dailyOfficeBillingCron] Completed:', summary);
+});
+/**
+ * Executes real persisted Firestore worker actions (WhatsApp service tree, CRM pipeline, Community Hub)
+ * for digital employees such as Koby (`koby_crm`).
+ */
+exports.executeWorkerAction = functions
+    .runWith({ timeoutSeconds: 60, memory: '256MB' })
+    .https.onRequest((req, res) => {
+    cors(req, res, async () => {
+        if (req.method === 'OPTIONS') {
+            res.status(204).send('');
+            return;
+        }
+        if (req.method !== 'POST') {
+            res.status(405).json({ success: false, error: 'Method not allowed' });
+            return;
+        }
+        try {
+            const result = await (0, workerActionExecutor_1.handleExecuteWorkerAction)(db, req.body || {});
+            const statusCode = result.statusCode || (result.success ? 200 : 400);
+            res.status(statusCode).json(result);
+        }
+        catch (err) {
+            console.error('[executeWorkerAction] Error:', err);
+            res.status(500).json({ success: false, error: (err === null || err === void 0 ? void 0 : err.message) || String(err) });
+        }
+    });
 });
 //# sourceMappingURL=index.js.map

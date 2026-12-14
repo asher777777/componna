@@ -20,6 +20,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { enrichSaritQuickActions } from '../services/saritSprintFunnels';
 import type {
   WorkerBundleDTO,
   WorkerQuickActionDTO,
@@ -72,6 +73,15 @@ function getExpressionImageForAction(
     if (act.toolType === 'community_hub' && (shots.closing || shots.empathy || shots.greeting)) {
       return shots.closing || shots.empathy || shots.greeting || '';
     }
+    if (act.toolType === 'payment_request' && (shots.enthusiastic || shots.closing || shots.greeting)) {
+      return shots.enthusiastic || shots.closing || shots.greeting || '';
+    }
+    if (act.toolType === 'receipt_issue' && (shots.explaining || shots.greeting)) {
+      return shots.explaining || shots.greeting || '';
+    }
+    if (act.toolType === 'expenses_tracker' && (shots.empathy || shots.explaining || shots.greeting)) {
+      return shots.empathy || shots.explaining || shots.greeting || '';
+    }
     const pool = [
       shots.enthusiastic,
       shots.explaining,
@@ -104,6 +114,12 @@ function getCompactActionLabel(act: WorkerQuickActionDTO): string {
       return 'ניהול לידים ו-CRM';
     case 'community_hub':
       return 'ניהול קהילות ושימור';
+    case 'payment_request':
+      return 'שליחת דרישת תשלום';
+    case 'receipt_issue':
+      return 'הפקת קבלה מהירה';
+    case 'expenses_tracker':
+      return 'תיעוד וסיווג הוצאה';
     default:
       return raw;
   }
@@ -340,8 +356,10 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
         : ''
     : waitingLoopVideoUrl;
 
+  const resolvedQuickActions = useMemo(() => enrichSaritQuickActions(worker), [worker]);
+
   const workerExpressionImage = useMemo(() => {
-    const hoveredAct = worker.quickServerActions.find((a) => a.id === hoveredActionId);
+    const hoveredAct = resolvedQuickActions.find((a) => a.id === hoveredActionId);
     if (hoveredAct) {
       if (hoveredAct.toolType === 'market_research') return worker.media.shots.explaining || worker.media.shots.greeting;
       if (hoveredAct.toolType === 'visual_upgrade') return worker.media.shots.enthusiastic || worker.media.shots.greeting;
@@ -350,6 +368,9 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
       if (hoveredAct.toolType === 'whatsapp_automation') return worker.media.shots.enthusiastic || worker.media.shots.greeting;
       if (hoveredAct.toolType === 'crm_pipeline') return worker.media.shots.explaining || worker.media.shots.greeting;
       if (hoveredAct.toolType === 'community_hub') return worker.media.shots.closing || worker.media.shots.empathy || worker.media.shots.greeting;
+      if (hoveredAct.toolType === 'payment_request') return worker.media.shots.enthusiastic || worker.media.shots.closing || worker.media.shots.greeting;
+      if (hoveredAct.toolType === 'receipt_issue') return worker.media.shots.explaining || worker.media.shots.greeting;
+      if (hoveredAct.toolType === 'expenses_tracker') return worker.media.shots.empathy || worker.media.shots.explaining || worker.media.shots.greeting;
       return worker.media.shots.explaining || worker.media.shots.greeting;
     }
     return (
@@ -672,7 +693,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                     </button>
                   )}
 
-                  {worker.quickServerActions.map((act, idx) => {
+                  {resolvedQuickActions.map((act, idx) => {
                     const borderColor = act.borderHex || '#10b981';
                     const exprImg = getExpressionImageForAction(worker, act, idx);
                     return (
@@ -763,7 +784,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
 
             {/* Compact Quick Action Cards (max 2x2 grid or slim pills so face stays 100% visible) */}
             <div className="pointer-events-auto grid grid-cols-2 gap-1.5">
-              {worker.quickServerActions.slice(0, 4).map((act, idx) => {
+              {resolvedQuickActions.slice(0, 4).map((act, idx) => {
                 const borderColor = act.borderHex || '#38bdf8';
                 const exprImg = getExpressionImageForAction(worker, act, idx);
                 return (
