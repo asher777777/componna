@@ -2842,6 +2842,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         </div>
 
         {/* BOTTOM GLOWING MIC + EXPANDABLE TEXT CAPSULE */}
+        {!saritSprintResult && (
         <div className="relative z-20 px-4 pb-5 pt-1 flex flex-col items-center shrink-0">
           {!processStarted ? (
             /* Stage 1 Mic CTA */
@@ -2952,6 +2953,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
             <div className="h-2" />
           )}
         </div>
+        )}
       </div>
     </section>
   );
