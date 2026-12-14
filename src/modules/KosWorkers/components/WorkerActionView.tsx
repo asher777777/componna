@@ -1,5 +1,5 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { doc, getDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, query } from 'firebase/firestore';
 import {
   ArrowRight,
   Building2,
@@ -44,6 +44,17 @@ import {
   executeWhatsappAutomationAction,
   type KobyActionExecutionResult,
 } from '../services/kobyActionExecutor';
+import {
+  buildKobyCommunityUserMessage,
+  buildKobyCrmUserMessage,
+  buildKobyWhatsappUserMessage,
+  getKobyCommunityStep,
+  getKobyCrmStep,
+  getKobyWhatsappStep,
+  type KobyJourneyAnswers,
+  type KobyTenantAssets,
+  type KobyTenantPageSummary,
+} from '../services/kobyJourneys';
 import {
   executeExpensesTrackerAction,
   executeMarketResearchAction,
@@ -239,6 +250,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   // Koby CRM / WhatsApp / Community state
   const [formsList, setFormsList] = useState<FormItemSummary[]>([]);
   const [crmGroups, setCrmGroups] = useState<CrmGroupSummary[]>([]);
+  const [tenantPages, setTenantPages] = useState<KobyTenantPageSummary[]>([]);
+  const [kobyAnswers, setKobyAnswers] = useState<KobyJourneyAnswers>({});
   const [waFlowType, setWaFlowType] = useState<string>(WHATSAPP_FLOW_OPTIONS[0]);
   const [waBusinessNiche, setWaBusinessNiche] = useState('');
   const [waTriggerKeyword, setWaTriggerKeyword] = useState('');
@@ -390,6 +403,29 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   const hasDnaNiche = Boolean(dnaNiche);
   const hasDnaCompany = Boolean(dnaCompanyName);
 
+  const kobyTenantAssets: KobyTenantAssets = useMemo(
+    () => ({
+      dnaCompanyName: dnaCompanyName || businessName || overview?.clientName || '',
+      dnaNiche,
+      dnaServices,
+      dnaAudiences,
+      pages: tenantPages,
+      crmGroupsCount: crmGroups.length,
+      formsCount: formsList.length,
+    }),
+    [
+      dnaCompanyName,
+      businessName,
+      overview?.clientName,
+      dnaNiche,
+      dnaServices,
+      dnaAudiences,
+      tenantPages,
+      crmGroups.length,
+      formsList.length,
+    ]
+  );
+
   useEffect(() => {
     if (dnaCompanyName) {
       setBusinessName(dnaCompanyName);
@@ -435,9 +471,27 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           }
         } catch {}
 
+        let loadedPages: KobyTenantPageSummary[] = [];
+        if (db && tenantId && tenantId !== '_public' && tenantId !== 'guest') {
+          try {
+            const pagesSnap = await getDocs(
+              query(collection(db, 'tenants', tenantId, SYSTEM_COLLECTIONS.PAGES), limit(6))
+            );
+            loadedPages = pagesSnap.docs
+              .map((d) => {
+                const data = d.data() as any;
+                const title = String(data?.title || data?.seoTitle || data?.name || '').trim();
+                const slug = String(data?.slug || '').trim();
+                return { id: d.id, title, slug };
+              })
+              .filter((p) => Boolean(p.title));
+          } catch {}
+        }
+
         if (!cancelled) {
           setFormsList(Array.isArray(loadedForms) ? loadedForms : []);
           setCrmGroups(Array.isArray(loadedGroups) ? loadedGroups : []);
+          setTenantPages(loadedPages);
         }
       } catch {}
     };
@@ -532,6 +586,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     setJourneyIdx(0);
     setConvStep(0);
     setCrmBranch('pipeline');
+    setKobyAnswers({});
     setSessionId(`conv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
 
     if (audioRef.current) {
@@ -589,6 +644,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     setJourneyAnswers({});
     setConvStep(0);
     setCrmBranch('pipeline');
+    setKobyAnswers({});
     setBusinessFocus('');
     setCompetitorHint('');
     setWaBusinessNiche('');
@@ -987,16 +1043,22 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     flowType?: string;
     niche?: string;
     trigger?: string;
+    journeyAnswers?: KobyJourneyAnswers;
   }) => {
     if (runningAi) return;
-    const finalFlow = overrides?.flowType ?? waFlowType;
+    const mergedAnswers: KobyJourneyAnswers = overrides?.journeyAnswers || kobyAnswers;
+    const finalFlow = overrides?.flowType ?? mergedAnswers.waGoal ?? waFlowType;
     const finalNiche =
-      (overrides?.niche ?? waBusinessNiche).trim() ||
+      (overrides?.niche ?? mergedAnswers.waCustomNiche ?? waBusinessNiche).trim() ||
       dnaNiche ||
       dnaCompanyName ||
       businessName ||
       'עסק שירותים';
-    const finalTrigger = (overrides?.trigger ?? waTriggerKeyword).trim();
+    const finalTrigger = (overrides?.trigger ?? mergedAnswers.waTrigger ?? waTriggerKeyword).trim();
+    const richUserMessage = buildKobyWhatsappUserMessage(
+      { ...mergedAnswers, waGoal: finalFlow, waCustomNiche: finalNiche, waTrigger: finalTrigger },
+      kobyTenantAssets
+    );
 
     setRunningAi(true);
     setAiError(null);
@@ -1010,20 +1072,26 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         tenantId,
         isGuest: isGuestViewer,
         worker,
+        companyName: dnaCompanyName || businessName || undefined,
         flowType: finalFlow,
         businessNiche: finalNiche,
         triggerKeyword: finalTrigger || undefined,
+        userMessage: richUserMessage,
         knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
       });
       setKobyExecutionResult(execResult);
       await persistConversationStep({
         stepId: 'whatsapp_automation_blueprint',
-        stepIndex: 3,
-        totalSteps: 3,
+        stepIndex: 6,
+        totalSteps: 6,
         stepTitle: `אוטומציית וואטסאפ: ${finalFlow}`,
         value: execResult.triggerKeyword || finalTrigger || finalFlow,
         answers: {
           flowType: finalFlow,
+          audience: mergedAnswers.waAudience || '',
+          linkedAsset: mergedAnswers.waLinkedAsset || '',
+          botStyle: mergedAnswers.waBotStyle || '',
+          endOutcome: mergedAnswers.waEndOutcome || '',
           businessNiche: finalNiche,
           triggerKeyword: execResult.triggerKeyword || finalTrigger || 'התחל',
         },
@@ -1090,9 +1158,9 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     }
   };
 
-  const runCrmPipelineBlueprint = async (noteOverride?: string) => {
+  const runCrmPipelineBlueprint = async (answersOverride?: KobyJourneyAnswers) => {
     if (runningAi) return;
-    const finalNote = (noteOverride ?? testLeadNote).trim();
+    const mergedAnswers = answersOverride || kobyAnswers;
     setRunningAi(true);
     setAiError(null);
     setAiResult(null);
@@ -1103,23 +1171,15 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     try {
       const crmGroupsCap = getCapability<CrmGroupsContract>('crm-groups');
       const formBuilderCap = getCapability<FormBuilderContract>('form-builder');
-      const businessSummary = [
-        `שם העסק: ${dnaCompanyName || businessName || overview?.clientName || 'העסק שלי'}`,
-        dnaNiche ? `תחום ו-DNA: ${dnaNiche}` : '',
-        dnaServices.length > 0 ? `שירותים: ${dnaServices.join(', ')}` : '',
-        dnaAudiences.length > 0 ? `קהל יעד: ${dnaAudiences.join(', ')}` : '',
-        finalNote ? `מיקוד לידים: ${finalNote}` : '',
-        `טפסים קיימים במערכת: ${formsList.length}`,
-        `קבוצות CRM קיימות: ${crmGroups.length}`,
-      ]
-        .filter(Boolean)
-        .join('\n');
+      const businessSummary = buildKobyCrmUserMessage(mergedAnswers, kobyTenantAssets);
 
       const execResult = await executeCrmPipelineAction({
         tenantId,
         isGuest: isGuestViewer,
         worker,
+        companyName: dnaCompanyName || businessName || undefined,
         businessSummary,
+        userMessage: businessSummary,
         knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
         crmGroupsCap,
         formBuilderCap,
@@ -1141,14 +1201,17 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
 
       await persistConversationStep({
         stepId: 'crm_pipeline_blueprint',
-        stepIndex: 2,
-        totalSteps: 2,
+        stepIndex: 5,
+        totalSteps: 5,
         stepTitle: 'בניית משפך CRM וטופס לידים',
         value: `${execResult.createdAssets.length} נכסים · ${execResult.mode}`,
         answers: {
-          businessName: businessName || 'העסק שלי',
-          formsCount: String(formsList.length),
-          groupsCount: String(crmGroups.length),
+          businessName: dnaCompanyName || businessName || 'העסק שלי',
+          crmTrack: mergedAnswers.crmTrack || 'new_leads',
+          crmSource: mergedAnswers.crmSource || '',
+          crmLinkedAsset: mergedAnswers.crmLinkedAsset || '',
+          crmFieldsPref: mergedAnswers.crmFieldsPref || '',
+          crmFollowUpGoal: mergedAnswers.crmFollowUpGoal || '',
         },
         completed: true,
         outputSummary: execResult.summaryHe,
@@ -1160,10 +1223,20 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     }
   };
 
-  const runCommunityHubPlan = async (goalOverride?: string) => {
+  const runCommunityHubPlan = async (answersOverride?: KobyJourneyAnswers) => {
     if (runningAi) return;
-    const finalTopic = communityTopic.trim() || businessName || 'קהילת הלקוחות שלנו';
-    const finalGoal = (goalOverride ?? communityGoal).trim() || 'שימור, ערך ומכירות חוזרות';
+    const mergedAnswers = answersOverride || kobyAnswers;
+    const finalTopic =
+      mergedAnswers.communityType?.trim() ||
+      communityTopic.trim() ||
+      dnaCompanyName ||
+      businessName ||
+      'קהילת הלקוחות שלנו';
+    const finalGoal =
+      mergedAnswers.communityGoal?.trim() ||
+      communityGoal.trim() ||
+      'שימור, ערך ומכירות חוזרות';
+    const richUserMessage = buildKobyCommunityUserMessage(mergedAnswers, kobyTenantAssets);
     setRunningAi(true);
     setAiError(null);
     setAiResult(null);
@@ -1177,8 +1250,10 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         tenantId,
         isGuest: isGuestViewer,
         worker,
+        companyName: dnaCompanyName || businessName || undefined,
         communityTopic: finalTopic,
         communityGoal: finalGoal,
+        userMessage: richUserMessage,
         knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
         crmGroupsCap,
       });
@@ -1195,13 +1270,15 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
 
       await persistConversationStep({
         stepId: 'community_hub_plan',
-        stepIndex: 2,
-        totalSteps: 2,
+        stepIndex: 4,
+        totalSteps: 4,
         stepTitle: 'הקמת קהילה ותבניות שידור',
         value: finalTopic,
         answers: {
-          communityTopic: finalTopic,
+          communityType: finalTopic,
           communityGoal: finalGoal,
+          communityContentStyle: mergedAnswers.communityContentStyle || '',
+          communityCadence: mergedAnswers.communityCadence || '',
         },
         completed: true,
         outputSummary: execResult.summaryHe,
@@ -1280,208 +1357,157 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   const currentStepConfig: SingleStepConfig | null = useMemo(() => {
     if (!processStarted) return null;
 
-    // 1. WHATSAPP AUTOMATION (DNA-aware: skips business niche question when Brand DNA already has it)
+    // 1. WHATSAPP AUTOMATION (Deep 6-step guided journey connected to Brand DNA & Tenant Pages)
     if (action.toolType === 'whatsapp_automation') {
-      const totalWaSteps = hasDnaNiche ? 2 : 3;
-      if (convStep === 0) {
-        return {
-          stepNumber: 1,
-          totalSteps: totalWaSteps,
-          questionHe: 'איזה תהליך אוטומציה בוואטסאפ נבנה?',
-          subtitleHe: dnaCompanyName ? `מחובר ל-DNA של ${dnaCompanyName}` : undefined,
-          inputMode: 'choice_or_text',
-          placeholderHe: 'או כתוב / אמור סוג תהליך אחר...',
-          options: WHATSAPP_FLOW_OPTIONS.map((opt) => ({ value: opt, label: opt })),
-          onSelectOption: (val) => {
-            setWaFlowType(val);
-            setCapsuleInput('');
-            setVoiceCapsuleOpen(false);
-            setConvStep(1);
-          },
-          onSubmitText: (val) => {
-            const clean = val.trim();
-            if (!clean) return;
-            setWaFlowType(clean);
-            setCapsuleInput('');
-            setVoiceCapsuleOpen(false);
-            setConvStep(1);
-          },
+      const stepDef = getKobyWhatsappStep(convStep, kobyTenantAssets);
+      const commitWaAnswer = (val: string) => {
+        const clean = val.trim();
+        const nextAnswers: KobyJourneyAnswers = {
+          ...kobyAnswers,
+          [stepDef.id]: clean,
         };
-      }
-      if (!hasDnaNiche && convStep === 1) {
-        return {
-          stepNumber: 2,
-          totalSteps: 3,
-          questionHe: 'מה תחום העסק שלך?',
-          inputMode: 'text',
-          placeholderHe: 'למשל: קליניקה / עריכת דין / סטודיו...',
-          optional: true,
-          skipLabel: 'דלג',
-          onSubmitText: (val) => {
-            setWaBusinessNiche(val.trim());
-            setCapsuleInput('');
-            setVoiceCapsuleOpen(false);
-            setConvStep(2);
-          },
-          onSkip: () => {
-            setWaBusinessNiche('');
-            setCapsuleInput('');
-            setVoiceCapsuleOpen(false);
-            setConvStep(2);
-          },
-        };
-      }
+        setKobyAnswers(nextAnswers);
+        if (stepDef.id === 'waGoal') setWaFlowType(clean);
+        if (stepDef.id === 'waCustomNiche') setWaBusinessNiche(clean);
+        if (stepDef.id === 'waTrigger') setWaTriggerKeyword(clean);
+        setCapsuleInput('');
+        setVoiceCapsuleOpen(false);
+        if (stepDef.isFinal) {
+          void runWhatsappAutomation({
+            flowType: nextAnswers.waGoal || waFlowType,
+            niche: nextAnswers.waCustomNiche || dnaNiche || undefined,
+            trigger: nextAnswers.waTrigger || '',
+            journeyAnswers: nextAnswers,
+          });
+        } else {
+          setConvStep((s) => s + 1);
+        }
+      };
+
       return {
-        stepNumber: totalWaSteps,
-        totalSteps: totalWaSteps,
-        questionHe: 'איזו מילת טריגר תפעיל את האוטומציה?',
-        subtitleHe: hasDnaNiche
-          ? `מותאם אוטומטית ל-${dnaCompanyName || 'ה-DNA של העסק'}`
-          : undefined,
-        inputMode: 'text',
-        placeholderHe: 'למשל: פרטים / תור / מחירון...',
-        optional: true,
-        skipLabel: 'דלג והפק עכשיו',
+        stepNumber: stepDef.stepNumber,
+        totalSteps: stepDef.totalSteps,
+        questionHe: stepDef.questionHe,
+        subtitleHe: stepDef.subtitleHe,
+        inputMode: stepDef.inputMode,
+        placeholderHe: stepDef.placeholderHe,
+        options: stepDef.options,
+        optional: stepDef.optional,
+        skipLabel: stepDef.skipLabel,
+        onSelectOption: commitWaAnswer,
         onSubmitText: (val) => {
-          const clean = val.trim();
-          setWaTriggerKeyword(clean);
-          setCapsuleInput('');
-          runWhatsappAutomation({ trigger: clean, niche: hasDnaNiche ? dnaNiche : undefined });
+          if (!val.trim() && !stepDef.optional) return;
+          commitWaAnswer(val);
         },
-        onSkip: () => {
-          setWaTriggerKeyword('');
-          setCapsuleInput('');
-          runWhatsappAutomation({ trigger: '', niche: hasDnaNiche ? dnaNiche : undefined });
-        },
+        onSkip: stepDef.optional ? () => commitWaAnswer('') : undefined,
       };
     }
 
-    // 2. CRM PIPELINE (2–3 single questions depending on branch)
+    // 2. CRM PIPELINE (Deep 5-step guided journey + Quick Test Lead branch)
     if (action.toolType === 'crm_pipeline') {
-      if (convStep === 0) {
-        return {
-          stepNumber: 1,
-          totalSteps: 2,
-          questionHe: 'מה תרצה לבצע ב-CRM?',
-          inputMode: 'choice_or_text',
-          placeholderHe: 'אמור או כתוב: משפך CRM או ליד בדיקה...',
-          options: [
-            { value: 'pipeline', label: 'בנה משפך CRM ורצף פולואפ' },
-            { value: 'test_lead', label: 'הוסף ליד בדיקה ל-CRM' },
-          ],
-          onSelectOption: (val) => {
-            setCrmBranch(val === 'test_lead' ? 'test_lead' : 'pipeline');
-            setCapsuleInput('');
-            setVoiceCapsuleOpen(false);
-            setConvStep(1);
-          },
-          onSubmitText: (val) => {
-            const clean = val.trim();
-            if (!clean) return;
-            setCrmBranch(clean.includes('ליד') ? 'test_lead' : 'pipeline');
-            setCapsuleInput('');
-            setVoiceCapsuleOpen(false);
-            setConvStep(1);
-          },
-        };
-      }
-      if (crmBranch === 'pipeline') {
-        return {
-          stepNumber: 2,
-          totalSteps: 2,
-          questionHe: 'מה המיקוד העסקי או סוג הלידים שלך?',
-          inputMode: 'text',
-          placeholderHe: 'למשל: לידים מפייסבוק לטיפולי אסתטיקה...',
-          optional: true,
-          skipLabel: 'דלג והפק משפך עכשיו',
-          onSubmitText: (val) => {
-            const clean = val.trim();
-            setTestLeadNote(clean);
-            setCapsuleInput('');
-            runCrmPipelineBlueprint(clean);
-          },
-          onSkip: () => {
-            setCapsuleInput('');
-            runCrmPipelineBlueprint('');
-          },
-        };
-      }
-      if (convStep === 1) {
-        return {
-          stepNumber: 2,
-          totalSteps: 3,
-          questionHe: 'מה השם המלא של הליד?',
-          inputMode: 'text',
-          placeholderHe: 'לדוגמה: דניאל כהן',
-          onSubmitText: (val) => {
-            const clean = val.trim();
-            if (!clean) return;
-            setTestLeadName(clean);
-            setCapsuleInput('');
-            setVoiceCapsuleOpen(false);
-            setConvStep(2);
-          },
-        };
-      }
-      return {
-        stepNumber: 3,
-        totalSteps: 3,
-        questionHe: 'מה מספר הטלפון של הליד?',
-        inputMode: 'text',
-        placeholderHe: 'לדוגמה: 050-0000000',
-        onSubmitText: (val) => {
-          const clean = val.trim();
+      const stepDef = getKobyCrmStep(convStep, kobyAnswers, kobyTenantAssets);
+      const commitCrmAnswer = (val: string) => {
+        const clean = val.trim();
+        if (stepDef.id === 'crmTrack') {
+          const track: 'new_leads' | 'existing_clients' | 'test_lead' =
+            clean === 'test_lead' || clean.includes('בדיקה')
+              ? 'test_lead'
+              : clean === 'existing_clients' || clean.includes('קיימים') || clean.includes('שימור')
+                ? 'existing_clients'
+                : 'new_leads';
+          setCrmBranch(track === 'test_lead' ? 'test_lead' : 'pipeline');
+          setKobyAnswers((prev) => ({ ...prev, crmTrack: track }));
+          setCapsuleInput('');
+          setVoiceCapsuleOpen(false);
+          setConvStep(1);
+          return;
+        }
+        if (stepDef.id === 'testLeadName') {
+          if (!clean) return;
+          setTestLeadName(clean);
+          setCapsuleInput('');
+          setVoiceCapsuleOpen(false);
+          setConvStep(2);
+          return;
+        }
+        if (stepDef.id === 'testLeadPhone') {
           if (!clean) return;
           setTestLeadPhone(clean);
           setCapsuleInput('');
-          submitTestLead(clean);
+          void submitTestLead(clean);
+          return;
+        }
+
+        const nextAnswers: KobyJourneyAnswers = {
+          ...kobyAnswers,
+          [stepDef.id]: clean,
+        };
+        setKobyAnswers(nextAnswers);
+        setCapsuleInput('');
+        setVoiceCapsuleOpen(false);
+        if (stepDef.isFinal) {
+          void runCrmPipelineBlueprint(nextAnswers);
+        } else {
+          setConvStep((s) => s + 1);
+        }
+      };
+
+      return {
+        stepNumber: stepDef.stepNumber,
+        totalSteps: stepDef.totalSteps,
+        questionHe: stepDef.questionHe,
+        subtitleHe: stepDef.subtitleHe,
+        inputMode: stepDef.inputMode,
+        placeholderHe: stepDef.placeholderHe,
+        options: stepDef.options,
+        optional: stepDef.optional,
+        skipLabel: stepDef.skipLabel,
+        onSelectOption: commitCrmAnswer,
+        onSubmitText: (val) => {
+          if (!val.trim() && !stepDef.optional) return;
+          commitCrmAnswer(val);
         },
+        onSkip: stepDef.optional ? () => commitCrmAnswer('') : undefined,
       };
     }
 
-    // 3. COMMUNITY HUB (2 single questions)
+    // 3. COMMUNITY HUB (Deep 4-step guided journey)
     if (action.toolType === 'community_hub') {
-      if (convStep === 0) {
-        return {
-          stepNumber: 1,
-          totalSteps: 2,
-          questionHe: 'מה הנושא של הקהילה שלך?',
-          inputMode: 'text',
-          placeholderHe: 'למשל: מועדון לקוחות VIP / הורים צעירים...',
-          optional: true,
-          skipLabel: 'דלג',
-          onSubmitText: (val) => {
-            setCommunityTopic(val.trim());
-            setCapsuleInput('');
-            setVoiceCapsuleOpen(false);
-            setConvStep(1);
-          },
-          onSkip: () => {
-            setCommunityTopic('');
-            setCapsuleInput('');
-            setVoiceCapsuleOpen(false);
-            setConvStep(1);
-          },
+      const stepDef = getKobyCommunityStep(convStep, kobyTenantAssets);
+      const commitCommunityAnswer = (val: string) => {
+        const clean = val.trim();
+        const nextAnswers: KobyJourneyAnswers = {
+          ...kobyAnswers,
+          [stepDef.id]: clean,
         };
-      }
+        setKobyAnswers(nextAnswers);
+        if (stepDef.id === 'communityType') setCommunityTopic(clean);
+        if (stepDef.id === 'communityGoal') setCommunityGoal(clean);
+        setCapsuleInput('');
+        setVoiceCapsuleOpen(false);
+        if (stepDef.isFinal) {
+          void runCommunityHubPlan(nextAnswers);
+        } else {
+          setConvStep((s) => s + 1);
+        }
+      };
+
       return {
-        stepNumber: 2,
-        totalSteps: 2,
-        questionHe: 'מה המטרה המרכזית של הקהילה?',
-        inputMode: 'choice_or_text',
-        placeholderHe: 'או כתוב / אמור מטרה אחרת...',
-        options: COMMUNITY_GOAL_PRESETS.map((g) => ({ value: g, label: g })),
-        onSelectOption: (val) => {
-          setCommunityGoal(val);
-          setCapsuleInput('');
-          runCommunityHubPlan(val);
-        },
+        stepNumber: stepDef.stepNumber,
+        totalSteps: stepDef.totalSteps,
+        questionHe: stepDef.questionHe,
+        subtitleHe: stepDef.subtitleHe,
+        inputMode: stepDef.inputMode,
+        placeholderHe: stepDef.placeholderHe,
+        options: stepDef.options,
+        optional: stepDef.optional,
+        skipLabel: stepDef.skipLabel,
+        onSelectOption: commitCommunityAnswer,
         onSubmitText: (val) => {
-          const clean = val.trim();
-          setCommunityGoal(clean);
-          setCapsuleInput('');
-          runCommunityHubPlan(clean);
+          if (!val.trim() && !stepDef.optional) return;
+          commitCommunityAnswer(val);
         },
+        onSkip: stepDef.optional ? () => commitCommunityAnswer('') : undefined,
       };
     }
 
@@ -2111,6 +2137,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     hasDnaCompany,
     dnaCompanyName,
     dnaNiche,
+    kobyAnswers,
+    kobyTenantAssets,
   ]);
 
   const hasResult = Boolean(
