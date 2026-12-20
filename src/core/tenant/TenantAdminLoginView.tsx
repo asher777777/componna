@@ -76,8 +76,10 @@ export const TenantAdminLoginView: React.FC<TenantAdminLoginViewProps> = ({
           return;
         }
         if (isYonyIntroLogin) {
+          const preservedPath =
+            currentPath && currentPath !== '/' && !isPublicContentPath(currentPath) ? currentPath : '/workers';
           const url = new URL(window.location.href);
-          url.pathname = '/workers';
+          url.pathname = preservedPath;
           url.search = '';
           window.location.href = url.toString();
           return;

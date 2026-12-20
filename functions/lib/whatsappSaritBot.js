@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.handleWhatsAppSaritBot = exports.isSaritTriggerMessage = void 0;
+exports.handleWhatsAppSaritBot = exports.fetchKesherReceiptDetailsAfterTx = exports.isSaritTriggerMessage = void 0;
 const generative_ai_1 = require("@google/generative-ai");
 const whatsappFlyerLanding_1 = require("./whatsappFlyerLanding");
 const workerActionExecutor_1 = require("./workerActionExecutor");
@@ -497,43 +497,102 @@ function extractKesherDocUrl(obj) {
         '').trim();
     return direct;
 }
+function extractKesherTxList(resp) {
+    if (!resp)
+        return [];
+    if (typeof resp === 'string') {
+        const trimmed = resp.trim();
+        if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+            try {
+                return extractKesherTxList(JSON.parse(trimmed));
+            }
+            catch (_a) {
+                return [];
+            }
+        }
+        return [];
+    }
+    if (Array.isArray(resp))
+        return resp.filter((x) => x && typeof x === 'object');
+    for (const field of ['Data', 'data', 'GetTransResult', 'Result', 'd']) {
+        if (typeof resp[field] === 'string' && resp[field].trim().length > 1) {
+            const trimmed = resp[field].trim();
+            if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+                try {
+                    const parsed = JSON.parse(trimmed);
+                    const extracted = extractKesherTxList(parsed);
+                    if (extracted.length > 0)
+                        return extracted;
+                }
+                catch (_b) { }
+            }
+        }
+    }
+    for (const candidate of [
+        resp.GetTransResult,
+        resp.Result,
+        resp.d,
+        resp.Transaction,
+        resp.Transactions,
+        resp.trans,
+        resp.Trans,
+        resp.Table,
+        resp.Rows,
+        resp.Items,
+        resp.List,
+        resp.docs,
+        resp.Documents,
+        resp.data,
+        resp.Data,
+    ]) {
+        if (Array.isArray(candidate) && candidate.length > 0)
+            return candidate;
+        if (candidate && typeof candidate === 'object' && (candidate.DocNumber || candidate.TransactionId || candidate.Total || candidate.Amount || candidate.NumTransaction)) {
+            return [candidate];
+        }
+    }
+    if (resp.DocNumber || resp.TransactionId || resp.Total || resp.Amount || resp.NumTransaction) {
+        return [resp];
+    }
+    return [];
+}
 async function fetchKesherReceiptDetailsAfterTx(params) {
-    var _a, _b, _c;
     try {
-        // Give Kesher / EZcount a brief moment to finalize the PDF document link
-        await new Promise((r) => setTimeout(r, 900));
+        if (!params.skipInitialDelay) {
+            // Give Kesher / EZcount a moment to finalize the PDF document link
+            await new Promise((r) => setTimeout(r, 1500));
+        }
         const now = new Date();
         const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
         const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-        const fmt = (d) => `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+        const fmtSlash = (d) => `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+        const fmtIl = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
         const headers = { 'Content-Type': 'application/json' };
         if (params.bearerToken)
             headers.Authorization = `Bearer ${params.bearerToken}`;
-        const resp = await fetch('https://kesherhk.info/ConnectToKesher/ConnectToKesher', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-                Json: {
-                    userName: params.userName,
-                    password: params.apiKey,
-                    func: 'GetTrans',
+        const queryGetTrans = async (extra) => {
+            const resp = await fetch('https://kesherhk.info/ConnectToKesher/ConnectToKesher', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    Json: Object.assign({ userName: params.userName, password: params.apiKey, func: 'GetTrans', format: 'json', fromDate: fmtSlash(yesterday), toDate: fmtSlash(tomorrow) }, extra),
                     format: 'json',
-                    fromDate: fmt(yesterday),
-                    toDate: fmt(tomorrow),
-                },
-                format: 'json',
-            }),
-        });
-        const txt = await resp.text();
-        if (!txt || txt === 'null')
-            return { docUrl: '', docNumber: '' };
-        const parsed = JSON.parse(txt);
-        const rawTx = (_c = (_b = (_a = parsed === null || parsed === void 0 ? void 0 : parsed.Transaction) !== null && _a !== void 0 ? _a : parsed === null || parsed === void 0 ? void 0 : parsed.Transactions) !== null && _b !== void 0 ? _b : parsed === null || parsed === void 0 ? void 0 : parsed.Data) !== null && _c !== void 0 ? _c : parsed;
-        const list = Array.isArray(rawTx)
-            ? rawTx
-            : rawTx && typeof rawTx === 'object' && (rawTx.DocNumber || rawTx.TransactionId || rawTx.Total || rawTx.Amount)
-                ? [rawTx]
-                : [];
+                }),
+            });
+            const txt = await resp.text();
+            if (!txt || txt === 'null')
+                return [];
+            try {
+                return extractKesherTxList(JSON.parse(txt));
+            }
+            catch (_a) {
+                return [];
+            }
+        };
+        let list = await queryGetTrans({ TranType: 0, isAll: true });
+        if (list.length === 0) {
+            list = await queryGetTrans({ fromDate: fmtIl(yesterday), toDate: fmtIl(tomorrow), TranType: 0 });
+        }
         const targetAgorot = Math.round(params.amountILS * 100);
         const match = list.find((tx) => {
             const txIds = [tx.TransactionId, tx.NumTransaction, tx.DocNumber, tx.ReceiptNumber, tx.Id].map((v) => String(v || '').trim());
@@ -546,16 +605,21 @@ async function fetchKesherReceiptDetailsAfterTx(params) {
                 const sameName = txName.includes(params.firstName);
                 return sameAmount && sameName;
             });
-        if (!match)
+        if (!match) {
+            console.log('[whatsappSaritBot] GetTrans no match found. count=', list.length, 'refId=', params.refId);
             return { docUrl: '', docNumber: '' };
+        }
         const docUrl = extractKesherDocUrl(match);
         const docNumber = String(match.DocNumber || match.ReceiptNumber || match.TransactionId || match.NumTransaction || '').trim();
+        console.log('[whatsappSaritBot] GetTrans matched tx:', JSON.stringify({ docNumber, hasDocUrl: Boolean(docUrl), keys: Object.keys(match) }));
         return { docUrl, docNumber };
     }
-    catch (_d) {
+    catch (err) {
+        console.warn('[whatsappSaritBot] GetTrans lookup error:', err);
         return { docUrl: '', docNumber: '' };
     }
 }
+exports.fetchKesherReceiptDetailsAfterTx = fetchKesherReceiptDetailsAfterTx;
 async function issueLiveManualReceiptForTenant(params) {
     const keysSnap = await params.db
         .collection('tenants')
@@ -788,7 +852,8 @@ async function handleWhatsAppSaritBot(input) {
     if (!isTrigger && !isSessionAlive) {
         return false;
     }
-    let resolvedTenant = (isSessionAlive && (existingSession === null || existingSession === void 0 ? void 0 : existingSession.tenantId)) ||
+    let resolvedTenant = input.preselectedTenantId ||
+        (isSessionAlive && (existingSession === null || existingSession === void 0 ? void 0 : existingSession.tenantId)) ||
         ((_c = (_b = senderScope.tenants) === null || _b === void 0 ? void 0 : _b[0]) === null || _c === void 0 ? void 0 : _c.id) ||
         input.resolvedTenantId ||
         '_master';
@@ -822,7 +887,7 @@ async function handleWhatsAppSaritBot(input) {
             id: t.id,
             label: String(t.label || t.id),
         }));
-        if (isTrigger && tenantList.length > 1) {
+        if (!input.preselectedTenantId && isTrigger && tenantList.length > 1) {
             await saveSession({ stage: 'select_tenant', availableTenants: tenantList });
             const lines = tenantList.slice(0, 10).map((t, i) => `${i + 1}️⃣ ${t.label} (${t.id})`);
             await reply([
@@ -1288,6 +1353,7 @@ async function handleWhatsAppSaritBot(input) {
                 const realDocNumber = String(liveGateway.docNumber || liveGateway.refId || ts).trim();
                 const realDocUrl = String(liveGateway.docUrl || '').trim();
                 const docId = `doc_${ts}`;
+                const txDocId = `tx_${realDocNumber}_${ts}`;
                 // 2. Save confirmed real receipt to accounting_documents & kesher_transactions
                 const tRef = input.db.collection('tenants').doc(resolvedTenant);
                 await Promise.all([
@@ -1308,8 +1374,8 @@ async function handleWhatsAppSaritBot(input) {
                         createdAtIso: nowIso,
                         createdByWorkerId: 'sarit_accounting',
                     }),
-                    tRef.collection('kesher_transactions').doc(`tx_${realDocNumber}_${ts}`).set({
-                        id: `tx_${realDocNumber}_${ts}`,
+                    tRef.collection('kesher_transactions').doc(txDocId).set({
+                        id: txDocId,
                         transactionId: realDocNumber,
                         date: nowIso,
                         amount: amountILS,
@@ -1427,11 +1493,34 @@ async function handleWhatsAppSaritBot(input) {
                         console.warn('[whatsappSaritBot] sendGreenApiFileByUrl to manager failed:', err);
                     }
                 }
-                else if (managerChatId !== input.targetChatId) {
-                    try {
-                        await (0, whatsappFlyerLanding_1.sendGreenApiText)(input.greenApiInstanceId, input.greenApiToken, managerChatId, docCaption);
+                else {
+                    // Schedule automatic 1-minute pull from Kesher servers for the original PDF receipt
+                    await tRef.collection('pending_kesher_receipts').doc(docId).set({
+                        tenantId: resolvedTenant,
+                        docId,
+                        txDocId,
+                        refId: liveGateway.refId || realDocNumber,
+                        docNumber: realDocNumber,
+                        contactId: resolvedContactId || null,
+                        clientName: answers.clientName || 'לקוח',
+                        amountILS,
+                        paymentMethodHe: answers.paymentMethodHe || '',
+                        descriptionHe: answers.descriptionHe || '',
+                        docTypeHe: answers.docTypeHe || 'קבלה',
+                        managerChatId,
+                        greenApiInstanceId: input.greenApiInstanceId,
+                        greenApiToken: input.greenApiToken,
+                        readyAtMs: Date.now() + 60000,
+                        attempts: 0,
+                        status: 'pending',
+                        createdAtIso: nowIso,
+                    });
+                    if (managerChatId !== input.targetChatId) {
+                        try {
+                            await (0, whatsappFlyerLanding_1.sendGreenApiText)(input.greenApiInstanceId, input.greenApiToken, managerChatId, docCaption);
+                        }
+                        catch (_h) { }
                     }
-                    catch (_h) { }
                 }
                 await saveSession({ stage: 'actions_menu' });
                 await reply([
@@ -1441,7 +1530,9 @@ async function handleWhatsAppSaritBot(input) {
                     `סכום: ₪${amountILS.toLocaleString('he-IL')} (${answers.paymentMethodHe})`,
                     `פירוט: ${answers.descriptionHe}`,
                     resolvedContactId ? '📁 הקבלה נשמרה בכרטיס איש הקשר' : '',
-                    realDocUrl ? `🔗 *קישור לקבלה המקורית:* ${realDocUrl}` : '',
+                    realDocUrl
+                        ? `🔗 *קישור לקבלה המקורית:* ${realDocUrl}`
+                        : '⏳ *הקבלה המקורית תישלף מקשר אוטומטית בעוד כדקה ותישלח לוואטסאפ של מנהל הטננט*',
                     docSentToManager ? '📲 *המסמך נשלח לוואטסאפ של מנהל הטננט*' : '',
                     answers.checkNumber ? `צ׳ק #${answers.checkNumber} · בנק ${answers.bankName || '—'}` : '',
                     answers.checkDepositReminder === 'yes' ? `🔔 נשמרה תזכורת להפקדת הצ׳ק!` : '',

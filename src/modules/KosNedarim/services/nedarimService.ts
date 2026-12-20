@@ -66,10 +66,11 @@ class NedarimService {
         credentials,
       }),
     });
+    const data = await res.json().catch(() => null);
     if (!res.ok) {
-      throw new Error(`Nedarim proxy HTTP ${res.status}`);
+      throw new Error(data?.error || `Nedarim proxy HTTP ${res.status}`);
     }
-    return res.json();
+    return data;
   }
 
   async createTransaction(data: NedarimTransactionInput, tenantId?: string) {

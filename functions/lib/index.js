@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.onboardYonySubdomain = exports.onWebLeadCreatedNotifyOwner = exports.generateWorkerReportPdf = exports.executeWorkerAction = exports.dailyOfficeBillingCron = exports.toggleAgentOvertime = exports.kesherWalletTopup = exports.purchaseOfficeItemWithContract = exports.getTenantOfficeBillingOverview = exports.completeWhatsAppOnboarding = exports.getWhatsAppOnboardingSession = exports.ogMetaProxy = exports.imageProxy = exports.geminiAiProxy = exports.sitemapXml = exports.mediaProxy = exports.tiktokWebhook = exports.triggerScheduledReminders = exports.dispatchScheduledReminders = exports.tenantAdminAuth = exports.kesherMasterBilling = exports.nedarimProxy = exports.kesherProxy = exports.whatsappWebhook = void 0;
+exports.onboardYonySubdomain = exports.onWebLeadCreatedNotifyOwner = exports.generateWorkerReportPdf = exports.executeWorkerAction = exports.dailyOfficeBillingCron = exports.toggleAgentOvertime = exports.kesherWalletTopup = exports.purchaseOfficeItemWithContract = exports.getTenantOfficeBillingOverview = exports.completeWhatsAppOnboarding = exports.getWhatsAppOnboardingSession = exports.ogMetaProxy = exports.imageProxy = exports.geminiAiProxy = exports.sitemapXml = exports.mediaProxy = exports.tiktokWebhook = exports.triggerScheduledReminders = exports.syncKesherReceiptsNow = exports.onPendingKesherReceiptCreated = exports.dispatchScheduledReminders = exports.tenantAdminAuth = exports.kesherMasterBilling = exports.nedarimProxy = exports.kesherProxy = exports.whatsappWebhook = void 0;
 const functions = require("firebase-functions");
 const firestore_1 = require("firebase-functions/v2/firestore");
 const admin = require("firebase-admin");
@@ -14,7 +14,9 @@ const whatsappContentEditor_1 = require("./whatsappContentEditor");
 const whatsappOnboarding_1 = require("./whatsappOnboarding");
 const whatsappCustomerServiceBot_1 = require("./whatsappCustomerServiceBot");
 const whatsappSaritBot_1 = require("./whatsappSaritBot");
+const whatsappFlyerLanding_2 = require("./whatsappFlyerLanding");
 const whatsappYonyBot_1 = require("./whatsappYonyBot");
+const whatsappKosunPerfectBot_1 = require("./whatsappKosunPerfectBot");
 const pricingCatalog_1 = require("./pricingCatalog");
 const billingGateway_1 = require("./billingGateway");
 const whatsappCapabilityRegistry_1 = require("./whatsappCapabilityRegistry");
@@ -614,6 +616,25 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
             if (handledByOnboarding) {
                 await logWebhookEvent(resolvedTenantId, 'Handled: WhatsApp Onboarding Flow', { normPhone });
                 res.status(200).send('Handled by WhatsApp Onboarding');
+                return;
+            }
+            // 1.35 Kosun Perfect Worker Hub ("קושאן פשוט מושלם")
+            const handledByKosunPerfect = await (0, whatsappKosunPerfectBot_1.handleWhatsAppKosunPerfectBot)({
+                db,
+                resolvedTenantId,
+                targetChatId,
+                normPhone,
+                senderName,
+                messageText,
+                fileMessageData,
+                apiKeys,
+                geminiKey,
+                greenApiInstanceId,
+                greenApiToken,
+            });
+            if (handledByKosunPerfect) {
+                await logWebhookEvent(resolvedTenantId, 'Handled: WhatsApp Kosun Perfect Hub', { normPhone });
+                res.status(200).send('Handled by WhatsApp Kosun Perfect Hub');
                 return;
             }
             // 1.36 Sarit Accounting & Data Display Bot ("שרית מה המצב")
@@ -1411,8 +1432,18 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
 async function resolveAuthorizedPaymentTenant(req, requestedTenantRaw, requireAdminAuth) {
     var _a;
     const host = resolveRequestHost(req);
-    const hostTenant = resolveTenantFromHost(host) || '_master';
     const originHeader = String(req.headers.origin || req.headers.referer || '').toLowerCase();
+    let hostTenant = resolveTenantFromHost(host) || '_master';
+    if (hostTenant === '_master' && originHeader) {
+        try {
+            const originHost = new URL(originHeader).hostname;
+            const originTenant = resolveTenantFromHost(originHost);
+            if (originTenant && originTenant !== '_master') {
+                hostTenant = originTenant;
+            }
+        }
+        catch (_b) { }
+    }
     const isLocal = host.includes('localhost') ||
         host.includes('127.0.0.1') ||
         originHeader.includes('localhost') ||
@@ -1436,7 +1467,7 @@ async function resolveAuthorizedPaymentTenant(req, requestedTenantRaw, requireAd
                     }
                 }
             }
-            catch (_b) {
+            catch (_c) {
                 // Invalid or expired token
             }
         }
@@ -2217,6 +2248,193 @@ exports.dispatchScheduledReminders = functions.pubsub
     .onRun(async () => {
     const res = await processPendingReminders();
     console.log('[dispatchScheduledReminders] Completed cycle:', res);
+});
+async function processPendingKesherReceiptDoc(jobDoc) {
+    const job = jobDoc.data() || {};
+    if (job.status === 'completed') {
+        return { synced: true, docUrl: job.docUrl, docNumber: job.docNumber };
+    }
+    const tenantId = String(job.tenantId || '').trim();
+    if (!tenantId) {
+        await jobDoc.ref.update({ status: 'failed_missing_tenant' });
+        return { synced: false };
+    }
+    const attempts = Number(job.attempts || 0) + 1;
+    const keysSnap = await db.collection('tenants').doc(tenantId).collection('settings').doc('api_keys').get();
+    const keys = keysSnap.exists ? keysSnap.data() || {} : {};
+    const userName = String(keys.kesherUserName || '').trim();
+    const apiKey = String(keys.kesherApiKey || '').trim();
+    const bearerToken = String(keys.kesherBearerToken || '').trim();
+    if (!userName || !apiKey) {
+        await jobDoc.ref.update({ status: 'failed_no_keys', attempts });
+        return { synced: false };
+    }
+    const cleanName = String(job.clientName || 'לקוח').trim();
+    const firstName = cleanName.split(' ')[0] || 'לקוח';
+    const lastName = cleanName.includes(' ') ? cleanName.split(' ').slice(1).join(' ') : 'ללא';
+    const fetched = await (0, whatsappSaritBot_1.fetchKesherReceiptDetailsAfterTx)({
+        userName,
+        apiKey,
+        bearerToken,
+        refId: String(job.refId || job.docNumber || ''),
+        firstName,
+        lastName,
+        amountILS: Number(job.amountILS || 0),
+        skipInitialDelay: true,
+    });
+    if (!fetched.docUrl) {
+        await jobDoc.ref.update({ attempts, updatedAtIso: new Date().toISOString() });
+        return { synced: false };
+    }
+    const tRef = db.collection('tenants').doc(tenantId);
+    const finalDocNumber = fetched.docNumber || String(job.docNumber || job.refId || '');
+    if (job.docId) {
+        await tRef.collection('accounting_documents').doc(String(job.docId)).set({
+            docUrl: fetched.docUrl,
+            receiptUrl: fetched.docUrl,
+            docNumber: finalDocNumber,
+            updatedAtIso: new Date().toISOString(),
+        }, { merge: true });
+    }
+    if (job.txDocId) {
+        await tRef.collection('kesher_transactions').doc(String(job.txDocId)).set({
+            receiptUrl: fetched.docUrl,
+            transactionId: finalDocNumber,
+        }, { merge: true });
+    }
+    if (job.contactId) {
+        const cRef = tRef.collection('contacts').doc(String(job.contactId));
+        const cSnap = await cRef.get();
+        if (cSnap.exists) {
+            const cData = cSnap.data() || {};
+            const payments = Array.isArray(cData.payments) ? [...cData.payments] : [];
+            const updatedPayments = payments.map((p) => String((p === null || p === void 0 ? void 0 : p.receiptNumber) || '') === String(job.docNumber || '')
+                ? Object.assign(Object.assign({}, p), { receiptLink: fetched.docUrl, receiptNumber: finalDocNumber }) : p);
+            await cRef.set({
+                payments: updatedPayments,
+                last_receipt_url: fetched.docUrl,
+                last_receipt_number: finalDocNumber,
+            }, { merge: true });
+        }
+    }
+    if (job.managerChatId && job.greenApiInstanceId && job.greenApiToken) {
+        const caption = [
+            `🧾 *${String(job.docTypeHe || 'קבלה')} מקורית #${finalDocNumber}*`,
+            `לקוח: ${cleanName}`,
+            `סכום: ₪${Number(job.amountILS || 0).toLocaleString('he-IL')} (${String(job.paymentMethodHe || '')})`,
+        ].join('\n');
+        await (0, whatsappFlyerLanding_2.sendGreenApiFileByUrl)(String(job.greenApiInstanceId), String(job.greenApiToken), String(job.managerChatId), fetched.docUrl, `receipt_${finalDocNumber}.pdf`, caption);
+    }
+    await jobDoc.ref.update({
+        status: 'completed',
+        docUrl: fetched.docUrl,
+        docNumber: finalDocNumber,
+        attempts,
+        completedAtIso: new Date().toISOString(),
+    });
+    return { synced: true, docUrl: fetched.docUrl, docNumber: finalDocNumber };
+}
+/**
+ * Triggered ONLY when a pending Kesher receipt job is created.
+ * Waits 60 seconds after document creation, then pulls the original PDF receipt
+ * from Kesher servers, saves it, and sends it to the Tenant Manager's WhatsApp.
+ */
+exports.onPendingKesherReceiptCreated = functions
+    .runWith({ timeoutSeconds: 180 })
+    .firestore.document('tenants/{tenantId}/pending_kesher_receipts/{docId}')
+    .onCreate(async (snap) => {
+    try {
+        await new Promise((r) => setTimeout(r, 60000));
+        const firstTry = await processPendingKesherReceiptDoc(snap);
+        if (!firstTry.synced) {
+            await new Promise((r) => setTimeout(r, 30000));
+            await processPendingKesherReceiptDoc(snap);
+        }
+    }
+    catch (err) {
+        console.error('[onPendingKesherReceiptCreated] Error:', err);
+    }
+});
+/**
+ * On-demand HTTP endpoint allowing the user to manually trigger Kesher receipt sync
+ * for their tenant (and optionally a specific docNumber).
+ */
+exports.syncKesherReceiptsNow = functions.https.onRequest((req, res) => {
+    cors(req, res, async () => {
+        var _a, _b;
+        if (req.method === 'OPTIONS') {
+            res.status(204).send('');
+            return;
+        }
+        try {
+            const tenantId = String(req.query.tenantId || ((_a = req.body) === null || _a === void 0 ? void 0 : _a.tenantId) || '_master').trim();
+            const targetDocNumber = String(req.query.docNumber || ((_b = req.body) === null || _b === void 0 ? void 0 : _b.docNumber) || '').trim();
+            const tRef = db.collection('tenants').doc(tenantId);
+            // 1. Process any pending_kesher_receipts jobs for this tenant
+            const pendingSnap = await tRef
+                .collection('pending_kesher_receipts')
+                .where('status', '==', 'pending')
+                .limit(20)
+                .get();
+            let syncedCount = 0;
+            let foundUrlForTarget = '';
+            for (const jobDoc of pendingSnap.docs) {
+                const resJob = await processPendingKesherReceiptDoc(jobDoc);
+                if (resJob.synced) {
+                    syncedCount += 1;
+                    if (targetDocNumber && resJob.docNumber === targetDocNumber && resJob.docUrl) {
+                        foundUrlForTarget = resJob.docUrl;
+                    }
+                }
+            }
+            // 2. Also scan accounting_documents missing docUrl and match against Kesher GetTrans
+            const keysSnap = await tRef.collection('settings').doc('api_keys').get();
+            const keys = keysSnap.exists ? keysSnap.data() || {} : {};
+            const userName = String(keys.kesherUserName || '').trim();
+            const apiKey = String(keys.kesherApiKey || '').trim();
+            const bearerToken = String(keys.kesherBearerToken || '').trim();
+            if (userName && apiKey) {
+                const acctSnap = await tRef.collection('accounting_documents').limit(50).get();
+                for (const acctDoc of acctSnap.docs) {
+                    const data = acctDoc.data() || {};
+                    if (data.status === 'issued_draft' || String(data.docNumber || '').startsWith('KOS-'))
+                        continue;
+                    if (data.docUrl) {
+                        if (targetDocNumber && String(data.docNumber || '') === targetDocNumber) {
+                            foundUrlForTarget = String(data.docUrl);
+                        }
+                        continue;
+                    }
+                    const cleanName = String(data.clientNameHe || 'לקוח').trim();
+                    const firstName = cleanName.split(' ')[0] || 'לקוח';
+                    const lastName = cleanName.includes(' ') ? cleanName.split(' ').slice(1).join(' ') : 'ללא';
+                    const fetched = await (0, whatsappSaritBot_1.fetchKesherReceiptDetailsAfterTx)({
+                        userName,
+                        apiKey,
+                        bearerToken,
+                        refId: String(data.kesherTransactionId || data.docNumber || ''),
+                        firstName,
+                        lastName,
+                        amountILS: Number(data.amountILS || 0),
+                        skipInitialDelay: true,
+                    });
+                    if (fetched.docUrl) {
+                        syncedCount += 1;
+                        const finalNum = fetched.docNumber || String(data.docNumber || '');
+                        await acctDoc.ref.set({ docUrl: fetched.docUrl, receiptUrl: fetched.docUrl, docNumber: finalNum, updatedAtIso: new Date().toISOString() }, { merge: true });
+                        if (targetDocNumber && finalNum === targetDocNumber) {
+                            foundUrlForTarget = fetched.docUrl;
+                        }
+                    }
+                }
+            }
+            res.status(200).json(Object.assign({ success: true, syncedCount }, (foundUrlForTarget ? { docUrl: foundUrlForTarget } : {})));
+        }
+        catch (err) {
+            console.error('[syncKesherReceiptsNow] Error:', err);
+            res.status(500).json({ success: false, error: (err === null || err === void 0 ? void 0 : err.message) || String(err) });
+        }
+    });
 });
 /**
  * HTTPS Endpoint to trigger reminders processing on-demand or via Webhook

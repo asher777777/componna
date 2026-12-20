@@ -642,6 +642,41 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
       return;
     }
 
+    // Detect smart navigation / track-switching commands in the text capsule
+    const lower = clean.toLowerCase();
+    if (/^(נתונים|הצג נתונים|מצב נתונים|דוחות|אנליטיקה)$/.test(clean)) {
+      setOfficeTrack('analytics');
+      setSelectedAnalyticsCard(null);
+      setSelectedDetailRow(null);
+      setQuestionText('');
+      return;
+    }
+    if (/^(פעולות|מצב פעולות|תפריט פעולות|עבודה)$/.test(clean)) {
+      setOfficeTrack('actions');
+      setSelectedAnalyticsCard(null);
+      setSelectedDetailRow(null);
+      setQuestionText('');
+      return;
+    }
+    if (tenantAnalyticsCards.length > 0 && /(הראה|הצג|תראה|פתח|מה עם)?\s*(הכנסות|הוצאות|אנשי קשר|ספקים|התקדמות|צמיחה|התחזקות)/.test(clean)) {
+      const targetCard = tenantAnalyticsCards.find((c) => {
+        if (lower.includes('הכנסות')) return c.id === 'stat_income_total';
+        if (lower.includes('הוצאות')) return c.id === 'stat_expenses_total';
+        if (lower.includes('אנשי קשר')) return c.id === 'stat_crm_contacts';
+        if (lower.includes('ספקים')) return c.id === 'stat_suppliers';
+        if (lower.includes('התקדמות') || lower.includes('צמיחה')) return c.id === 'stat_growth_positive';
+        if (lower.includes('התחזקות')) return c.id === 'stat_needs_attention';
+        return false;
+      });
+      if (targetCard) {
+        setOfficeTrack('analytics');
+        setSelectedAnalyticsCard(targetCard);
+        setSelectedDetailRow(null);
+        setQuestionText('');
+        return;
+      }
+    }
+
     if (!onAskQuestion) return;
 
     pauseVideo();
@@ -1054,6 +1089,10 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
               onSelectTrack={(track) => {
                 setMenuOpen(false);
                 setOfficeTrack(track);
+                setSelectedAnalyticsCard(null);
+                setSelectedDetailRow(null);
+                setAnalyticsAiAnswer(null);
+                setAnalyticsQuestion('');
                 const profileDb = isAuthenticatedUser && profileKey !== 'guest_local' ? db : undefined;
                 saveWorkerUserProfilePatch({
                   db: profileDb,
@@ -1226,9 +1265,10 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
             </div>
           )}
 
-        {/* STAGE 4 (WORKER OFFICE): Clean 2-Track Workspace (Actions vs Branded Non-Clickable Bento Analytics) */}
+        {/* STAGE 4 (WORKER OFFICE): Clean 2-Track Workspace + Always-Available Text/Nav Capsule */}
         {!isMainOffice && !menuOpen && (
-          <div className="absolute inset-x-3 bottom-3 z-30 flex flex-col justify-end gap-2 pointer-events-none">
+          <div className="absolute inset-x-3 top-[72px] bottom-3 z-30 flex flex-col justify-end gap-2 pointer-events-none">
+            <div className="min-h-0 flex flex-col justify-end gap-2 overflow-y-auto">
             {officeTrack === 'actions' ? (
               <>
                 {/* Contextual Next-Step Chain Suggestion */}
@@ -1265,7 +1305,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
               <>
                 {selectedAnalyticsCard ? (
                   <div
-                    className="pointer-events-auto rounded-2xl bg-[#060e1a]/95 backdrop-blur-xl border p-3.5 shadow-[0_22px_55px_rgba(0,0,0,0.85)] space-y-2.5 max-h-[58dvh] flex flex-col"
+                    className="pointer-events-auto rounded-2xl bg-white/80 backdrop-blur-xl border p-3.5 shadow-[0_22px_55px_rgba(0,0,0,0.45)] space-y-2.5 max-h-[62dvh] flex flex-col"
                     style={{ borderColor: selectedAnalyticsCard.accentHex }}
                   >
                     {/* Header */}
@@ -1275,16 +1315,44 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                           className="w-1.5 h-5 rounded-full shrink-0"
                           style={{ backgroundColor: selectedAnalyticsCard.accentHex }}
                         />
-                        <span className="text-xs font-extrabold text-white truncate">
+                        <span className="text-xs font-extrabold text-slate-950 truncate">
                           {selectedAnalyticsCard.titleHe}
                         </span>
                         {selectedAnalyticsCard.valueHe !== undefined && (
                           <span
-                            className="px-2 py-0.5 rounded-full bg-white/10 text-xs font-black text-white tabular-nums shrink-0"
-                            style={{ border: `1px solid ${selectedAnalyticsCard.accentHex}66` }}
+                            className="px-2 py-0.5 rounded-full bg-slate-900/10 text-xs font-black text-slate-950 tabular-nums shrink-0"
+                            style={{ border: `1px solid ${selectedAnalyticsCard.accentHex}88` }}
                           >
                             {selectedAnalyticsCard.valueHe}
                           </span>
+                        )}
+                        {selectedAnalyticsCard.id === 'stat_income_total' && (
+                          <button
+                            type="button"
+                            disabled={analyticsAiLoading}
+                            onClick={async () => {
+                              setAnalyticsAiLoading(true);
+                              try {
+                                const r = await fetch(`/api/sync-kesher-receipts?tenantId=${encodeURIComponent(tenantId)}`, {
+                                  method: 'POST',
+                                });
+                                const j = r.ok ? await r.json() : null;
+                                if (j?.syncedCount > 0) {
+                                  setAnalyticsAiAnswer(`סונכרנו ${j.syncedCount} קבלות מקשר בהצלחה!`);
+                                } else {
+                                  setAnalyticsAiAnswer('הנתונים מול קשר מעודכנים.');
+                                }
+                              } catch {
+                                setAnalyticsAiAnswer('לא הצלחתי לסנכרן מול קשר כרגע.');
+                              } finally {
+                                setAnalyticsAiLoading(false);
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-slate-900/10 hover:bg-slate-900/20 border border-slate-900/20 text-[10px] font-extrabold text-slate-900 transition cursor-pointer shrink-0 disabled:opacity-50"
+                            title="הפעל סנכרון קבלות מקשר"
+                          >
+                            {analyticsAiLoading ? 'מסנכרן...' : 'סנכרן מקשר'}
+                          </button>
                         )}
                       </div>
                       <button
@@ -1295,7 +1363,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                           setAnalyticsAiAnswer(null);
                           setAnalyticsQuestion('');
                         }}
-                        className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer shrink-0"
+                        className="p-1 rounded-lg text-slate-700 hover:text-slate-950 hover:bg-slate-900/10 cursor-pointer shrink-0"
                         title="סגור"
                       >
                         <X className="w-4 h-4" />
@@ -1305,15 +1373,15 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                     {/* Summarized Data Rows OR Full Detail View for a Selected Completed Row */}
                     <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pl-0.5">
                       {selectedDetailRow ? (
-                        <div className="rounded-xl bg-white/[0.06] border border-cyan-400/35 p-3 space-y-2.5 text-right">
+                        <div className="rounded-xl bg-white/65 border border-slate-900/15 p-3 space-y-2.5 text-right">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-black text-cyan-200">
+                            <span className="text-[11px] font-black text-slate-900">
                               פרטי הנתון שנשמר
                             </span>
                             <button
                               type="button"
                               onClick={() => setSelectedDetailRow(null)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white transition cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900/10 hover:bg-slate-900/20 text-[10px] font-bold text-slate-900 transition cursor-pointer"
                             >
                               <span>חזרה לרשימה</span>
                               <ArrowLeft className="w-3 h-3" />
@@ -1321,34 +1389,67 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                           </div>
 
                           <div className="space-y-1">
-                            <div className="text-xs sm:text-sm font-black text-white leading-snug">
+                            <div className="text-xs sm:text-sm font-black text-slate-950 leading-snug">
                               {selectedDetailRow.titleHe}
                             </div>
                             {selectedDetailRow.badgeHe && (
-                              <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 border border-emerald-400/40 text-emerald-200">
+                              <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-900/15 border border-emerald-800/30 text-emerald-950">
                                 {selectedDetailRow.badgeHe}
                               </span>
                             )}
                           </div>
 
                           {selectedDetailRow.metaHe && (
-                            <div className="rounded-lg bg-slate-950/60 border border-white/10 p-2.5 text-xs text-slate-200 leading-relaxed whitespace-pre-line">
+                            <div className="rounded-lg bg-white/70 border border-slate-900/15 p-2.5 text-xs font-medium text-slate-800 leading-relaxed whitespace-pre-line">
                               {selectedDetailRow.metaHe}
                             </div>
                           )}
 
                           <div className="flex flex-wrap items-center gap-2 pt-1">
-                            {selectedDetailRow.url && (
+                            {selectedDetailRow.url ? (
                               <a
                                 href={selectedDetailRow.url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-[11px] font-black transition"
+                                download
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-black transition"
                               >
                                 <ExternalLink className="w-3.5 h-3.5" />
-                                <span>פתח מסמך / קישור</span>
+                                <span>הורד / פתח קבלה (PDF)</span>
                               </a>
-                            )}
+                            ) : (selectedAnalyticsCard.id === 'stat_income_total' || selectedDetailRow.titleHe.includes('קבלה') || selectedDetailRow.titleHe.includes('עסקה')) ? (
+                              <button
+                                type="button"
+                                disabled={analyticsAiLoading}
+                                onClick={async () => {
+                                  setAnalyticsAiLoading(true);
+                                  try {
+                                    const numMatch = selectedDetailRow.titleHe.match(/#([^\s—]+)/);
+                                    const targetNum = numMatch?.[1]?.trim() || '';
+                                    const resp = await fetch(
+                                      `/api/sync-kesher-receipts?tenantId=${encodeURIComponent(tenantId)}&docNumber=${encodeURIComponent(targetNum)}`,
+                                      { method: 'POST' }
+                                    );
+                                    const j = resp.ok ? await resp.json() : null;
+                                    const foundUrl = String(j?.docUrl || '').trim();
+                                    if (foundUrl) {
+                                      setSelectedDetailRow({ ...selectedDetailRow, url: foundUrl });
+                                      window.open(foundUrl, '_blank', 'noreferrer');
+                                    } else {
+                                      setAnalyticsAiAnswer('קישור הקבלה עדיין לא זמין בשרתי קשר. ניתן לנסות שוב בעוד רגע.');
+                                    }
+                                  } catch {
+                                    setAnalyticsAiAnswer('לא הצלחתי למשוך את הקבלה מקשר כרגע.');
+                                  } finally {
+                                    setAnalyticsAiLoading(false);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>{analyticsAiLoading ? 'מושך מקשר...' : 'משוך והורד קבלה מקשר'}</span>
+                              </button>
+                            ) : null}
                             {(() => {
                               const rerunAction = selectedDetailRow.actionId
                                 ? resolvedQuickActions.find((a) => a.id === selectedDetailRow.actionId) ||
@@ -1359,7 +1460,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleQuickActionClick(rerunAction)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-slate-200 transition cursor-pointer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/10 hover:bg-slate-900/20 border border-slate-900/20 text-[11px] font-bold text-slate-900 transition cursor-pointer"
                                 >
                                   <span>הפעל פעולה חדשה מסוג זה</span>
                                 </button>
@@ -1375,6 +1476,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                             : undefined;
                           const isCompletedOrDataRow =
                             selectedAnalyticsCard.id === 'completed_actions' ||
+                            selectedAnalyticsCard.id.startsWith('stat_') ||
                             (typeof row.progressPct === 'number' && row.progressPct >= 100) ||
                             Boolean(row.badgeHe?.includes('הושלם')) ||
                             !targetAction;
@@ -1383,20 +1485,14 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                             <>
                               <div className="flex items-center justify-between gap-2 w-full">
                                 <div className="min-w-0 flex-1 text-right">
-                                  <div className="text-xs font-bold text-white truncate">{row.titleHe}</div>
+                                  <div className="text-xs font-bold text-slate-950 truncate">{row.titleHe}</div>
                                   {row.metaHe && (
-                                    <div className="text-[10px] text-slate-400 truncate mt-0.5">{row.metaHe}</div>
+                                    <div className="text-[10px] font-medium text-slate-700 truncate mt-0.5">{row.metaHe}</div>
                                   )}
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   {row.badgeHe && (
-                                    <span
-                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums inline-flex items-center gap-1 ${
-                                        targetAction || isCompletedOrDataRow
-                                          ? 'bg-amber-400/15 border border-amber-300/35 text-amber-200'
-                                          : 'bg-white/10 text-amber-200'
-                                      }`}
-                                    >
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums inline-flex items-center gap-1 bg-slate-900/10 border border-slate-900/15 text-slate-900">
                                       <span>{row.badgeHe}</span>
                                       {(targetAction || isCompletedOrDataRow) && (
                                         <ArrowLeft className="w-2.5 h-2.5" />
@@ -1409,7 +1505,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                                       target="_blank"
                                       rel="noreferrer"
                                       onClick={(e) => e.stopPropagation()}
-                                      className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-cyan-200 transition"
+                                      className="p-1 rounded-lg bg-slate-900/10 hover:bg-slate-900/20 text-slate-900 transition"
                                       title="פתח מסמך"
                                     >
                                       <ExternalLink className="w-3.5 h-3.5" />
@@ -1418,14 +1514,14 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                                 </div>
                               </div>
                               {typeof row.progressPct === 'number' && (
-                                <div className="w-full h-1 rounded-full bg-white/10 overflow-hidden mt-1.5">
+                                <div className="w-full h-1 rounded-full bg-slate-900/15 overflow-hidden mt-1.5">
                                   <div
                                     className="h-full rounded-full transition-all"
                                     style={{
                                       width: `${row.progressPct}%`,
                                       backgroundColor:
                                         row.progressPct >= 100
-                                          ? '#34d399'
+                                          ? '#059669'
                                           : selectedAnalyticsCard.accentHex,
                                     }}
                                   />
@@ -1440,7 +1536,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                                 key={row.id}
                                 type="button"
                                 onClick={() => setSelectedDetailRow(row)}
-                                className="w-full text-right rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/12 hover:border-cyan-300/45 px-3 py-2 flex flex-col transition cursor-pointer"
+                                className="w-full text-right rounded-xl bg-white/60 hover:bg-white/85 border border-slate-900/15 px-3 py-2 flex flex-col transition cursor-pointer"
                               >
                                 {rowContent}
                               </button>
@@ -1453,7 +1549,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                                 key={row.id}
                                 type="button"
                                 onClick={() => handleQuickActionClick(targetAction)}
-                                className="w-full text-right rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/12 hover:border-amber-300/45 px-3 py-2 flex flex-col transition cursor-pointer"
+                                className="w-full text-right rounded-xl bg-white/60 hover:bg-white/85 border border-slate-900/15 px-3 py-2 flex flex-col transition cursor-pointer"
                               >
                                 {rowContent}
                               </button>
@@ -1463,23 +1559,23 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                           return (
                             <div
                               key={row.id}
-                              className="rounded-xl bg-white/[0.04] border border-white/10 px-3 py-2 flex flex-col"
+                              className="rounded-xl bg-white/55 border border-slate-900/10 px-3 py-2 flex flex-col"
                             >
                               {rowContent}
                             </div>
                           );
                         })
                       ) : (
-                        <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 text-center text-[11px] text-slate-300">
+                        <div className="rounded-xl bg-white/55 border border-slate-900/15 p-3 text-center text-[11px] font-medium text-slate-700">
                           אין עדיין רשומות בקטגוריה זו — אפשר להתחיל מנתיב הפעולות במשרד.
                         </div>
                       )}
 
                       {/* Gemini Analytics Insight Box */}
                       {(analyticsAiLoading || analyticsAiAnswer) && (
-                        <div className="rounded-xl bg-cyan-500/10 border border-cyan-400/35 p-2.5 text-xs text-slate-100 leading-relaxed whitespace-pre-line">
+                        <div className="rounded-xl bg-slate-900/10 border border-slate-900/20 p-2.5 text-xs font-medium text-slate-950 leading-relaxed whitespace-pre-line">
                           {analyticsAiLoading ? (
-                            <span className="inline-flex items-center gap-2 text-cyan-200 font-bold">
+                            <span className="inline-flex items-center gap-2 text-slate-900 font-bold">
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
                               <span>{worker.identity.nameHe} מנתח את הנתונים בג׳מיני...</span>
                             </span>
@@ -1515,7 +1611,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                             setAnalyticsAiLoading(false);
                           }
                         }}
-                        className="shrink-0 space-y-1.5 pt-1 border-t border-white/10"
+                        className="shrink-0 space-y-1.5 pt-1 border-t border-slate-900/15"
                       >
                         <div className="flex items-center gap-1.5">
                           <button
@@ -1540,7 +1636,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                                 setAnalyticsAiLoading(false);
                               }
                             }}
-                            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/40 text-[11px] font-extrabold text-amber-200 transition cursor-pointer"
+                            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-900/15 hover:bg-amber-900/25 border border-amber-900/30 text-[11px] font-extrabold text-amber-950 transition cursor-pointer"
                           >
                             <Sparkles className="w-3 h-3" />
                             <span>נתח בג׳מיני</span>
@@ -1550,12 +1646,12 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                             value={analyticsQuestion}
                             onChange={(e) => setAnalyticsQuestion(e.target.value)}
                             placeholder={`שאל את ${worker.identity.nameHe} על נתונים אלו...`}
-                            className="flex-1 min-w-0 rounded-xl bg-white/10 border border-white/15 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-300"
+                            className="flex-1 min-w-0 rounded-xl bg-white/70 border border-slate-900/20 px-2.5 py-1.5 text-xs text-slate-950 placeholder:text-slate-600 focus:outline-none focus:border-slate-900"
                           />
                           <button
                             type="submit"
                             disabled={!analyticsQuestion.trim() || analyticsAiLoading}
-                            className="p-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:opacity-40 text-slate-950 transition cursor-pointer shrink-0"
+                            className="p-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white transition cursor-pointer shrink-0"
                             title="שלח שאלה"
                           >
                             <Send className="w-3.5 h-3.5" />
@@ -1566,15 +1662,15 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                   </div>
                 ) : (
                   <WorkerOfficeCardDeck
-                    items={tenantAnalyticsCards.map((card) => ({
-                      ...card,
-                      onClick: () => {
-                        setSelectedAnalyticsCard(card);
-                        setSelectedDetailRow(null);
-                        setAnalyticsAiAnswer(null);
-                        setAnalyticsQuestion('');
-                      },
-                    }))}
+                    key={`${officeTrack}-${worker.workerId}`}
+                    expandable
+                    items={tenantAnalyticsCards}
+                    onOpenFullList={(card, row) => {
+                      setSelectedAnalyticsCard(card);
+                      setSelectedDetailRow(row || null);
+                      setAnalyticsAiAnswer(null);
+                      setAnalyticsQuestion('');
+                    }}
                   />
                 )}
               </>
@@ -1697,6 +1793,58 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                 <span className="text-[11px] font-bold opacity-80">(₪{worker.commercial.monthlyPriceILS}/חודש)</span>
               </button>
             )}
+            </div>
+
+            {/* Always-Visible Smart Text & Navigation Capsule */}
+            <form
+              onSubmit={handleAskSubmit}
+              className="pointer-events-auto shrink-0 w-full rounded-full bg-[#060e1a]/95 border border-amber-300/45 backdrop-blur-xl px-2.5 py-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.75)] flex items-center gap-2"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (isListening) {
+                    try {
+                      recognitionRef.current?.stop();
+                    } catch {}
+                    setIsListening(false);
+                  } else {
+                    startVoiceRecognition();
+                  }
+                }}
+                className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                  isListening
+                    ? 'bg-cyan-500/25 ring-2 ring-cyan-400 animate-pulse'
+                    : 'bg-white/10 hover:bg-white/20 text-amber-300'
+                }`}
+                title={isListening ? 'עצור הקלטה' : 'דיבור קולי'}
+              >
+                <img
+                  src="/kosworkers/mic-nobg.png"
+                  alt="מיקרופון"
+                  className="w-4 h-4 object-contain"
+                />
+              </button>
+              <input
+                type="text"
+                value={questionText}
+                onChange={(e) => setQuestionText(e.target.value)}
+                placeholder={
+                  isListening
+                    ? 'מקשיב לך בעברית...'
+                    : `שאל את ${worker.identity.nameHe} או נווט (נתונים / פעולות / הכנסות)...`
+                }
+                className="flex-1 bg-transparent border-0 focus:outline-none text-xs text-white placeholder:text-slate-400 min-w-0"
+              />
+              <button
+                type="submit"
+                disabled={isProcessing || !questionText.trim()}
+                className="p-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 transition disabled:opacity-40 shrink-0 cursor-pointer"
+                title="שלח"
+              >
+                {isProcessing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              </button>
+            </form>
           </div>
         )}
 

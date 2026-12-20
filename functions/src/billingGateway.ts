@@ -974,6 +974,70 @@ export async function onboardYonySubdomainTenant(
       updatedAtIso: nowIso,
     };
     tx.set(rosterRef, initialRoster);
+
+    // Seed starter home page in KosWebAi so every new onboarding tenant has an immediate live site
+    const homePageRef = db
+      .collection('tenants')
+      .doc(subdomain)
+      .collection('kos_web_ai_documents')
+      .doc('home');
+    tx.set(homePageRef, {
+      pageId: 'home',
+      slug: 'home',
+      shortSlug: 'home',
+      pageTitle: companyName,
+      description: `הבית הדיגיטלי של ${companyName}`,
+      published: true,
+      isHomePage: true,
+      category: 'עמוד הבית',
+      sectionOrder: ['hero-1', 'services-1', 'contact-1'],
+      sections: {
+        'hero-1': {
+          id: 'hero-1',
+          type: 'hero',
+          visible: true,
+          anchorId: 'hero',
+          layout: 'split-modern',
+          title: companyName,
+          headline: companyName,
+          subtitle: `ברוכים הבאים לבית הדיגיטלי של ${companyName}`,
+          ctaText: 'השאירו פרטים',
+          ctaUrl: '#contact',
+        },
+        'services-1': {
+          id: 'services-1',
+          type: 'services',
+          visible: true,
+          anchorId: 'services',
+          layout: 'grid-3',
+          title: 'השירותים שלנו',
+          subtitle: 'פתרונות מותאמים אישית',
+          items: [{ id: 'srv_1', title: 'ייעוץ וליווי אישי', description: `שירות מקצועי מבית ${companyName}` }],
+        },
+        'contact-1': {
+          id: 'contact-1',
+          type: 'contact',
+          visible: true,
+          anchorId: 'contact',
+          title: 'השאירו פרטים ונחזור אליכם',
+          subtitle: 'נשמח לעמוד לשירותכם',
+          submitButtonText: 'שליחה',
+        },
+      },
+      globalSettings: {
+        theme: 'standard',
+        primaryColor: '#6366f1',
+        secondaryColor: '#0ea5e9',
+        backgroundColor: '#ffffff',
+        textColor: '#0f172a',
+        fontFamily: 'Heebo',
+        companyName,
+        hideHeader: false,
+      },
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      createdBy: 'SO Yony Onboarding',
+    });
   });
 
   const chatId = normalizeTelToChatId(ownerPhone);

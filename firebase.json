@@ -67,6 +67,10 @@
         "function": "kesherProxy"
       },
       {
+        "source": "/api/sync-kesher-receipts",
+        "function": "syncKesherReceiptsNow"
+      },
+      {
         "source": "/api/nedarim-proxy",
         "function": "nedarimProxy"
       },

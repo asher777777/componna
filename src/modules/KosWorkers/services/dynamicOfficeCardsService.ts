@@ -1,4 +1,5 @@
 import { collection, getDocs, limit, query, type Firestore } from 'firebase/firestore';
+import { getAuth } from 'firebase/auth';
 import type { WorkerBundleDTO, WorkerQuickActionDTO } from '../types/kosWorkers.types';
 import type { TenantDataGapItem, WorkerActionUsageRecord } from './workerUsageAndGapsService';
 import type { WorkerUserProfile } from './workerUserProfileService';
@@ -284,6 +285,8 @@ export async function fetchTenantWorkerAnalyticsCards(params: {
   let accountingDocs: any[] = [];
   let paymentRequestDocs: any[] = [];
   let kesherTxDocs: any[] = [];
+  let liveKesherTxList: any[] = [];
+  let checkReminderDocs: any[] = [];
 
   if (db && tenantId) {
     const safeCount = async (collName: string) => {
@@ -305,21 +308,84 @@ export async function fetchTenantWorkerAnalyticsCards(params: {
       }
     };
 
-    const [mediaDocs, businessExpenseDocs, legacyExpenseDocs, loadedAccountingDocs, loadedPaymentRequestDocs, loadedKesherTxDocs, tenantContactDocs, rootContactDocs, pageDocs, loadedFormDocs] = await Promise.all([
+    const [mediaDocs, businessExpenseDocs, legacyExpenseDocs, loadedAccountingDocs, loadedPaymentRequestDocs, loadedKesherTxDocs, tenantContactDocs, rootContactDocs, pageDocs, loadedFormDocs, loadedCheckReminderDocs] = await Promise.all([
       safeCount('media_items'),
       isFinanceWorker ? safeCount('business_expenses') : Promise.resolve([]),
       isFinanceWorker ? safeCount('expenses') : Promise.resolve([]),
       isFinanceWorker ? safeCount('accounting_documents') : Promise.resolve([]),
       isFinanceWorker ? safeCount('payment_requests') : Promise.resolve([]),
       isFinanceWorker ? safeCount('kesher_transactions') : Promise.resolve([]),
-      !isFinanceWorker ? safeCount('contacts') : Promise.resolve([]),
-      !isFinanceWorker ? safeRootContacts() : Promise.resolve([]),
+      safeCount('contacts'),
+      safeRootContacts(),
       !isFinanceWorker ? safeCount('pages') : Promise.resolve([]),
       !isFinanceWorker ? safeCount('mod_forms') : Promise.resolve([]),
+      isFinanceWorker ? safeCount('check_deposit_reminders') : Promise.resolve([]),
     ]);
     accountingDocs = loadedAccountingDocs;
     paymentRequestDocs = loadedPaymentRequestDocs;
     kesherTxDocs = loadedKesherTxDocs;
+    checkReminderDocs = loadedCheckReminderDocs;
+
+    if (isFinanceWorker) {
+      try {
+        const now = new Date();
+        const sixtyDaysAgo = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000);
+        const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+        const fmt = (d: Date) =>
+          `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+        let idToken = '';
+        try {
+          const auth = getAuth();
+          if (auth.currentUser) idToken = await auth.currentUser.getIdToken();
+        } catch {}
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+        const kResp = await fetch(
+          `/api/kesher-proxy?target=connect&tenantId=${encodeURIComponent(tenantId)}`,
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              Json: {
+                func: 'GetTrans',
+                format: 'json',
+                fromDate: fmt(sixtyDaysAgo),
+                toDate: fmt(tomorrow),
+                TranType: 0,
+                isAll: true,
+              },
+              format: 'json',
+            }),
+          }
+        );
+        if (kResp.ok) {
+          const kData = await kResp.json();
+          const extractList = (obj: any): any[] => {
+            if (!obj) return [];
+            if (typeof obj === 'string') {
+              const t = obj.trim();
+              if (t.startsWith('[') || t.startsWith('{')) {
+                try { return extractList(JSON.parse(t)); } catch { return []; }
+              }
+              return [];
+            }
+            if (Array.isArray(obj)) return obj.filter((x) => x && typeof x === 'object');
+            for (const f of ['Data', 'data', 'GetTransResult', 'Result', 'd']) {
+              if (typeof obj[f] === 'string' && obj[f].trim().length > 1) {
+                const res = extractList(obj[f]);
+                if (res.length > 0) return res;
+              }
+            }
+            for (const cand of [obj.GetTransResult, obj.Result, obj.d, obj.Transaction, obj.Transactions, obj.Table, obj.Rows, obj.data, obj.Data]) {
+              if (Array.isArray(cand) && cand.length > 0) return cand;
+              if (cand && typeof cand === 'object' && (cand.DocNumber || cand.TransactionId || cand.Total || cand.Amount)) return [cand];
+            }
+            return [];
+          };
+          liveKesherTxList = extractList(kData);
+        }
+      } catch {}
+    }
     const seenExpenseIds = new Set<string>();
     const expenseDocs = [...businessExpenseDocs, ...legacyExpenseDocs].filter((d) => {
       if (seenExpenseIds.has(d.id)) return false;
@@ -512,7 +578,13 @@ export async function fetchTenantWorkerAnalyticsCards(params: {
 
   const financeDocRows: OfficeDeckDetailRow[] = isFinanceWorker
     ? [
-        ...accountingDocs.slice(0, 10).map((d) => {
+        ...accountingDocs
+          .filter((d) => {
+            const data = d.data();
+            return data?.status !== 'issued_draft' && !String(data?.docNumber || '').startsWith('KOS-');
+          })
+          .slice(0, 10)
+          .map((d) => {
           const data = d.data();
           const url =
             typeof data?.docUrl === 'string' && data.docUrl
@@ -579,34 +651,234 @@ export async function fetchTenantWorkerAnalyticsCards(params: {
   const realCompletedCount = realCompletedRows.length || completedCount;
 
   if (isFinanceWorker) {
+    // 1. Income (הכנסות) — deduplicated across accounting_documents + kesher_transactions
+    let incomeTotal = 0;
+    const seenIncomeKeys = new Set<string>();
+    const incomeRows: OfficeDeckDetailRow[] = [];
+
+    for (const d of accountingDocs) {
+      const data = d.data() as Record<string, any>;
+      // Skip legacy dummy draft receipts (KOS-2026-...)
+      if (data?.status === 'issued_draft' || String(data?.docNumber || '').startsWith('KOS-')) {
+        continue;
+      }
+      const amt = Number(data?.amountILS || 0);
+      const docNum = String(data?.docNumber || data?.kesherTransactionId || d.id).trim();
+      if (docNum) seenIncomeKeys.add(docNum);
+      if (Number.isFinite(amt) && amt > 0) incomeTotal += amt;
+      let url =
+        typeof data?.docUrl === 'string' && data.docUrl
+          ? data.docUrl
+          : typeof data?.receiptUrl === 'string' && data.receiptUrl
+            ? data.receiptUrl
+            : undefined;
+      if (!url && docNum && liveKesherTxList.length > 0) {
+        const matchedLive = liveKesherTxList.find((tx) => {
+          const ids = [tx?.DocNumber, tx?.ReceiptNumber, tx?.TransactionId, tx?.NumTransaction, tx?.Id].map((v) =>
+            String(v || '').trim()
+          );
+          return ids.includes(docNum);
+        });
+        if (matchedLive) {
+          url =
+            String(
+              matchedLive?.DocumentsDetails?.DocumentDetails?.[0]?.PdfLink ||
+                matchedLive?.DocumentsDetails?.DocumentDetails?.[0]?.PdfLinkCopy ||
+                matchedLive?.CopyDoc ||
+                matchedLive?.DocUrl ||
+                matchedLive?.Url ||
+                matchedLive?.PdfLink ||
+                ''
+            ).trim() || undefined;
+        }
+      }
+      incomeRows.push({
+        id: `inc_acct_${d.id}`,
+        actionId: 'qa_sarit_receipt_issue',
+        titleHe: `${String(data?.docTypeHe || 'קבלה')} #${docNum} — ${String(data?.clientNameHe || 'לקוח')}`,
+        metaHe: [data?.paymentMethodHe, data?.descriptionHe].filter(Boolean).join(' · ') || undefined,
+        badgeHe: `₪${amt.toLocaleString('he-IL')}`,
+        ...(url ? { url } : {}),
+      });
+    }
+
+    for (const d of kesherTxDocs) {
+      const data = d.data() as Record<string, any>;
+      const txKey = String(data?.transactionId || d.id).trim();
+      if (txKey && seenIncomeKeys.has(txKey)) continue;
+      if (txKey) seenIncomeKeys.add(txKey);
+      const amt = Number(data?.amount || 0);
+      if (Number.isFinite(amt) && amt > 0) incomeTotal += amt;
+      const url = typeof data?.receiptUrl === 'string' && data.receiptUrl ? data.receiptUrl : undefined;
+      incomeRows.push({
+        id: `inc_kesher_${d.id}`,
+        actionId: 'qa_sarit_kesher_funnel',
+        titleHe: `עסקה #${txKey} — ${String(data?.clientName || 'לקוח')}`,
+        metaHe: String(data?.paymentMethod || 'קשר'),
+        badgeHe: `₪${amt.toLocaleString('he-IL')}`,
+        ...(url ? { url } : {}),
+      });
+    }
+
+    for (const tx of liveKesherTxList) {
+      const txKey = String(tx?.DocNumber || tx?.ReceiptNumber || tx?.TransactionId || tx?.NumTransaction || tx?.Id || '').trim();
+      if (!txKey || seenIncomeKeys.has(txKey)) continue;
+      seenIncomeKeys.add(txKey);
+      const rawTotal = Number(tx?.Total || tx?.Amount || 0);
+      const amt = rawTotal > 0 ? (rawTotal >= 100 && !tx?.Amount ? rawTotal / 100 : rawTotal) : 0;
+      if (Number.isFinite(amt) && amt > 0) incomeTotal += amt;
+      const client =
+        [tx?.FirstName, tx?.LastName].filter(Boolean).join(' ').trim() ||
+        String(tx?.ClientName || tx?.CompanyName || 'לקוח');
+      const url =
+        String(
+          tx?.DocumentsDetails?.DocumentDetails?.[0]?.PdfLink ||
+            tx?.DocumentsDetails?.DocumentDetails?.[0]?.PdfLinkCopy ||
+            tx?.CopyDoc ||
+            tx?.DocUrl ||
+            tx?.Url ||
+            tx?.PdfLink ||
+            ''
+        ).trim() || undefined;
+      incomeRows.push({
+        id: `inc_live_${txKey}`,
+        actionId: 'qa_sarit_kesher_funnel',
+        titleHe: `קשר #${txKey} — ${client}`,
+        metaHe: [tx?.ChargeOptionType || 'קשר חי', tx?.Comment].filter(Boolean).join(' · '),
+        badgeHe: `₪${amt.toLocaleString('he-IL')}`,
+        ...(url ? { url } : {}),
+      });
+    }
+
+    // 2. Suppliers (ספקים) — aggregated from expenses
+    const supplierMap = new Map<string, { name: string; total: number; count: number; latestUrl?: string }>();
+    for (const row of expenseRows) {
+      const sName = row.titleHe || 'ספק כללי';
+      const amtMatch = Number(String(row.badgeHe || '').replace(/[^\d.]/g, '')) || 0;
+      const prev = supplierMap.get(sName) || { name: sName, total: 0, count: 0 };
+      prev.total += amtMatch;
+      prev.count += 1;
+      if (!prev.latestUrl && row.url) prev.latestUrl = row.url;
+      supplierMap.set(sName, prev);
+    }
+    const supplierRows: OfficeDeckDetailRow[] = Array.from(supplierMap.values())
+      .sort((a, b) => b.total - a.total)
+      .map((s, idx) => ({
+        id: `sup_${idx}_${s.name}`,
+        actionId: 'qa_sarit_expenses_suppliers',
+        titleHe: s.name,
+        metaHe: `${s.count} חשבוניות / תנועות`,
+        badgeHe: s.total > 0 ? `₪${s.total.toLocaleString('he-IL')}` : `${s.count}×`,
+        ...(s.latestUrl ? { url: s.latestUrl } : {}),
+      }));
+
+    // 3. Growth & Positive Progress (נתון חיובי: אינטראקציות חיוביות, לידים, הכנסות)
+    const leadsCount = contactRows.filter((c) => {
+      const b = String(c.badgeHe || '').toLowerCase();
+      return b.includes('ליד') || b.includes('lead') || b.includes('חדש') || b.includes('פעיל');
+    }).length;
+    const positiveCount = incomeRows.length + contactsCount + realCompletedCount;
+    const growthRows: OfficeDeckDetailRow[] = [
+      {
+        id: 'growth_income',
+        actionId: 'qa_sarit_receipt_issue',
+        titleHe: `הכנסות מתועדות (${incomeRows.length} מסמכים)`,
+        metaHe: 'קבלות ועסקאות שאושרו',
+        badgeHe: `₪${incomeTotal.toLocaleString('he-IL')}`,
+        progressPct: incomeRows.length > 0 ? 100 : 15,
+      },
+      {
+        id: 'growth_contacts',
+        titleHe: `אנשי קשר ולידים ב-CRM (${contactsCount})`,
+        metaHe: leadsCount > 0 ? `${leadsCount} לידים פעילים במעקב` : 'מאגר לקוחות פעיל',
+        badgeHe: `${contactsCount} אנשי קשר`,
+        progressPct: contactsCount > 0 ? 100 : 20,
+      },
+      {
+        id: 'growth_actions',
+        titleHe: `פעולות שהושלמו אצל שרית (${realCompletedCount})`,
+        metaHe: 'אינטראקציות והפקות מוצלחות',
+        badgeHe: `${realCompletedCount} הושלמו`,
+        progressPct: realCompletedCount > 0 ? 100 : 10,
+      },
+      {
+        id: 'growth_cloud',
+        titleHe: `מסמכים שמורים ב-KosCloud (${mediaCount})`,
+        metaHe: 'ארכיון חשבוניות וקבלות',
+        badgeHe: `${mediaCount} קבצים`,
+        progressPct: mediaCount > 0 ? 100 : 15,
+      },
+      ...incomeRows.slice(0, 3),
+    ];
+
+    // 4. Needs Strengthening (מה שדורש התחזקות)
+    const pendingCheckRows: OfficeDeckDetailRow[] = (checkReminderDocs || [])
+      .filter((d) => (d.data() as Record<string, any>)?.status === 'pending')
+      .map((d) => {
+        const data = d.data() as Record<string, any>;
+        return {
+          id: `chk_${d.id}`,
+          actionId: 'qa_sarit_receipt_issue',
+          titleHe: `הפקדת צ׳ק #${String(data?.checkNumber || '')} — ${String(data?.clientName || 'לקוח')}`,
+          metaHe: data?.dueDate ? `פירעון: ${data.dueDate}` : 'ממתין להפקדה',
+          badgeHe: `₪${Number(data?.amountILS || 0).toLocaleString('he-IL')}`,
+        };
+      });
+
+    const attentionRows: OfficeDeckDetailRow[] = [
+      ...unpaidRows,
+      ...pendingCheckRows,
+      ...unstartedActionRows,
+    ];
+    const attentionCount = unpaidCount + pendingCheckRows.length + unstartedActionRows.length;
+
+    // Exact 2x3 RTL layout:
+    // Row 1: Right = הכנסות | Left = הוצאות
+    // Row 2: Right = אנשי קשר | Left = ספקים
+    // Row 3: Right = התקדמות וצמיחה | Left = דורש התחזקות
     return [
+      {
+        id: 'stat_income_total',
+        titleHe: `הכנסות (${incomeRows.length})`,
+        valueHe: `₪${incomeTotal.toLocaleString('he-IL')}`,
+        accentHex: '#10b981',
+        detailRows: incomeRows,
+      },
       {
         id: 'stat_expenses_total',
         titleHe: `הוצאות (${expensesCount})`,
         valueHe: `₪${expensesTotal.toLocaleString('he-IL')}`,
+        accentHex: '#f59e0b',
+        detailRows: expenseRows,
+      },
+      {
+        id: 'stat_crm_contacts',
+        titleHe: 'אנשי קשר',
+        valueHe: String(contactsCount),
         accentHex: secondary,
-        detailRows: expenseRows.slice(0, 12),
+        detailRows: contactRows,
       },
       {
-        id: 'stat_unpaid',
-        titleHe: 'ממתינות לתשלום',
-        valueHe: String(unpaidCount),
-        accentHex: accent,
-        detailRows: unpaidRows.slice(0, 12),
-      },
-      {
-        id: 'stat_cloud_docs',
-        titleHe: 'מסמכים ב-KosCloud',
-        valueHe: String(mediaCount),
+        id: 'stat_suppliers',
+        titleHe: 'ספקים',
+        valueHe: String(supplierRows.length),
         accentHex: primary,
-        detailRows: mediaRows,
+        detailRows: supplierRows,
       },
       {
-        id: 'stat_completed',
-        titleHe: 'פעולות שבוצעו',
-        valueHe: String(realCompletedCount),
-        accentHex: secondary,
-        detailRows: actionRows,
+        id: 'stat_growth_positive',
+        titleHe: 'התקדמות וצמיחה',
+        valueHe: String(positiveCount),
+        accentHex: '#34d399',
+        detailRows: growthRows,
+      },
+      {
+        id: 'stat_needs_attention',
+        titleHe: 'דורש התחזקות',
+        valueHe: String(attentionCount),
+        hasDot: attentionCount > 0,
+        accentHex: '#fb7185',
+        detailRows: attentionRows,
       },
     ];
   }

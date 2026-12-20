@@ -32,6 +32,32 @@ function isCancelCommand(clean) {
     const lower = clean.toLowerCase();
     return lower === '0' || lower === 'בטל' || lower === 'ביטול' || lower === 'סגור' || lower === 'יציאה';
 }
+async function resolveTenantBrandSummary(db, tenantId) {
+    var _a, _b, _c, _d;
+    const [kosBrandSnap, defSnap, tenantSnap] = await Promise.all([
+        db.doc(`tenants/${tenantId}/settings/kos_branding_dna`).get(),
+        db.doc(`tenants/${tenantId}/brand_dna/default`).get(),
+        db.collection('tenants').doc(tenantId).get(),
+    ]);
+    const kosBrand = kosBrandSnap.exists ? kosBrandSnap.data() : null;
+    const def = defSnap.exists ? defSnap.data() : null;
+    const tenant = tenantSnap.exists ? tenantSnap.data() : null;
+    const companyName = String(((_a = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _a === void 0 ? void 0 : _a.companyName) ||
+        (def === null || def === void 0 ? void 0 : def.brandName) ||
+        (tenant === null || tenant === void 0 ? void 0 : tenant.companyName) ||
+        (tenant === null || tenant === void 0 ? void 0 : tenant.clientName) ||
+        '').trim();
+    const slogan = String(((_b = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _b === void 0 ? void 0 : _b.slogan) || (def === null || def === void 0 ? void 0 : def.taglineHe) || '').trim();
+    const uvp = String(((_c = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.audience) === null || _c === void 0 ? void 0 : _c.mainUvp) || ((_d = def === null || def === void 0 ? void 0 : def.keyMessagesHe) === null || _d === void 0 ? void 0 : _d[0]) || '').trim();
+    const tone = String((kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.toneOfVoiceHe) || (def === null || def === void 0 ? void 0 : def.toneOfVoiceHe) || '').trim();
+    const parts = [slogan, uvp, tone].filter(Boolean);
+    const hasBrand = Boolean(kosBrand || def || (companyName && companyName !== tenantId));
+    return {
+        hasBrand,
+        companyName: companyName || tenantId,
+        contextHint: parts.slice(0, 2).join(' | '),
+    };
+}
 function isBackToMenuCommand(clean) {
     const lower = clean.toLowerCase();
     return lower === 'תפריט' || lower === 'ראשי' || lower === 'תפריט ראשי';
@@ -73,7 +99,7 @@ function buildDataMenuText() {
     ].join('\n');
 }
 async function handleWhatsAppYonyBot(input) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p;
     const cleanText = normalizeInput(input.messageText);
     const reply = async (text) => {
         await (0, whatsappFlyerLanding_1.sendGreenApiText)(input.greenApiInstanceId, input.greenApiToken, input.targetChatId, text);
@@ -102,6 +128,15 @@ async function handleWhatsAppYonyBot(input) {
     };
     // Trigger Entry
     if (isTrigger) {
+        if (input.preselectedTenantId) {
+            await sessionRef.set({
+                stage: 'main_menu',
+                tenantId: input.preselectedTenantId,
+                updatedAtMs: Date.now(),
+            });
+            await reply(buildMainMenuText(input.senderName, input.preselectedTenantId));
+            return true;
+        }
         const scope = await (0, whatsappFlyerLanding_1.resolveSenderTenantScope)(input.db, input.normPhone, input.apiKeys);
         if (scope.tenants.length > 1) {
             const mapped = scope.tenants.map((t) => ({ id: t.id, label: t.label }));
@@ -182,6 +217,25 @@ async function handleWhatsAppYonyBot(input) {
             return true;
         }
         if (cleanText === '2') {
+            const brand = await resolveTenantBrandSummary(input.db, resolvedTenant);
+            if (brand.hasBrand) {
+                const prefilled = brand.contextHint
+                    ? `${brand.companyName} (${brand.contextHint})`
+                    : brand.companyName;
+                await saveSession({
+                    stage: 'action_step',
+                    actionId: 'market_research',
+                    stepIndex: 0,
+                    answers: { prefilledNiche: prefilled },
+                });
+                await reply([
+                    `בדקתי ברכיב המיתוג שלך 🔍 — העסק הרשום הוא *${brand.companyName}*${brand.contextHint ? `\n(${brand.contextHint})` : ''}.`,
+                    '',
+                    'רוצה שאפיק עכשיו דוח מחקר שוק ומתחרים על התחום הזה?',
+                    'שלח *1* להרצה מיידית על נתוני המיתוג, או הקלד תת-תחום / מיקוד ספציפי שתרצה לחקור:',
+                ].join('\n'));
+                return true;
+            }
             await saveSession({ stage: 'action_step', actionId: 'market_research', stepIndex: 0, answers: {} });
             await reply('יאללה! 🔍 באיזה *תחום או נישה* העסק פועל?');
             return true;
@@ -607,7 +661,69 @@ async function handleWhatsAppYonyBot(input) {
             if (step === 1) {
                 const styleHe = cleanText;
                 const brandName = answers.brandName || 'המותג שלך';
-                const taglineHe = `${brandName} — נוכחות מותגית חדה בסגנון ${styleHe}`;
+                // Style-aware fallback palette (never hardcode dark tech blue for spiritual/warm styles)
+                const sLower = styleHe.toLowerCase();
+                let palette = sLower.includes('רוחנ') || sLower.includes('עדין') || sLower.includes('נשמ') || sLower.includes('אור')
+                    ? { primaryHex: '#4c1d95', secondaryHex: '#7c3aed', accentHex: '#d97706' }
+                    : sLower.includes('נשי') || sLower.includes('רך') || sLower.includes('טיפוח')
+                        ? { primaryHex: '#be185d', secondaryHex: '#f43f5e', accentHex: '#fbbf24' }
+                        : sLower.includes('חם') || sLower.includes('טבע') || sLower.includes('אדמה')
+                            ? { primaryHex: '#78350f', secondaryHex: '#15803d', accentHex: '#eab308' }
+                            : { primaryHex: '#0f172a', secondaryHex: '#1e3a8a', accentHex: '#f59e0b' };
+                let taglineHe = `${brandName} — שפה מותגית מדויקת בסגנון ${styleHe}`;
+                let toneOfVoiceHe = `טון דיבור אותנטי, מעורר אמון ומותאם אישית בסגנון ${styleHe}.`;
+                let keyMessagesHe = [
+                    `${brandName} מעניקה חוויה עמוקה ומותאמת אישית בסגנון ${styleHe}.`,
+                    'חיבור אמיתי, בהירות וערך משמעותי לכל לקוח.',
+                ];
+                if (input.geminiKey) {
+                    try {
+                        const genAI = new generative_ai_1.GoogleGenerativeAI(input.geminiKey);
+                        const prompt = [
+                            `צור Brand DNA קצר בעברית עבור המותג "${brandName}" בסגנון "${styleHe}".`,
+                            'החזר JSON תקין בלבד עם השדות: taglineHe (עד 10 מילים), primaryHex, secondaryHex, accentHex (צבעי HEX שמתאימים בדיוק לסגנון המבוקש), toneOfVoiceHe (משפט אחד), keyMessagesHe (מערך של 2-3 משפטים קצרים ואותנטיים).',
+                        ].join('\n');
+                        for (const modelName of ['gemini-3.8-flash-lite', 'gemini-3.8-flash']) {
+                            try {
+                                const model = genAI.getGenerativeModel({
+                                    model: modelName,
+                                    generationConfig: {
+                                        maxOutputTokens: 280,
+                                        temperature: 0.6,
+                                        responseMimeType: 'application/json',
+                                    },
+                                });
+                                const res = await model.generateContent(prompt);
+                                const parsed = JSON.parse(res.response.text().trim());
+                                if (parsed === null || parsed === void 0 ? void 0 : parsed.taglineHe)
+                                    taglineHe = String(parsed.taglineHe).trim();
+                                if (parsed === null || parsed === void 0 ? void 0 : parsed.toneOfVoiceHe)
+                                    toneOfVoiceHe = String(parsed.toneOfVoiceHe).trim();
+                                if (Array.isArray(parsed === null || parsed === void 0 ? void 0 : parsed.keyMessagesHe) && parsed.keyMessagesHe.length > 0) {
+                                    keyMessagesHe = parsed.keyMessagesHe.map((x) => String(x).trim()).filter(Boolean).slice(0, 3);
+                                }
+                                if (/^#[0-9a-fA-F]{6}$/.test(String((parsed === null || parsed === void 0 ? void 0 : parsed.primaryHex) || ''))) {
+                                    palette = {
+                                        primaryHex: String(parsed.primaryHex),
+                                        secondaryHex: /^#[0-9a-fA-F]{6}$/.test(String((parsed === null || parsed === void 0 ? void 0 : parsed.secondaryHex) || ''))
+                                            ? String(parsed.secondaryHex)
+                                            : palette.secondaryHex,
+                                        accentHex: /^#[0-9a-fA-F]{6}$/.test(String((parsed === null || parsed === void 0 ? void 0 : parsed.accentHex) || ''))
+                                            ? String(parsed.accentHex)
+                                            : palette.accentHex,
+                                    };
+                                }
+                                break;
+                            }
+                            catch (_q) {
+                                // Fallback to next model
+                            }
+                        }
+                    }
+                    catch (_r) {
+                        // Keep style-aware fallback
+                    }
+                }
                 await (0, workerActionExecutor_1.handleExecuteWorkerAction)(input.db, {
                     tenantId: resolvedTenant,
                     workerId: 'yony_branding',
@@ -615,18 +731,16 @@ async function handleWhatsAppYonyBot(input) {
                     payload: {
                         brandName,
                         taglineHe,
-                        palette: { primaryHex: '#0f172a', secondaryHex: '#1e3a8a', accentHex: '#f59e0b' },
-                        toneOfVoiceHe: `שפה ברורה, מקצועית וממוקדת תוצאות בסגנון ${styleHe}.`,
-                        keyMessagesHe: [
-                            `${brandName} מביאה חוויית לקוח מובילה עם תוצאות מדידות.`,
-                            'שילוב של אסתטיקה, אמינות ובידול אמיתי בשוק.',
-                        ],
+                        palette,
+                        toneOfVoiceHe,
+                        keyMessagesHe,
                     },
                 });
                 await saveSession({ stage: 'actions_menu' });
                 await reply([
                     `✅ *ה-Brand DNA של ${brandName} עודכן ונשמר במשרד!*`,
                     `סלוגן: “${taglineHe}”`,
+                    `פלטת צבעים: ${palette.primaryHex} | ${palette.secondaryHex} | ${palette.accentHex}`,
                     `צפייה בסטודיו: https://${resolvedTenant}.kosun.pro/brand-dna`,
                     '',
                     '_(חזרנו לתפריט הפעולות — שלח *9* לתפריט ראשי או *0* לסגירה)_',
@@ -635,39 +749,85 @@ async function handleWhatsAppYonyBot(input) {
             }
         }
         if (session.actionId === 'market_research') {
-            const nicheHe = cleanText;
+            const usePrefilled = Boolean(answers.prefilledNiche) &&
+                (cleanText === '1' || cleanText === 'כן' || cleanText === 'אשר' || cleanText === 'המשך');
+            const nicheHe = usePrefilled ? String(answers.prefilledNiche) : cleanText;
+            let competitorsHe = [
+                {
+                    name: `שחקנים מסורתיים בתחום ${nicheHe}`,
+                    strength: 'ותק ונוכחות מוכרת',
+                    gap: 'חוויה דיגיטלית מיושנת ותגובה איטית',
+                },
+                {
+                    name: 'ספקי מחיר נמוך',
+                    strength: 'מחיר כניסה נמוך',
+                    gap: 'חוסר בידול וליווי אישי',
+                },
+            ];
+            let differentiatorsHe = [
+                `נראות מותגית מדויקת וחיבור אישי בתחום ${nicheHe}`,
+                'שקיפות מלאה וזמני תגובה מהירים',
+            ];
+            let recommendedOffersHe = ['פגישת אבחון ממוקדת', 'חבילת השקה וצמיחה'];
+            if (input.geminiKey) {
+                try {
+                    const genAI = new generative_ai_1.GoogleGenerativeAI(input.geminiKey);
+                    const prompt = [
+                        `הפק מחקר שוק תמציתי בעברית עבור: "${nicheHe}".`,
+                        'החזר JSON תקין בלבד עם: competitorsHe (מערך של 2 אובייקטים {name, strength, gap}), differentiatorsHe (מערך של 2-3 נקודות בידול חדות בעברית), recommendedOffersHe (מערך של 2 הצעות ערך/שירות מומלצות).',
+                    ].join('\n');
+                    for (const modelName of ['gemini-3.8-flash-lite', 'gemini-3.8-flash']) {
+                        try {
+                            const model = genAI.getGenerativeModel({
+                                model: modelName,
+                                generationConfig: {
+                                    maxOutputTokens: 320,
+                                    temperature: 0.5,
+                                    responseMimeType: 'application/json',
+                                },
+                            });
+                            const res = await model.generateContent(prompt);
+                            const parsed = JSON.parse(res.response.text().trim());
+                            if (Array.isArray(parsed === null || parsed === void 0 ? void 0 : parsed.competitorsHe) && parsed.competitorsHe.length > 0) {
+                                competitorsHe = parsed.competitorsHe.slice(0, 3);
+                            }
+                            if (Array.isArray(parsed === null || parsed === void 0 ? void 0 : parsed.differentiatorsHe) && parsed.differentiatorsHe.length > 0) {
+                                differentiatorsHe = parsed.differentiatorsHe.map((x) => String(x).trim()).filter(Boolean).slice(0, 3);
+                            }
+                            if (Array.isArray(parsed === null || parsed === void 0 ? void 0 : parsed.recommendedOffersHe) && parsed.recommendedOffersHe.length > 0) {
+                                recommendedOffersHe = parsed.recommendedOffersHe.map((x) => String(x).trim()).filter(Boolean).slice(0, 3);
+                            }
+                            break;
+                        }
+                        catch (_s) {
+                            // Fallback to next model
+                        }
+                    }
+                }
+                catch (_t) {
+                    // Keep fallback
+                }
+            }
             await (0, workerActionExecutor_1.handleExecuteWorkerAction)(input.db, {
                 tenantId: resolvedTenant,
                 workerId: 'yony_branding',
                 actionType: 'market_research',
                 payload: {
                     nicheHe,
-                    competitorsHe: [
-                        {
-                            name: `שחקנים מסורתיים בתחום ${nicheHe}`,
-                            strength: 'ותק ונוכחות מוכרת',
-                            gap: 'חוויה דיגיטלית מיושנת ותגובה איטית',
-                        },
-                        {
-                            name: 'ספקי מחיר נמוך',
-                            strength: 'מחיר כניסה נמוך',
-                            gap: 'חוסר בידול וליווי אישי',
-                        },
-                    ],
-                    differentiatorsHe: [
-                        `נראות פרימיום ואוטומציה חכמה בתחום ${nicheHe}`,
-                        'שקיפות מלאה וזמני תגובה מהירים',
-                    ],
-                    recommendedOffersHe: ['פגישת אבחון ממוקדת', 'חבילת השקה וצמיחה'],
+                    competitorsHe,
+                    differentiatorsHe,
+                    recommendedOffersHe,
                     summaryHe: `דוח מחקר שוק לתחום ${nicheHe}`,
                 },
             });
             await saveSession({ stage: 'actions_menu' });
             await reply([
-                `✅ *דוח מחקר השוק לתחום "${nicheHe}" הופק ונשמר במשרד!*`,
+                `✅ *דוח מחקר השוק עבור "${nicheHe}" הופק ונשמר במשרד!*`,
                 'נקודות בידול מומלצות:',
-                `• נראות פרימיום ואוטומציה חכמה בתחום ${nicheHe}`,
-                '• שקיפות מלאה וזמני תגובה מהירים',
+                ...differentiatorsHe.map((d) => `• ${d}`),
+                '',
+                'הצעות שכדאי להבליט:',
+                ...recommendedOffersHe.map((o) => `• ${o}`),
                 '',
                 '_(חזרנו לתפריט הפעולות — שלח *9* לתפריט ראשי או *0* לסגירה)_',
             ].join('\n'));
@@ -794,7 +954,7 @@ async function handleWhatsAppYonyBot(input) {
         return true;
     }
     async function buildYonyLiveDataReport(db, tenantId, kind) {
-        var _a, _b, _c, _d;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k;
         if (kind === 'views') {
             const [kosWebSnap, modPagesSnap, legacyPagesSnap, lpSnap] = await Promise.all([
                 db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').limit(25).get(),
@@ -836,20 +996,28 @@ async function handleWhatsAppYonyBot(input) {
             ].join('\n');
         }
         if (kind === 'brand_dna') {
-            const [modSnap, setSnap] = await Promise.all([
+            const [kosBrandSnap, defSnap, modSnap, setSnap] = await Promise.all([
+                db.doc(`tenants/${tenantId}/settings/kos_branding_dna`).get(),
+                db.doc(`tenants/${tenantId}/brand_dna/default`).get(),
                 db.doc(`tenants/${tenantId}/mod_brand_dna/main`).get(),
                 db.doc(`tenants/${tenantId}/settings/brand_dna`).get(),
             ]);
-            const dna = (modSnap.exists ? modSnap.data() : setSnap.exists ? setSnap.data() : null);
-            if (!dna) {
+            const kosBrand = kosBrandSnap.exists ? kosBrandSnap.data() : null;
+            const def = defSnap.exists ? defSnap.data() : null;
+            const legacy = (modSnap.exists ? modSnap.data() : setSnap.exists ? setSnap.data() : null);
+            if (!kosBrand && !def && !legacy) {
                 return 'עדיין לא הוגדר ספר מותג במשרד. כתוב *מיתוג מחדש* או שלח *1* להקמת Brand DNA.';
             }
+            const company = ((_a = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _a === void 0 ? void 0 : _a.companyName) || (def === null || def === void 0 ? void 0 : def.brandName) || ((_b = legacy === null || legacy === void 0 ? void 0 : legacy.identity) === null || _b === void 0 ? void 0 : _b.companyName) || tenantId;
+            const slogan = ((_c = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _c === void 0 ? void 0 : _c.slogan) || (def === null || def === void 0 ? void 0 : def.taglineHe) || ((_d = legacy === null || legacy === void 0 ? void 0 : legacy.identity) === null || _d === void 0 ? void 0 : _d.slogan) || '';
+            const primary = ((_e = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.designTokens) === null || _e === void 0 ? void 0 : _e.primaryColor) || ((_f = def === null || def === void 0 ? void 0 : def.palette) === null || _f === void 0 ? void 0 : _f.primaryHex) || ((_g = legacy === null || legacy === void 0 ? void 0 : legacy.designTokens) === null || _g === void 0 ? void 0 : _g.primaryColor) || '';
+            const uvp = ((_h = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.audience) === null || _h === void 0 ? void 0 : _h.mainUvp) || ((_j = def === null || def === void 0 ? void 0 : def.keyMessagesHe) === null || _j === void 0 ? void 0 : _j[0]) || ((_k = legacy === null || legacy === void 0 ? void 0 : legacy.audience) === null || _k === void 0 ? void 0 : _k.mainUvp) || '';
             return [
                 '🎨 *ספר המותג הפעיל (Brand DNA)*',
-                `חברה: *${((_a = dna.identity) === null || _a === void 0 ? void 0 : _a.companyName) || tenantId}*`,
-                ((_b = dna.identity) === null || _b === void 0 ? void 0 : _b.slogan) ? `סלוגן: “${dna.identity.slogan}”` : '',
-                ((_c = dna.designTokens) === null || _c === void 0 ? void 0 : _c.primaryColor) ? `צבע ראשי: ${dna.designTokens.primaryColor}` : '',
-                ((_d = dna.audience) === null || _d === void 0 ? void 0 : _d.mainUvp) ? `הצעת ערך: ${dna.audience.mainUvp}` : '',
+                `חברה: *${company}*`,
+                slogan ? `סלוגן: “${slogan}”` : '',
+                primary ? `צבע ראשי: ${primary}` : '',
+                uvp ? `הצעת ערך: ${uvp}` : '',
                 `סטודיו המותג: https://${tenantId}.kosun.pro/brand-dna`,
             ]
                 .filter(Boolean)
@@ -997,6 +1165,27 @@ async function handleWhatsAppYonyBot(input) {
                 await reply(`${report}\n\n_(שלח *9* לתפריט הראשי או *0* לסגירה)_`);
                 return true;
             }
+            if (payingIntent.actionId === 'market_research') {
+                const brand = await resolveTenantBrandSummary(input.db, resolvedTenant);
+                if (brand.hasBrand) {
+                    const prefilled = brand.contextHint
+                        ? `${brand.companyName} (${brand.contextHint})`
+                        : brand.companyName;
+                    await saveSession({
+                        stage: 'action_step',
+                        actionId: 'market_research',
+                        stepIndex: 0,
+                        answers: { prefilledNiche: prefilled },
+                    });
+                    await reply([
+                        `בדקתי ברכיב המיתוג שלך 🔍 — העסק הרשום הוא *${brand.companyName}*${brand.contextHint ? `\n(${brand.contextHint})` : ''}.`,
+                        '',
+                        'רוצה שאפיק עכשיו דוח מחקר שוק ומתחרים על התחום הזה?',
+                        'שלח *1* להרצה מיידית על נתוני המיתוג, או הקלד תת-תחום / מיקוד ספציפי שתרצה לחקור:',
+                    ].join('\n'));
+                    return true;
+                }
+            }
             await saveSession({ stage: 'action_step', actionId: payingIntent.actionId, stepIndex: 0, answers: {} });
             await reply(payingIntent.prompt);
             return true;
@@ -1011,14 +1200,21 @@ async function handleWhatsAppYonyBot(input) {
             return true;
         }
         try {
-            const [modSnap, setSnap, siteIndexContext] = await Promise.all([
+            const [kosBrandSnap, defSnap, modSnap, setSnap, siteIndexContext] = await Promise.all([
+                input.db.doc(`tenants/${resolvedTenant}/settings/kos_branding_dna`).get(),
+                input.db.doc(`tenants/${resolvedTenant}/brand_dna/default`).get(),
                 input.db.doc(`tenants/${resolvedTenant}/mod_brand_dna/main`).get(),
                 input.db.doc(`tenants/${resolvedTenant}/settings/brand_dna`).get(),
                 (0, whatsappYonyWebEditor_1.buildTenantSiteIndexContext)(input.db, resolvedTenant),
             ]);
+            const kosBrand = kosBrandSnap.exists ? kosBrandSnap.data() : null;
+            const def = defSnap.exists ? defSnap.data() : null;
             const dna = (modSnap.exists ? modSnap.data() : setSnap.exists ? setSnap.data() : null);
-            const brandLine = dna
-                ? `מותג: ${((_h = dna.identity) === null || _h === void 0 ? void 0 : _h.companyName) || resolvedTenant}${((_j = dna.identity) === null || _j === void 0 ? void 0 : _j.slogan) ? ` | סלוגן: ${dna.identity.slogan}` : ''}${((_k = dna.audience) === null || _k === void 0 ? void 0 : _k.mainUvp) ? ` | ערך: ${dna.audience.mainUvp}` : ''}`
+            const brandCompany = ((_h = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _h === void 0 ? void 0 : _h.companyName) || (def === null || def === void 0 ? void 0 : def.brandName) || ((_j = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _j === void 0 ? void 0 : _j.companyName) || resolvedTenant;
+            const brandSlogan = ((_k = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _k === void 0 ? void 0 : _k.slogan) || (def === null || def === void 0 ? void 0 : def.taglineHe) || ((_l = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _l === void 0 ? void 0 : _l.slogan) || '';
+            const brandUvp = ((_m = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.audience) === null || _m === void 0 ? void 0 : _m.mainUvp) || ((_o = def === null || def === void 0 ? void 0 : def.keyMessagesHe) === null || _o === void 0 ? void 0 : _o[0]) || ((_p = dna === null || dna === void 0 ? void 0 : dna.audience) === null || _p === void 0 ? void 0 : _p.mainUvp) || '';
+            const brandLine = kosBrand || def || dna
+                ? `מותג: ${brandCompany}${brandSlogan ? ` | סלוגן: ${brandSlogan}` : ''}${brandUvp ? ` | ערך: ${brandUvp}` : ''}`
                 : `טננט: ${resolvedTenant}`;
             const genAI = new generative_ai_1.GoogleGenerativeAI(input.geminiKey);
             const prompt = [
@@ -1044,7 +1240,7 @@ async function handleWhatsAppYonyBot(input) {
                     if (answerText)
                         break;
                 }
-                catch (_l) {
+                catch (_u) {
                     // Try next authorized model
                 }
             }
@@ -1052,7 +1248,7 @@ async function handleWhatsAppYonyBot(input) {
                 answerText = 'אשמח לעזור במיתוג ובדפי הנחיתה שלך!';
             await reply(`${answerText}\n\n_(שלח *9* לתפריט הראשי או *0* לסגירה)_`);
         }
-        catch (_m) {
+        catch (_v) {
             await reply('לא הצלחתי לעבד את השאלה כרגע. שלח *9* לתפריט הראשי.');
         }
         return true;

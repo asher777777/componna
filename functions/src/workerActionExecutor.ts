@@ -1047,33 +1047,129 @@ export async function handleExecuteWorkerAction(
           ? payload.messagingPillarsHe.map((m: any) => String(m).trim()).filter(Boolean).slice(0, 6)
           : ['מצוינות ושירות אישי', 'תוצאות מדידות ושקיפות', 'חוויית לקוח מוקפדת'];
 
-    await db
-      .collection('tenants')
-      .doc(tenantId)
-      .collection('brand_dna')
-      .doc('default')
-      .set(
-        {
-          brandName,
-          taglineHe,
-          palette: {
-            primaryHex,
-            secondaryHex,
-            accentHex,
+    await Promise.all([
+      db
+        .collection('tenants')
+        .doc(tenantId)
+        .collection('brand_dna')
+        .doc('default')
+        .set(
+          {
+            brandName,
+            taglineHe,
+            palette: {
+              primaryHex,
+              secondaryHex,
+              accentHex,
+            },
+            toneOfVoiceHe,
+            keyMessagesHe,
+            updatedAtIso: nowIso,
+            createdByWorkerId: 'yony_branding',
           },
-          toneOfVoiceHe,
-          keyMessagesHe,
-          updatedAtIso: nowIso,
-          createdByWorkerId: 'yony_branding',
+          { merge: true }
+        ),
+      db
+        .collection('tenants')
+        .doc(tenantId)
+        .collection('settings')
+        .doc('kos_branding_dna')
+        .set(
+          {
+            identity: {
+              companyName: brandName,
+              slogan: taglineHe,
+            },
+            designTokens: {
+              primaryColor: primaryHex,
+              secondaryColor: secondaryHex,
+              accentColor: accentHex,
+            },
+            audience: {
+              mainUvp: keyMessagesHe[0] || taglineHe,
+            },
+            toneOfVoiceHe,
+            keyMessagesHe,
+            updatedAt: nowIso,
+            updatedAtIso: nowIso,
+            createdByWorkerId: 'yony_branding',
+          },
+          { merge: true }
+        ),
+    ]);
+
+    // Ensure starter home page exists in KosWebAi if missing
+    const homeDocRef = db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc('home');
+    const homeSnap = await homeDocRef.get();
+    if (!homeSnap.exists) {
+      await homeDocRef.set({
+        pageId: 'home',
+        slug: 'home',
+        shortSlug: 'home',
+        pageTitle: brandName,
+        description: taglineHe,
+        published: true,
+        isHomePage: true,
+        category: 'עמוד הבית',
+        sectionOrder: ['hero-1', 'services-1', 'contact-1'],
+        sections: {
+          'hero-1': {
+            id: 'hero-1',
+            type: 'hero',
+            visible: true,
+            anchorId: 'hero',
+            layout: 'split-modern',
+            title: brandName,
+            headline: brandName,
+            subtitle: taglineHe,
+            ctaText: 'לשיחה והשארת פרטים',
+            ctaUrl: '#contact',
+          },
+          'services-1': {
+            id: 'services-1',
+            type: 'services',
+            visible: true,
+            anchorId: 'services',
+            layout: 'grid-3',
+            title: 'המסרים והשירותים שלנו',
+            subtitle: toneOfVoiceHe,
+            items: keyMessagesHe.map((m, idx) => ({
+              id: `msg_${idx + 1}`,
+              title: m.length > 48 ? `${m.slice(0, 45)}...` : m,
+              description: m,
+            })),
+          },
+          'contact-1': {
+            id: 'contact-1',
+            type: 'contact',
+            visible: true,
+            anchorId: 'contact',
+            title: 'השאירו פרטים ונחזור אליכם',
+            subtitle: taglineHe,
+            submitButtonText: 'שליחה',
+          },
         },
-        { merge: true }
-      );
+        globalSettings: {
+          theme: 'standard',
+          primaryColor: primaryHex,
+          secondaryColor: secondaryHex,
+          backgroundColor: '#ffffff',
+          textColor: '#0f172a',
+          fontFamily: 'Heebo',
+          companyName: brandName,
+          hideHeader: false,
+        },
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        createdBy: 'Yony Brand Sync',
+      });
+    }
 
     const createdAssets: CreatedLiveAssetItem[] = [
       {
         kind: 'brand_dna',
-        id: 'default',
-        collectionPath: `tenants/${tenantId}/brand_dna/default`,
+        id: 'kos_branding_dna',
+        collectionPath: `tenants/${tenantId}/settings/kos_branding_dna`,
         labelHe: `ספר מותג (Brand DNA) — ${brandName}`,
         detailHe: `${taglineHe} · ${primaryHex} / ${secondaryHex} / ${accentHex}`,
         liveUrl: '/brand-dna',
@@ -1144,12 +1240,17 @@ export async function handleExecuteWorkerAction(
     let backgroundColor = '#ffffff';
     let textColor = '#0f172a';
     try {
-      const dnaSnap = await db.collection('tenants').doc(tenantId).collection('brand_dna').doc('main').get();
-      if (dnaSnap.exists) {
-        const dna = dnaSnap.data() || {};
-        if (dna.palette?.primaryHex) primaryColor = String(dna.palette.primaryHex);
-        if (dna.palette?.secondaryHex) secondaryColor = String(dna.palette.secondaryHex);
-      }
+      const [kosBrandSnap, dnaDefaultSnap, dnaMainSnap] = await Promise.all([
+        db.collection('tenants').doc(tenantId).collection('settings').doc('kos_branding_dna').get(),
+        db.collection('tenants').doc(tenantId).collection('brand_dna').doc('default').get(),
+        db.collection('tenants').doc(tenantId).collection('brand_dna').doc('main').get(),
+      ]);
+      const kosBrand = kosBrandSnap.exists ? kosBrandSnap.data() || {} : null;
+      const dna = dnaDefaultSnap.exists ? dnaDefaultSnap.data() || {} : dnaMainSnap.exists ? dnaMainSnap.data() || {} : null;
+      if (kosBrand?.designTokens?.primaryColor) primaryColor = String(kosBrand.designTokens.primaryColor);
+      else if (dna?.palette?.primaryHex) primaryColor = String(dna.palette.primaryHex);
+      if (kosBrand?.designTokens?.secondaryColor) secondaryColor = String(kosBrand.designTokens.secondaryColor);
+      else if (dna?.palette?.secondaryHex) secondaryColor = String(dna.palette.secondaryHex);
     } catch {
       // Fallback to default palette
     }
