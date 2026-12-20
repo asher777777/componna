@@ -283,6 +283,7 @@ export async function fetchTenantWorkerAnalyticsCards(params: {
   let formSubmissionRows: OfficeDeckDetailRow[] = [];
   let accountingDocs: any[] = [];
   let paymentRequestDocs: any[] = [];
+  let kesherTxDocs: any[] = [];
 
   if (db && tenantId) {
     const safeCount = async (collName: string) => {
@@ -304,12 +305,13 @@ export async function fetchTenantWorkerAnalyticsCards(params: {
       }
     };
 
-    const [mediaDocs, businessExpenseDocs, legacyExpenseDocs, loadedAccountingDocs, loadedPaymentRequestDocs, tenantContactDocs, rootContactDocs, pageDocs, loadedFormDocs] = await Promise.all([
+    const [mediaDocs, businessExpenseDocs, legacyExpenseDocs, loadedAccountingDocs, loadedPaymentRequestDocs, loadedKesherTxDocs, tenantContactDocs, rootContactDocs, pageDocs, loadedFormDocs] = await Promise.all([
       safeCount('media_items'),
       isFinanceWorker ? safeCount('business_expenses') : Promise.resolve([]),
       isFinanceWorker ? safeCount('expenses') : Promise.resolve([]),
       isFinanceWorker ? safeCount('accounting_documents') : Promise.resolve([]),
       isFinanceWorker ? safeCount('payment_requests') : Promise.resolve([]),
+      isFinanceWorker ? safeCount('kesher_transactions') : Promise.resolve([]),
       !isFinanceWorker ? safeCount('contacts') : Promise.resolve([]),
       !isFinanceWorker ? safeRootContacts() : Promise.resolve([]),
       !isFinanceWorker ? safeCount('pages') : Promise.resolve([]),
@@ -317,6 +319,7 @@ export async function fetchTenantWorkerAnalyticsCards(params: {
     ]);
     accountingDocs = loadedAccountingDocs;
     paymentRequestDocs = loadedPaymentRequestDocs;
+    kesherTxDocs = loadedKesherTxDocs;
     const seenExpenseIds = new Set<string>();
     const expenseDocs = [...businessExpenseDocs, ...legacyExpenseDocs].filter((d) => {
       if (seenExpenseIds.has(d.id)) return false;
@@ -530,6 +533,18 @@ export async function fetchTenantWorkerAnalyticsCards(params: {
             badgeHe: 'הושלם · פתח',
             progressPct: 100,
             url: typeof data?.paymentUrl === 'string' ? data.paymentUrl : undefined,
+          };
+        }),
+        ...kesherTxDocs.slice(0, 10).map((d) => {
+          const data = d.data();
+          return {
+            id: `kesher_${d.id}`,
+            actionId: 'qa_sarit_kesher_funnel',
+            titleHe: `קבלה / עסקה #${String(data?.transactionId || d.id)} — ${String(data?.clientName || 'לקוח')}`,
+            metaHe: `₪${Number(data?.amount || 0).toLocaleString('he-IL')} · ${String(data?.paymentMethod || '')}`,
+            badgeHe: 'הושלם · פתח',
+            progressPct: 100,
+            url: typeof data?.receiptUrl === 'string' && data.receiptUrl ? data.receiptUrl : undefined,
           };
         }),
       ]

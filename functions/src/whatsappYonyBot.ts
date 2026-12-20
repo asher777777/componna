@@ -2,6 +2,22 @@ import * as admin from 'firebase-admin';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { resolveSenderTenantScope, sendGreenApiText } from './whatsappFlyerLanding';
 import { handleExecuteWorkerAction } from './workerActionExecutor';
+import {
+  appendItemToSection,
+  applyStylePresetFromWhatsApp,
+  getWebPageSectionsSummary,
+  listTenantWebPages,
+  reorderOrToggleSectionFromWhatsApp,
+  restoreLastWebPageSnapshot,
+  rewriteSectionTitleWithMinimalTokens,
+  updateSectionColorSchemeFromWhatsApp,
+  updateSectionImageFromWhatsApp,
+  updateSectionLayoutFromWhatsApp,
+  updateSectionTextField,
+  type WebPageSummary,
+  type WebSectionSummary,
+  type WebStylePresetKey,
+} from './whatsappYonyWebEditor';
 
 export interface WhatsAppYonyBotInput {
   db: admin.firestore.Firestore;
@@ -10,6 +26,12 @@ export interface WhatsAppYonyBotInput {
   normPhone: string;
   senderName: string;
   messageText: string;
+  fileMessageData?: {
+    downloadUrl?: string;
+    mimeType?: string;
+    fileName?: string;
+    caption?: string;
+  } | null;
   apiKeys: Record<string, any>;
   geminiKey: string;
   greenApiInstanceId: string;
@@ -22,6 +44,12 @@ type YonyWaStage =
   | 'actions_menu'
   | 'action_step'
   | 'data_menu'
+  | 'edit_select_page'
+  | 'edit_select_section'
+  | 'edit_section_mode'
+  | 'edit_content_menu'
+  | 'edit_design_menu'
+  | 'edit_input'
   | 'free_chat';
 
 interface YonyWaSession {
@@ -31,6 +59,14 @@ interface YonyWaSession {
   actionId?: 'visual_upgrade' | 'market_research' | 'landing_page';
   stepIndex?: number;
   answers?: Record<string, string>;
+  editPages?: WebPageSummary[];
+  editPageId?: string;
+  editPageTitle?: string;
+  editSections?: WebSectionSummary[];
+  editSectionId?: string;
+  editSectionLabel?: string;
+  editInputMode?: 'title' | 'subtitle' | 'ctaText' | 'image' | 'add_item_title' | 'add_item_body' | 'preset_pick' | 'layout_pick' | 'color_pick';
+  editPendingItemTitle?: string;
   updatedAtMs: number;
 }
 
@@ -91,6 +127,7 @@ function buildActionsMenuText(): string {
     '1️⃣ שדרוג שפה חזותית וזהות מותג (Brand DNA)',
     '2️⃣ מחקר שוק ומתחרים למותג',
     '3️⃣ הקמת עמוד נחיתה ממותג (עד 5 עמודים בחודש)',
+    '4️⃣ עריכת תוכן ועיצוב באתר (כותרות, תמונות, סגנונות ופריסה)',
     '9️⃣ חזרה לתפריט הראשי | 0️⃣ סגירה',
   ].join('\n');
 }
@@ -244,8 +281,339 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
       await reply('נבנה דף נחיתה חד! 🚀 מה *נושא / הצעת הערך* של עמוד הנחיתה?');
       return true;
     }
+    if (cleanText === '4') {
+      const pages = await listTenantWebPages(input.db, resolvedTenant);
+      if (!pages.length) {
+        await reply('לא נמצאו עמודים שמורים במשרד עדיין. שלח *3* כדי להקים עמוד ראשון!');
+        return true;
+      }
+      await saveSession({ stage: 'edit_select_page', editPages: pages });
+      const lines = pages.map((p, i) => `${i + 1}. ${p.title} (/${p.slug})`);
+      await reply(['✏️ *בחר עמוד לעריכת תוכן ועיצוב (שלח מספר):*', ...lines, '9️⃣ חזרה | 0️⃣ סגירה'].join('\n'));
+      return true;
+    }
     await reply(buildActionsMenuText());
     return true;
+  }
+
+  // Stage 3B: Website Editor — Select Page
+  if (session.stage === 'edit_select_page') {
+    const idx = parseInt(cleanText, 10) - 1;
+    const pages = session.editPages || [];
+    const chosen = idx >= 0 && idx < pages.length ? pages[idx] : null;
+    if (!chosen) {
+      await reply('בחר מספר עמוד תקין מהרשימה (או *9* לתפריט הראשי):');
+      return true;
+    }
+    const sections = await getWebPageSectionsSummary(input.db, resolvedTenant, chosen.id);
+    if (!sections.length) {
+      await reply('בעמוד זה עדיין אין אזורים לעריכה. בחר עמוד אחר או הקם עמוד חדש.');
+      return true;
+    }
+    await saveSession({
+      stage: 'edit_select_section',
+      editPageId: chosen.id,
+      editPageTitle: chosen.title,
+      editSections: sections,
+    });
+    const secLines = sections.map(
+      (s, i) => `${i + 1}. ${s.labelHe}${s.titlePreview ? ` — "${s.titlePreview}"` : ''}${s.visible ? '' : ' (מוסתר)'}`
+    );
+    await reply(
+      [
+        `🧩 *אזורים בעמוד "${chosen.title}"*`,
+        'בחר מספר אזור לעריכה:',
+        ...secLines,
+        `${sections.length + 1}. 🎨 החלפת סגנון על העמוד כולו`,
+        `${sections.length + 2}. ↩️ שחזור גרסה קודמת (Undo)`,
+      ].join('\n')
+    );
+    return true;
+  }
+
+  // Stage 3C: Website Editor — Select Section
+  if (session.stage === 'edit_select_section') {
+    const sections = session.editSections || [];
+    const idx = parseInt(cleanText, 10) - 1;
+    const pageId = session.editPageId || 'home';
+
+    if (idx === sections.length) {
+      await saveSession({ stage: 'edit_input', editSectionId: 'ALL', editSectionLabel: 'העמוד כולו', editInputMode: 'preset_pick' });
+      await reply(
+        [
+          '🎨 *בחר סגנון עיצוב לעמוד כולו (0 טוקנים):*',
+          '1️⃣ סטנדרטי ומאוזן',
+          '2️⃣ נשי ורך',
+          '3️⃣ גברי ועוצמתי',
+          '4️⃣ רוחני ועדין',
+          '5️⃣ חד וטכנולוגי',
+          '6️⃣ אנליטי ומדעי',
+        ].join('\n')
+      );
+      return true;
+    }
+    if (idx === sections.length + 1) {
+      const rest = await restoreLastWebPageSnapshot(input.db, resolvedTenant, pageId);
+      await saveSession({ stage: 'actions_menu' });
+      await reply(
+        rest.success
+          ? `↩️ *העמוד שוחזר בהצלחה!* (${rest.restoredLabel})\n\n_(שלח *4* לעריכה נוספת או *9* לראשי)_`
+          : 'אין גרסה קודמת שמורה לשחזור בעמוד זה.'
+      );
+      return true;
+    }
+
+    const chosen = idx >= 0 && idx < sections.length ? sections[idx] : null;
+    if (!chosen) {
+      await reply('בחר מספר אזור תקין מהרשימה:');
+      return true;
+    }
+    await saveSession({
+      stage: 'edit_section_mode',
+      editSectionId: chosen.id,
+      editSectionLabel: chosen.labelHe,
+    });
+    await reply(
+      [
+        `⚙️ *אזור נבחר: ${chosen.labelHe}*`,
+        'מה תרצה לערוך?',
+        '1️⃣ *שליטה בתוכן* (כותרת, תת-כותרת, כפתור, תמונה, הוספת פריט)',
+        '2️⃣ *שליטה בעיצוב* (סגנון, פריסה, צבעים, מיקום בעמוד)',
+        '9️⃣ חזרה לתפריט הראשי | 0️⃣ סגירה',
+      ].join('\n')
+    );
+    return true;
+  }
+
+  // Stage 3D: Section Mode (Content vs Design)
+  if (session.stage === 'edit_section_mode') {
+    if (cleanText === '1') {
+      await saveSession({ stage: 'edit_content_menu' });
+      await reply(
+        [
+          `📝 *עריכת תוכן — ${session.editSectionLabel}*`,
+          '1️⃣ עדכון כותרת ראשית',
+          '2️⃣ עדכון תת-כותרת / תיאור',
+          '3️⃣ עדכון טקסט כפתור (CTA)',
+          '4️⃣ החלפת תמונת רקע/אזור (שליחת תמונה בוואטסאפ)',
+          '5️⃣ הוספת פריט חדש (שירות / שאלה ב-FAQ / מאמר)',
+          '6️⃣ שדרוג כותרת בטון המותג (AI קצר)',
+          '9️⃣ חזרה לראשי | 0️⃣ סגירה',
+        ].join('\n')
+      );
+      return true;
+    }
+    if (cleanText === '2') {
+      await saveSession({ stage: 'edit_design_menu' });
+      await reply(
+        [
+          `🎨 *עריכת עיצוב — ${session.editSectionLabel} (0 טוקנים)*`,
+          '1️⃣ החלפת סגנון עיצוב (6 Presets)',
+          '2️⃣ שינוי פריסת כרטיסים (3 עמודות / 2 / בנטו / רשימה)',
+          '3️⃣ החלפת צבעוניות (בהיר / כהה יוקרתי / צבעי מותג)',
+          '4️⃣ הזזה למעלה בעמוד ⬆️',
+          '5️⃣ הזזה למטה בעמוד ⬇️',
+          '6️⃣ הסתר / הצג אזור 👁️',
+          '9️⃣ חזרה לראשי | 0️⃣ סגירה',
+        ].join('\n')
+      );
+      return true;
+    }
+    await reply('שלח *1* לעריכת תוכן או *2* לעריכת עיצוב:');
+    return true;
+  }
+
+  // Stage 3E: Content Submenu
+  if (session.stage === 'edit_content_menu') {
+    const pageId = session.editPageId || 'home';
+    const sectionId = session.editSectionId || 'hero';
+    if (cleanText === '1') {
+      await saveSession({ stage: 'edit_input', editInputMode: 'title' });
+      await reply('הקלד את הכותרת החדשה:');
+      return true;
+    }
+    if (cleanText === '2') {
+      await saveSession({ stage: 'edit_input', editInputMode: 'subtitle' });
+      await reply('הקלד את תת-הכותרת החדשה:');
+      return true;
+    }
+    if (cleanText === '3') {
+      await saveSession({ stage: 'edit_input', editInputMode: 'ctaText' });
+      await reply('הקלד את הטקסט החדש לכפתור:');
+      return true;
+    }
+    if (cleanText === '4') {
+      await saveSession({ stage: 'edit_input', editInputMode: 'image' });
+      await reply('📸 שלח עכשיו תמונה בוואטסאפ והיא תתעדכן מיד באזור!');
+      return true;
+    }
+    if (cleanText === '5') {
+      await saveSession({ stage: 'edit_input', editInputMode: 'add_item_title' });
+      await reply('מה הכותרת של הפריט החדש? (שם השירות / השאלה / כותרת המאמר)');
+      return true;
+    }
+    if (cleanText === '6') {
+      const rw = await rewriteSectionTitleWithMinimalTokens(input.db, resolvedTenant, pageId, sectionId, input.geminiKey);
+      await saveSession({ stage: 'edit_section_mode' });
+      await reply(
+        rw.success
+          ? `✨ הכותרת שודרגה ונשמרה: *"${rw.newTitle}"*\n\n_(שלח *1* לתוכן, *2* לעיצוב, או *9* לראשי)_`
+          : 'לא ניתן לשדרג כרגע — תוכל להקליד כותרת ידנית באפשרות *1*.'
+      );
+      return true;
+    }
+    await reply('בחר מספר 1–6 (או *9* לתפריט הראשי):');
+    return true;
+  }
+
+  // Stage 3F: Design Submenu
+  if (session.stage === 'edit_design_menu') {
+    const pageId = session.editPageId || 'home';
+    const sectionId = session.editSectionId || 'hero';
+    if (cleanText === '1') {
+      await saveSession({ stage: 'edit_input', editInputMode: 'preset_pick' });
+      await reply(
+        [
+          '🎨 *בחר סגנון לאזור:*',
+          '1️⃣ סטנדרטי ומאוזן',
+          '2️⃣ נשי ורך',
+          '3️⃣ גברי ועוצמתי',
+          '4️⃣ רוחני ועדין',
+          '5️⃣ חד וטכנולוגי',
+          '6️⃣ אנליטי ומדעי',
+        ].join('\n')
+      );
+      return true;
+    }
+    if (cleanText === '2') {
+      await saveSession({ stage: 'edit_input', editInputMode: 'layout_pick' });
+      await reply(
+        [
+          '📐 *בחר פריסה לאזור:*',
+          '1️⃣ גריד 3 עמודות',
+          '2️⃣ גריד 2 עמודות',
+          '3️⃣ תצוגת בנטו (Bento Showcase)',
+          '4️⃣ רשימה קומפקטית',
+        ].join('\n')
+      );
+      return true;
+    }
+    if (cleanText === '3') {
+      await saveSession({ stage: 'edit_input', editInputMode: 'color_pick' });
+      await reply(
+        [
+          '🌈 *בחר צבעוניות לאזור:*',
+          '1️⃣ בהיר ונקי',
+          '2️⃣ כהה יוקרתי',
+          '3️⃣ צבעי ה-Brand DNA של המותג',
+        ].join('\n')
+      );
+      return true;
+    }
+    if (cleanText === '4' || cleanText === '5' || cleanText === '6') {
+      const op = cleanText === '4' ? 'move_up' : cleanText === '5' ? 'move_down' : 'toggle_visibility';
+      const res = await reorderOrToggleSectionFromWhatsApp(input.db, resolvedTenant, pageId, sectionId, op);
+      await saveSession({ stage: 'edit_section_mode' });
+      await reply(`${res.messageHe}\n\n_(שלח *1* לתוכן, *2* לעיצוב, או *9* לראשי)_`);
+      return true;
+    }
+    await reply('בחר מספר 1–6 (או *9* לתפריט הראשי):');
+    return true;
+  }
+
+  // Stage 3G: Edit Input Execution
+  if (session.stage === 'edit_input') {
+    const pageId = session.editPageId || 'home';
+    const sectionId = session.editSectionId || 'hero';
+    const mode = session.editInputMode;
+
+    if (mode === 'title' || mode === 'subtitle' || mode === 'ctaText') {
+      await updateSectionTextField(input.db, resolvedTenant, pageId, sectionId, mode, cleanText);
+      await saveSession({ stage: 'edit_section_mode' });
+      await reply(`✅ עודכן ונשמר באתר! (${cleanText})\n\n_(שלח *1* לתוכן, *2* לעיצוב, או *9* לראשי)_`);
+      return true;
+    }
+    if (mode === 'image') {
+      const imgUrl = input.fileMessageData?.downloadUrl || (cleanText.startsWith('http') ? cleanText : '');
+      if (!imgUrl) {
+        await reply('אנא שלח תמונה בוואטסאפ (או הדבק קישור לתמונה):');
+        return true;
+      }
+      await updateSectionImageFromWhatsApp(input.db, resolvedTenant, pageId, sectionId, imgUrl);
+      await saveSession({ stage: 'edit_section_mode' });
+      await reply('✅ התמונה עודכנה בהצלחה באזור!\n\n_(שלח *1* לתוכן, *2* לעיצוב, או *9* לראשי)_');
+      return true;
+    }
+    if (mode === 'add_item_title') {
+      await saveSession({ stage: 'edit_input', editInputMode: 'add_item_body', editPendingItemTitle: cleanText });
+      await reply('מעולה! מה התיאור הקצר / התשובה לפריט הזה?');
+      return true;
+    }
+    if (mode === 'add_item_body') {
+      await appendItemToSection(
+        input.db,
+        resolvedTenant,
+        pageId,
+        sectionId,
+        session.editPendingItemTitle || 'פריט חדש',
+        cleanText
+      );
+      await saveSession({ stage: 'edit_section_mode', editPendingItemTitle: undefined });
+      await reply('✅ הפריט נוסף בהצלחה לאזור בעמוד!\n\n_(שלח *1* לתוכן, *2* לעיצוב, או *9* לראשי)_');
+      return true;
+    }
+    if (mode === 'preset_pick') {
+      const presetMap: Record<string, WebStylePresetKey> = {
+        '1': 'standard',
+        '2': 'feminine',
+        '3': 'masculine',
+        '4': 'spiritual',
+        '5': 'sharp',
+        '6': 'analytical',
+      };
+      const key = presetMap[cleanText];
+      if (!key) {
+        await reply('בחר מספר 1–6 לבחירת סגנון:');
+        return true;
+      }
+      const res = await applyStylePresetFromWhatsApp(input.db, resolvedTenant, pageId, sectionId, key);
+      await saveSession({ stage: 'edit_section_mode' });
+      await reply(`🎨 סגנון *${res.presetLabelHe}* הוחל ונשמר! (נשמרה גרסת גיבוי לשחזור)\n\n_(שלח *1* לתוכן, *2* לעיצוב, או *9* לראשי)_`);
+      return true;
+    }
+    if (mode === 'layout_pick') {
+      const layoutMap: Record<string, 'grid-3' | 'grid-2' | 'bento-showcase' | 'list'> = {
+        '1': 'grid-3',
+        '2': 'grid-2',
+        '3': 'bento-showcase',
+        '4': 'list',
+      };
+      const l = layoutMap[cleanText];
+      if (!l) {
+        await reply('בחר מספר 1–4 לבחירת פריסה:');
+        return true;
+      }
+      await updateSectionLayoutFromWhatsApp(input.db, resolvedTenant, pageId, sectionId, l);
+      await saveSession({ stage: 'edit_section_mode' });
+      await reply('✅ פריסת האזור עודכנה ונשמרה!\n\n_(שלח *1* לתוכן, *2* לעיצוב, או *9* לראשי)_');
+      return true;
+    }
+    if (mode === 'color_pick') {
+      const colorMap: Record<string, 'light' | 'dark_luxury' | 'brand_primary'> = {
+        '1': 'light',
+        '2': 'dark_luxury',
+        '3': 'brand_primary',
+      };
+      const c = colorMap[cleanText];
+      if (!c) {
+        await reply('בחר מספר 1–3 לבחירת צבעוניות:');
+        return true;
+      }
+      await updateSectionColorSchemeFromWhatsApp(input.db, resolvedTenant, pageId, sectionId, c);
+      await saveSession({ stage: 'edit_section_mode' });
+      await reply('✅ צבעוניות האזור עודכנה בהצלחה!\n\n_(שלח *1* לתוכן, *2* לעיצוב, או *9* לראשי)_');
+      return true;
+    }
   }
 
   // Stage 4: Action Steps
@@ -500,9 +868,13 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
 
   function matchPayingClientActionOrData(clean: string):
     | { type: 'action'; actionId: 'visual_upgrade' | 'market_research' | 'landing_page'; prompt: string }
+    | { type: 'web_edit' }
     | { type: 'data'; kind: 'views' | 'brand_dna' | 'market_research' | 'storage' | 'page_quota' }
     | null {
     const q = clean.toLowerCase();
+    if (/(ערוך עמוד|עריכת עמוד|ערוך אתר|עריכת אתר|שנה עיצוב|עדכן תוכן)/.test(q)) {
+      return { type: 'web_edit' };
+    }
     if (/(מיתוג מחדש|שדרוג מותג|שדרוג שפה|זהות מותג|לוגו חדש)/.test(q)) {
       return { type: 'action', actionId: 'visual_upgrade', prompt: 'מעולה! 🎨 מה *שם המותג / העסק* שתרצה לשדרג?' };
     }
@@ -573,6 +945,17 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
   if (session.stage === 'free_chat' || (session.stage === 'main_menu' && cleanText.length > 2)) {
     const payingIntent = matchPayingClientActionOrData(cleanText);
     if (payingIntent && resolvedTenant !== '_master') {
+      if (payingIntent.type === 'web_edit') {
+        const pages = await listTenantWebPages(input.db, resolvedTenant);
+        if (!pages.length) {
+          await reply('לא נמצאו עמודים שמורים במשרד עדיין. כתוב *צור עמוד* להקמת עמוד ראשון!');
+          return true;
+        }
+        await saveSession({ stage: 'edit_select_page', editPages: pages });
+        const lines = pages.map((p, i) => `${i + 1}. ${p.title} (/${p.slug})`);
+        await reply(['✏️ *בחר עמוד לעריכת תוכן ועיצוב (שלח מספר):*', ...lines, '9️⃣ חזרה | 0️⃣ סגירה'].join('\n'));
+        return true;
+      }
       if (payingIntent.type === 'data') {
         const report = await buildYonyLiveDataReport(input.db, resolvedTenant, payingIntent.kind);
         await reply(`${report}\n\n_(שלח *9* לתפריט הראשי או *0* לסגירה)_`);

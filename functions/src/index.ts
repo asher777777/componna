@@ -692,6 +692,7 @@ export const whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: 
       normPhone,
       senderName,
       messageText,
+      fileMessageData,
       apiKeys,
       geminiKey,
       greenApiInstanceId,

@@ -356,7 +356,7 @@ export class KesherService {
             : 'ללא שם',
           ProjectNumber: req.projectNumber || this.settings.paymentPageId || '000',
           Mail: req.email || '',
-          DocumentType: Number(req.documentType || this.settings.defaultReceiptType || 320),
+          DocumentType: String(req.documentType || this.settings.defaultReceiptType || '320'),
           Id: req.tz || ''
         },
         password: this.settings.apiKey,
@@ -365,7 +365,17 @@ export class KesherService {
       format: 'json'
     };
 
+    const sanitizedPayloadForLog = {
+      ...payload,
+      Json: {
+        ...payload.Json,
+        password: payload.Json.password ? `*** (sent, len=${payload.Json.password.length})` : '(EMPTY!)'
+      }
+    };
+    console.log('[KesherService] SendCashTransaction Request Payload:', JSON.stringify(sanitizedPayloadForLog, null, 2));
+
     const result = await this.postToConnect(payload);
+    console.log('[KesherService] SendCashTransaction Response:', result);
     const rawRes = result?.data || result;
     const resData = rawRes?.SendTransactionResult || rawRes;
     const reqResult = resData?.RequestResult || resData;
@@ -414,8 +424,8 @@ export class KesherService {
       (resData.Data && typeof resData.Data === 'string' && resData.Data.startsWith('http') ? resData.Data : '') ||
       '';
 
-    // שמירה ביומן תקבולים מקומי
-    this.recordLocalTransaction({
+    // שמירה ביומן תקבולים מקומי + Firestore
+    void this.recordTransaction({
       id: `trx_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       transactionId: finalTxId,
       date: new Date().toISOString(),
@@ -467,7 +477,7 @@ export class KesherService {
           LastName: lastName,
           FirstName: firstName,
           CheckNumber: req.checkNumber || null,
-          ProjectNumber: String(req.receiptType || this.settings.defaultReceiptType || '405'),
+          ProjectNumber: String(this.settings.paymentPageId || '000'),
           TransactionType: 'debit',
           ChargeOptionType: req.paymentType, // Cash / Check / BankTransfer
           Tz: req.tz || ''
@@ -478,7 +488,17 @@ export class KesherService {
       format: 'json'
     };
 
+    const sanitizedPayloadForLog = {
+      ...payload,
+      Json: {
+        ...payload.Json,
+        password: payload.Json.password ? `*** (sent, len=${payload.Json.password.length})` : '(EMPTY!)'
+      }
+    };
+    console.log('[KesherService] SendCashTransaction Request Payload:', JSON.stringify(sanitizedPayloadForLog, null, 2));
+
     const result = await this.postToConnect(payload);
+    console.log('[KesherService] SendCashTransaction Response:', result);
     const resData = result?.data || result;
 
     if (resData.Status === false || resData.status === 'error' || resData.error || resData.faultcode) {
@@ -488,8 +508,8 @@ export class KesherService {
     const receiptNum = String(resData.ReceiptNumber || resData.Data || resData.TransactionId || resData.Id || `cash_${Date.now()}`);
     const receiptDocUrl = resData.DocUrl || resData.Url || (resData.Data && typeof resData.Data === 'string' && resData.Data.startsWith('http') ? resData.Data : '') || '';
 
-    // שמירה ביומן תקבולים מקומי
-    this.recordLocalTransaction({
+    // שמירה ביומן תקבולים מקומי + Firestore
+    void this.recordTransaction({
       id: `cash_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       transactionId: receiptNum,
       date: req.date || new Date().toISOString(),
@@ -550,7 +570,17 @@ export class KesherService {
       format: 'json'
     };
 
+    const sanitizedPayloadForLog = {
+      ...payload,
+      Json: {
+        ...payload.Json,
+        password: payload.Json.password ? `*** (sent, len=${payload.Json.password.length})` : '(EMPTY!)'
+      }
+    };
+    console.log('[KesherService] SendCashTransaction Request Payload:', JSON.stringify(sanitizedPayloadForLog, null, 2));
+
     const result = await this.postToConnect(payload);
+    console.log('[KesherService] SendCashTransaction Response:', result);
     const resData = result?.data || result;
     const reqResult = resData?.RequestResult || resData;
     const bitUrl =

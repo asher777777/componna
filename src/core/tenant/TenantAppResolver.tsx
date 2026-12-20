@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useState, useEffect, useCallback } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
 import { TenantRecord } from '../contracts';
 import { TenantCoreService } from './tenantService';
 import { PageBuilderConfig } from '../../modules/KosWebAi/types/pageBuilder.types';
@@ -96,6 +97,8 @@ export const TenantAppResolver: React.FC = () => {
       updatedAt: new Date().toISOString(),
     };
   });
+
+  const [isTenantRecordLoading, setIsTenantRecordLoading] = useState<boolean>(() => Boolean(tenantSubdomain));
 
   const [rootHomePage, setRootHomePage] = useState<PageBuilderConfig | null>(() => {
     return pageBuilderFirestore.getHomePageSync(ROOT_TENANT_ID);
@@ -286,18 +289,74 @@ export const TenantAppResolver: React.FC = () => {
     }
 
     if (sub) {
+      let cancelled = false;
       setTenantSubdomain(sub);
       setTenantId(sub);
-      TenantCoreService.getAllTenants(db).then((all) => {
-        const found = all.find((t) => t.subdomain.toLowerCase() === sub?.toLowerCase());
-        if (found) {
-          setTenantRecord(found);
-        }
-      });
+      setIsTenantRecordLoading(Boolean(db));
+
+      if (db) {
+        getDoc(doc(db, 'tenants', sub))
+          .then((snap) => {
+            if (cancelled) return;
+            if (snap.exists()) {
+              const d = snap.data();
+              setTenantRecord((prev) => ({
+                subdomain: sub,
+                fullDomain: d.fullDomain || prev?.fullDomain || `${sub}.kosun.pro`,
+                clientName: d.clientName || prev?.clientName || `עסק ${sub}`,
+                ownerEmail: d.ownerEmail || d.adminUsername || prev?.ownerEmail || `${sub}@kosun.pro`,
+                ownerPhone: d.ownerPhone || prev?.ownerPhone || '050-0000000',
+                activeModules: Array.isArray(d.activeModules) && d.activeModules.length > 0 ? d.activeModules : (prev?.activeModules || DEFAULT_SUBDOMAIN_MODULES),
+                collectionPrefix: d.collectionPrefix || prev?.collectionPrefix || `tenant_${sub}_mod_`,
+                billingPlan: d.billingPlan || prev?.billingPlan || 'monthly',
+                monthlyTotal: d.monthlyTotal ?? prev?.monthlyTotal ?? 0,
+                paymentTransactionId: d.paymentTransactionId || prev?.paymentTransactionId || '',
+                status: d.status || prev?.status || 'active',
+                createdAt: d.createdAt || prev?.createdAt || new Date().toISOString(),
+                updatedAt: d.updatedAt || prev?.updatedAt || new Date().toISOString(),
+                adminUsername: d.adminUsername ?? prev?.adminUsername,
+                adminPassword: d.adminPassword ?? prev?.adminPassword,
+                notes: d.notes ?? prev?.notes,
+                parentTenantId: d.parentTenantId || prev?.parentTenantId,
+                canProvisionSubTenants: Boolean(d.canProvisionSubTenants),
+                grantableModules: Array.isArray(d.grantableModules) ? d.grantableModules : prev?.grantableModules,
+                maxSubTenants: typeof d.maxSubTenants === 'number' ? d.maxSubTenants : prev?.maxSubTenants,
+                useMasterKesherBilling: Boolean(d.useMasterKesherBilling),
+                nickname: d.nickname ?? prev?.nickname,
+                companyName: d.companyName ?? prev?.companyName,
+                gender: d.gender ?? prev?.gender,
+                onboardingMode: d.onboardingMode ?? prev?.onboardingMode,
+                freeGrantMonthlyILS: typeof d.freeGrantMonthlyILS === 'number' ? d.freeGrantMonthlyILS : prev?.freeGrantMonthlyILS,
+              }));
+            }
+            setIsTenantRecordLoading(false);
+          })
+          .catch(() => {
+            if (!cancelled) setIsTenantRecordLoading(false);
+          });
+      }
+
+      TenantCoreService.getAllTenants(db)
+        .then((all) => {
+          if (cancelled) return;
+          const found = all.find((t) => t.subdomain.toLowerCase() === sub?.toLowerCase());
+          if (found) {
+            setTenantRecord(found);
+          }
+          setIsTenantRecordLoading(false);
+        })
+        .catch(() => {
+          if (!cancelled) setIsTenantRecordLoading(false);
+        });
+
+      return () => {
+        cancelled = true;
+      };
     } else {
       setTenantSubdomain(null);
       setTenantRecord(null);
       setTenantId(ROOT_TENANT_ID);
+      setIsTenantRecordLoading(false);
     }
   }, [db, setTenantId]);
 
@@ -402,7 +461,7 @@ export const TenantAppResolver: React.FC = () => {
     return (
       <TenantScopeProvider initialTenantId={tenantSubdomain}>
         <Suspense fallback={null}>
-          <TenantSubdomainView tenantRecord={effectiveRecord} />
+          <TenantSubdomainView tenantRecord={effectiveRecord} isTenantRecordLoading={isTenantRecordLoading} />
         </Suspense>
       </TenantScopeProvider>
     );

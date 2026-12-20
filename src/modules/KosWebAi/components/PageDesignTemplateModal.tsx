@@ -24,6 +24,8 @@ import {
   PublicPageDesignTemplate,
 } from '../services/pageDesignTemplateService';
 import { PRESET_TITLE_MAP } from '../services/pageStylePresetService';
+import { getPageBlueprints, hydrateBlueprintWithBrandDna } from '../blueprints/pageBlueprints';
+import { PageTemplateBlueprint } from '../types';
 
 export interface PageDesignTemplateModalProps {
   isOpen: boolean;
@@ -31,7 +33,7 @@ export interface PageDesignTemplateModalProps {
   currentPage: PageBuilderConfig;
   brandDna?: BrandDna | null;
   onApplyUpdatedPage: (updatedPage: PageBuilderConfig) => void;
-  initialTab?: 'browse' | 'save';
+  initialTab?: 'blueprints' | 'browse' | 'save';
 }
 
 const STYLE_FILTERS: Array<{ id: TenantStylePreset | 'all'; label: string }> = [
@@ -50,10 +52,11 @@ export const PageDesignTemplateModal: React.FC<PageDesignTemplateModalProps> = (
   currentPage,
   brandDna,
   onApplyUpdatedPage,
-  initialTab = 'browse',
+  initialTab = 'blueprints',
 }) => {
   const { db } = useSystemConnection();
-  const [activeTab, setActiveTab] = useState<'browse' | 'save'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'blueprints' | 'browse' | 'save'>(initialTab);
+  const pageBlueprints = getPageBlueprints();
   const [styleFilter, setStyleFilter] = useState<TenantStylePreset | 'all'>('all');
   const [templates, setTemplates] = useState<PublicPageDesignTemplate[]>([]);
   const [loading, setLoading] = useState(false);
@@ -138,6 +141,26 @@ export const PageDesignTemplateModal: React.FC<PageDesignTemplateModalProps> = (
     }
   };
 
+  const handleApplyBlueprint = (bp: PageTemplateBlueprint) => {
+    const hydrated = hydrateBlueprintWithBrandDna(bp.config, brandDna);
+    const updatedPage: PageBuilderConfig = {
+      ...hydrated,
+      pageId: currentPage.pageId,
+      slug: currentPage.slug,
+      isHomePage: currentPage.isHomePage ?? bp.config.isHomePage,
+      pageCategory: currentPage.pageCategory || bp.config.pageCategory,
+      published: currentPage.published ?? true,
+    };
+    onApplyUpdatedPage(updatedPage);
+    showFeedback(
+      'success',
+      `תבנית העמוד "${bp.title}" הוחלה בהצלחה (${updatedPage.sectionOrder.length} אזורים)!`
+    );
+    setTimeout(() => {
+      onClose();
+    }, 700);
+  };
+
   const handleApplyTemplate = (tpl: PublicPageDesignTemplate) => {
     const res = applyPageDesignTemplateToPage(currentPage, tpl, {
       colorMode,
@@ -200,12 +223,25 @@ export const PageDesignTemplateModal: React.FC<PageDesignTemplateModalProps> = (
         </div>
 
         {/* Tabs */}
-        <div className="flex items-center gap-2 px-5 pt-4 border-b border-slate-800/80 bg-slate-900/30">
+        <div className="flex items-center gap-2 px-5 pt-4 border-b border-slate-800/80 bg-slate-900/30 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTab('blueprints')}
+            className={clsx(
+              'px-4 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer',
+              activeTab === 'blueprints'
+                ? 'border-indigo-500 text-white'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            )}
+          >
+            <Layers className="w-4 h-4 text-amber-400" />
+            גלריית תבניות עמודים ({pageBlueprints.length})
+          </button>
           <button
             type="button"
             onClick={() => setActiveTab('browse')}
             className={clsx(
-              'px-4 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-2',
+              'px-4 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer',
               activeTab === 'browse'
                 ? 'border-indigo-500 text-white'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -218,7 +254,7 @@ export const PageDesignTemplateModal: React.FC<PageDesignTemplateModalProps> = (
             type="button"
             onClick={() => setActiveTab('save')}
             className={clsx(
-              'px-4 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-2',
+              'px-4 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer',
               activeTab === 'save'
                 ? 'border-indigo-500 text-white'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -246,7 +282,71 @@ export const PageDesignTemplateModal: React.FC<PageDesignTemplateModalProps> = (
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {activeTab === 'browse' ? (
+          {activeTab === 'blueprints' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {pageBlueprints.map((bp, idx) => (
+                <div
+                  key={bp.id}
+                  className={clsx(
+                    'p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3',
+                    idx === 0
+                      ? 'border-amber-500/50 bg-gradient-to-br from-indigo-950/60 via-slate-900 to-slate-950 shadow-lg shadow-amber-500/10'
+                      : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
+                  )}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={clsx(
+                          'px-2.5 py-0.5 rounded-full text-[10px] font-bold border',
+                          idx === 0
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                            : 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300'
+                        )}
+                      >
+                        {bp.badge || bp.category}
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        {bp.config.sectionOrder.length} אזורים
+                      </span>
+                    </div>
+                    <h3 className="text-sm font-black text-white">{bp.title}</h3>
+                    <p className="text-xs text-slate-400 leading-relaxed line-clamp-3">
+                      {bp.description}
+                    </p>
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      {bp.sectionTypes.slice(0, 6).map((st) => (
+                        <span
+                          key={st}
+                          className="px-2 py-0.5 rounded-md bg-slate-800/80 text-[10px] text-slate-300 font-mono"
+                        >
+                          {SECTION_REGISTRY[st as keyof typeof SECTION_REGISTRY]?.name || st}
+                        </span>
+                      ))}
+                      {bp.sectionTypes.length > 6 && (
+                        <span className="px-2 py-0.5 rounded-md bg-slate-800/80 text-[10px] text-slate-400">
+                          +{bp.sectionTypes.length - 6}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleApplyBlueprint(bp)}
+                    className={clsx(
+                      'w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer',
+                      idx === 0
+                        ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 text-slate-950'
+                        : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                    )}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>החל תבנית עמוד זו</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : activeTab === 'browse' ? (
             <>
               {/* Apply options bar */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-4 rounded-2xl bg-slate-900/70 border border-slate-800">

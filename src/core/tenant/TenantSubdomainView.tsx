@@ -38,6 +38,7 @@ import { KosWorkersHubView } from '../../modules/KosWorkers/views/KosWorkersHubV
 
 export interface TenantSubdomainViewProps {
   tenantRecord: TenantRecord;
+  isTenantRecordLoading?: boolean;
 }
 
 export const isKnownModuleOrAdminRoute = (path: string): boolean => {
@@ -129,7 +130,7 @@ export const isPublicContentPath = (path: string): boolean => {
   return p.length > 1 && !p.slice(1).includes('/');
 };
 
-export const TenantSubdomainView: React.FC<TenantSubdomainViewProps> = ({ tenantRecord }) => {
+export const TenantSubdomainView: React.FC<TenantSubdomainViewProps> = ({ tenantRecord, isTenantRecordLoading = false }) => {
   const { db } = useSystemConnection();
 
   const location = useLocation();
@@ -1065,7 +1066,16 @@ export const TenantSubdomainView: React.FC<TenantSubdomainViewProps> = ({ tenant
               <Route path="/tube/:slug" element={<PublicPageView />} />
               <Route path="/to/:slug" element={<PublicPageView />} />
 
-              <Route path="*" element={<Navigate to={defaultRoute} replace />} />
+              <Route
+                path="*"
+                element={
+                  isTenantRecordLoading ? (
+                    <ModuleLoadingFallback moduleName="טוען רכיב..." />
+                  ) : (
+                    <Navigate to={defaultRoute} replace />
+                  )
+                }
+              />
             </Routes>
           </main>
         </div>

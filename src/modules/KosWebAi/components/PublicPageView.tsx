@@ -118,6 +118,38 @@ export const PublicPageView: React.FC<PublicPageViewProps> = ({ slug: propSlug, 
   const [, setThemeVersion] = useState(0);
 
   useEffect(() => {
+    const handleApplyBlueprint = async (e: any) => {
+      const bpId = e?.detail?.blueprintId;
+      if (!bpId) return;
+      const bp = getPageBlueprints().find((b) => b.id === bpId);
+      if (!bp) return;
+      const effTenant = tenantId || ROOT_TENANT_ID;
+      let liveBrand = resolveLiveBrandDna(null, effTenant);
+      if (db) {
+        try {
+          const loaded = await loadBrandDna(db, effTenant);
+          if (loaded) liveBrand = resolveLiveBrandDna(loaded, effTenant);
+        } catch {}
+      }
+      const hydrated = hydrateBlueprintWithBrandDna(bp.config, liveBrand);
+      const next: PageBuilderConfig = {
+        ...hydrated,
+        pageId: page?.pageId || `home_${effTenant}`,
+        slug: page?.slug || 'home',
+        pageCategory: page?.pageCategory || bp.config.pageCategory,
+        isHomePage: page?.isHomePage ?? bp.config.isHomePage,
+        published: page?.published ?? true,
+      };
+      setPage(ensureHeaderSection(next));
+      if (db) {
+        pageBuilderFirestore.savePage(next, db, effTenant).catch(console.warn);
+      }
+    };
+    window.addEventListener('kosun_apply_page_blueprint', handleApplyBlueprint);
+    return () => window.removeEventListener('kosun_apply_page_blueprint', handleApplyBlueprint);
+  }, [db, tenantId, page?.pageId, page?.slug, page?.pageCategory, page?.isHomePage, page?.published]);
+
+  useEffect(() => {
     const handleThemeChange = () => {
       setThemeVersion((v) => v + 1);
     };

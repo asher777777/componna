@@ -103,6 +103,13 @@ export const MODULE_META_CONFIG: Record<string, {
     slogan: 'סליקת אשראי, הוראות קבע וחשבוניות',
     icon: CreditCard,
   },
+  KosNedarim: {
+    hebrewName: 'קושנדרים — נדרים פלוס',
+    englishPrefix: 'KOS',
+    englishRest: 'Nedarim Plus',
+    slogan: 'סליקת נדרים פלוס, הוראות קבע וקבלות',
+    icon: CreditCard,
+  },
   KosWhatsUp: {
     hebrewName: 'אוטומציות ושירות WhatsApp',
     englishPrefix: 'KOS',
@@ -235,6 +242,7 @@ export const CANONICAL_MODULE_ROUTES: Record<string, string> = {
   KosAi: '/KosAi',
   KosBranding: '/brand-dna',
   KosPay: '/KosPay',
+  KosNedarim: '/KosNedarim',
   KosWhatsUp: '/whatsapp-hub',
   KosTogether: '/crm-groups',
   KosForms: '/ksf',

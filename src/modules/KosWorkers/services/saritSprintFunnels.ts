@@ -461,6 +461,55 @@ export const SARIT_FUNNEL_ACTIONS: SaritFunnelActionDef[] = [
     ],
   },
   {
+    id: 'crm_send_receipt_or_doc',
+    module: 'crm',
+    titleHe: 'שליחת קבלה / מסמך ללקוח מה-CRM',
+    subtitleHe: 'בחירת איש קשר וקבלה או מסמך קיים (מקשר/המשרד/KosCloud) ושליחה ישירה בוואטסאפ',
+    steps: [
+      makeClientSelectStep('לאיזה לקוח מה-CRM לשלוח קבלה או מסמך?'),
+      makeManualClientNameStep('מה שם הלקוח?'),
+      makeManualPhoneStep('מה מספר הנייד לשליחת הקבלה / המסמך?', false),
+      {
+        key: 'docSelect',
+        questionHe: 'איזו קבלה או מסמך לשלוח ללקוח?',
+        subtitleHe: 'נשלפים קבלות מקשר, מסמכים חשבונאיים, דרישות תשלום ו-PDF מ-KosCloud:',
+        inputMode: 'choice',
+        condition: (_a, assets) => Boolean(assets?.documents?.length),
+        optionsResolver: (_a, assets) => {
+          if (!assets?.documents?.length) return undefined;
+          return [
+            ...assets.documents.slice(0, 12).map((d) => ({
+              value: d.id,
+              label: d.title,
+              subtitle: d.subtitle,
+            })),
+            {
+              value: '__manual_doc__',
+              label: '+ הזנת תיאור / קישור מסמך ידנית',
+              subtitle: 'כתיבת פרטי קבלה או קישור חופשי',
+            },
+          ];
+        },
+      },
+      {
+        key: 'manualDocText',
+        questionHe: 'מה פרטי הקבלה / המסמך או הקישור לשליחה?',
+        inputMode: 'text',
+        placeholderHe: 'לדוגמה: קבלה #200 בסך 150 ש״ח עבור תרומה',
+        condition: (a, assets) => !assets?.documents?.length || a.docSelect === '__manual_doc__',
+      },
+      {
+        key: 'sendMode',
+        questionHe: 'איך לשלוח את המסמך ללקוח?',
+        inputMode: 'choice',
+        options: [
+          { value: 'auto', label: 'שליחה אוטומטית בוואטסאפ (Green API)' },
+          { value: 'link', label: 'יצירת קישור שליחה מהיר ב-WhatsApp' },
+        ],
+      },
+    ],
+  },
+  {
     id: 'crm_whatsapp_auto_send',
     module: 'crm',
     titleHe: 'שליחת הודעת WhatsApp אוטומטית (Green API)',
@@ -1090,6 +1139,15 @@ export function applySaritFunnelStepAnswer(
     if (prevAnswers.savedBankName) next.bankName = prevAnswers.savedBankName;
     if (prevAnswers.savedBranchNumber) next.branchNumber = prevAnswers.savedBranchNumber;
     if (prevAnswers.savedAccountNumber) next.accountNumber = prevAnswers.savedAccountNumber;
+  }
+
+  if (stepKey === 'docSelect' && val !== '__manual_doc__' && assets?.documents?.length) {
+    const docItem = assets.documents.find((d) => d.id === val);
+    if (docItem) {
+      next.docTitle = docItem.title;
+      next.docShareText = docItem.shareText;
+      if (docItem.url) next.docUrl = docItem.url;
+    }
   }
 
   return next;
@@ -2075,6 +2133,107 @@ export async function executeSaritSprintFunnel(params: {
             },
             ...(savedCoupon.description ? [{ labelHe: 'תיאור', value: savedCoupon.description }] : []),
           ],
+        },
+      ],
+    };
+  }
+
+  if (funnel.id === 'crm_send_receipt_or_doc') {
+    const clientName = (params.answers.clientName || 'לקוח').trim();
+    const phone = (params.answers.phone || '').trim();
+    const docTitle = (params.answers.docTitle || 'קבלה / מסמך').trim();
+    const docBody = (params.answers.docShareText || params.answers.manualDocText || '').trim();
+    const messageText = `שלום ${clientName},\nמצורפים פרטי המסמך שלך:\n${docBody}`;
+
+    const digits = phone.replace(/\D/g, '').replace(/^0/, '972');
+    const waUrl = digits
+      ? `https://wa.me/${digits}?text=${encodeURIComponent(messageText)}`
+      : `https://wa.me/?text=${encodeURIComponent(messageText)}`;
+
+    const sendMode = params.answers.sendMode || 'auto';
+    let sentViaGreenApi = false;
+    let sendNoteHe = '';
+
+    if (!guest && sendMode === 'auto' && phone) {
+      const hubCreds = getModuleGreenApiCredentials('whatsapp-green-api-hub');
+      const crmCreds = getModuleGreenApiCredentials('crm-analytics');
+      const idInstance = hubCreds.instanceId || crmCreds.instanceId;
+      const apiTokenInstance = hubCreds.token || crmCreds.token;
+      const greenApiConfig: GreenApiConfig = { idInstance, apiTokenInstance };
+      if (idInstance && apiTokenInstance) {
+        try {
+          const sendRes = await sendWhatsAppMessageDetailed(phone, messageText, greenApiConfig);
+          sentViaGreenApi = Boolean(sendRes?.ok);
+          if (!sentViaGreenApi) {
+            sendNoteHe = sendRes?.error || 'השליחה האוטומטית נכשלה — השתמש בכפתור השליחה הישיר.';
+          }
+        } catch (err: any) {
+          sendNoteHe = err?.message || 'השליחה האוטומטית נכשלה.';
+        }
+      } else {
+        sendNoteHe = 'Green API לא מוגדר בטננט — השתמש בכפתור השליחה הישיר ל-WhatsApp.';
+      }
+    }
+
+    if (!guest && params.firebaseApp && params.answers.clientSelect && params.answers.clientSelect !== '__manual__') {
+      try {
+        const effTenant = (params.tenantId || '').trim() || '_master';
+        await addCommunityInteractionRecord(
+          getFirestore(params.firebaseApp),
+          {
+            contactId: params.answers.clientSelect,
+            contactName: clientName,
+            contactPhone: phone,
+            type: 'whatsapp',
+            title: `נשלחה קבלה / מסמך: ${docTitle}`,
+            content: messageText,
+            date: new Date().toISOString(),
+            status: 'completed',
+            metadata: { source: 'sarit_crm_send_receipt_or_doc' },
+          },
+          { interactions: `tenants/${effTenant}/${SYSTEM_COLLECTIONS.INTERACTIONS}` }
+        );
+      } catch {
+        // Non-fatal
+      }
+    }
+
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: sentViaGreenApi ? 'executed' : 'preview',
+      badgeLabelHe: sentViaGreenApi ? 'נשלח ללקוח בוואטסאפ' : 'מוכן לשליחה',
+      summaryHe: sentViaGreenApi
+        ? `המסמך "${docTitle}" נשלח בהצלחה ל-${clientName} (${phone}) ותועד ב-CRM.`
+        : `הכנתי את המסמך "${docTitle}" לשליחה עבור ${clientName}.`,
+      warningHe: sendNoteHe || undefined,
+      suggestedActions: [
+        {
+          labelHe: `שלח ב-WhatsApp ל-${clientName}`,
+          subtitleHe: phone || 'פתיחת WhatsApp',
+          kind: 'whatsapp',
+          url: waUrl,
+        },
+        {
+          labelHe: 'העתק פרטי מסמך',
+          kind: 'copy',
+          copyText: messageText,
+        },
+      ],
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'פרטי שליחת מסמך מה-CRM',
+          badgeHe: sentViaGreenApi ? 'נשלח' : 'מוכן',
+          fields: [
+            { labelHe: 'לקוח', value: clientName, highlight: true },
+            { labelHe: 'מסמך', value: docTitle },
+            ...(phone ? [{ labelHe: 'טלפון', value: phone }] : []),
+          ],
+          copyText: messageText,
+          externalUrl: waUrl,
+          externalLabelHe: 'פתח ב-WhatsApp',
         },
       ],
     };

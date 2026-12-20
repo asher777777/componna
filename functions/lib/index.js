@@ -643,6 +643,7 @@ exports.whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: '512M
                 normPhone,
                 senderName,
                 messageText,
+                fileMessageData,
                 apiKeys,
                 geminiKey,
                 greenApiInstanceId,

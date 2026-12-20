@@ -1,0 +1,422 @@
+import * as admin from 'firebase-admin';
+import { GoogleGenerativeAI } from '@google/generative-ai';
+
+export type WebStylePresetKey =
+  | 'standard'
+  | 'feminine'
+  | 'masculine'
+  | 'spiritual'
+  | 'sharp'
+  | 'analytical';
+
+export interface WebPageSummary {
+  id: string;
+  title: string;
+  slug: string;
+}
+
+export interface WebSectionSummary {
+  id: string;
+  type: string;
+  labelHe: string;
+  titlePreview: string;
+  visible: boolean;
+}
+
+const SECTION_TYPE_LABELS_HE: Record<string, string> = {
+  hero: 'Hero (כותרת ראשית ותמונה)',
+  services: 'שירותים',
+  servicesGrid: 'גריד שירותים',
+  articlesListing: 'כתבות / קורסים',
+  dynamicListing: 'ליסטינג עמודים ומידע',
+  faq: 'שאלות ותשובות',
+  contact: 'טופס השארת פרטים',
+  smartForm: 'טופס חכם',
+  pricing: 'מחירון וחבילות',
+  testimonials: 'המלצות לקוחות',
+  statsBento: 'מדדים והישגים',
+  richContent: 'תוכן חופשי',
+  videoBanner: 'באנר וידאו',
+  videoGallery: 'גלריית וידאו',
+  customHtml: 'קוד HTML מותאם',
+};
+
+const PRESET_COLORS: Record<
+  WebStylePresetKey,
+  { primary: string; secondary: string; bg: string; text: string; radius: string; labelHe: string }
+> = {
+  standard: { primary: '#6366f1', secondary: '#0ea5e9', bg: '#ffffff', text: '#0f172a', radius: 'md', labelHe: 'סטנדרטי ומאוזן' },
+  feminine: { primary: '#ec4899', secondary: '#f43f5e', bg: '#fff1f2', text: '#4c0519', radius: 'full', labelHe: 'נשי ורך' },
+  masculine: { primary: '#2563eb', secondary: '#0284c7', bg: '#0f172a', text: '#f8fafc', radius: 'md', labelHe: 'גברי ועוצמתי' },
+  spiritual: { primary: '#8b5cf6', secondary: '#d946ef', bg: '#faf5ff', text: '#2e1065', radius: 'lg', labelHe: 'רוחני ועדין' },
+  sharp: { primary: '#06b6d4', secondary: '#0891b2', bg: '#05070a', text: '#ecfeff', radius: 'none', labelHe: 'חד וטכנולוגי' },
+  analytical: { primary: '#10b981', secondary: '#06b6d4', bg: '#ecfdf5', text: '#064e3b', radius: 'sm', labelHe: 'אנליטי ומדעי' },
+};
+
+export async function listTenantWebPages(
+  db: admin.firestore.Firestore,
+  tenantId: string
+): Promise<WebPageSummary[]> {
+  const snap = await db
+    .collection('tenants')
+    .doc(tenantId)
+    .collection('pages')
+    .limit(15)
+    .get();
+
+  const pages: WebPageSummary[] = [];
+  snap.forEach((d) => {
+    const data = d.data() || {};
+    pages.push({
+      id: d.id,
+      title: String(data.pageTitle || data.title || (d.id === 'home' ? 'עמוד הבית' : d.id)),
+      slug: String(data.slug || d.id),
+    });
+  });
+
+  pages.sort((a, b) => {
+    if (a.id === 'home' || a.slug === 'home') return -1;
+    if (b.id === 'home' || b.slug === 'home') return 1;
+    return a.title.localeCompare(b.title, 'he');
+  });
+
+  return pages.slice(0, 9);
+}
+
+export async function getWebPageSectionsSummary(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string
+): Promise<WebSectionSummary[]> {
+  const snap = await db
+    .collection('tenants')
+    .doc(tenantId)
+    .collection('pages')
+    .doc(pageId)
+    .get();
+
+  if (!snap.exists) return [];
+  const data = snap.data() || {};
+  const sections = (data.sections || {}) as Record<string, any>;
+  const order: string[] = Array.isArray(data.sectionOrder)
+    ? data.sectionOrder
+    : Object.keys(sections);
+
+  return order
+    .filter((id) => Boolean(sections[id]))
+    .map((id) => {
+      const sec = sections[id];
+      const type = String(sec.type || id);
+      const labelHe = SECTION_TYPE_LABELS_HE[type] || type;
+      const titlePreview = String(sec.title || sec.headline || sec.badge || '').trim().slice(0, 28);
+      return {
+        id,
+        type,
+        labelHe,
+        titlePreview,
+        visible: sec.isVisible !== false && sec.hidden !== true,
+      };
+    });
+}
+
+async function mutatePageWithSnapshot(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  labelHe: string,
+  mutator: (pageData: Record<string, any>) => Record<string, any>
+): Promise<{ success: boolean; error?: string }> {
+  const docRef = db.collection('tenants').doc(tenantId).collection('pages').doc(pageId);
+  const snap = await docRef.get();
+  if (!snap.exists) {
+    return { success: false, error: 'העמוד לא נמצא במערכת.' };
+  }
+
+  const prev = snap.data() || {};
+  const prevSnapshots: any[] = Array.isArray(prev.designSnapshots) ? prev.designSnapshots : [];
+  const newSnapshot = {
+    id: `snap_${Date.now()}`,
+    labelHe,
+    createdAtIso: new Date().toISOString(),
+    sectionOrder: Array.isArray(prev.sectionOrder) ? prev.sectionOrder : [],
+    sections: prev.sections || {},
+    globalSettings: prev.globalSettings || {},
+  };
+
+  const nextData = mutator({
+    ...prev,
+    sections: { ...(prev.sections || {}) },
+    sectionOrder: Array.isArray(prev.sectionOrder) ? [...prev.sectionOrder] : Object.keys(prev.sections || {}),
+    globalSettings: { ...(prev.globalSettings || {}) },
+  });
+
+  await docRef.set(
+    {
+      ...nextData,
+      designSnapshots: [newSnapshot, ...prevSnapshots].slice(0, 5),
+      updatedAtIso: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+
+  return { success: true };
+}
+
+export async function restoreLastWebPageSnapshot(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string
+): Promise<{ success: boolean; restoredLabel?: string }> {
+  const docRef = db.collection('tenants').doc(tenantId).collection('pages').doc(pageId);
+  const snap = await docRef.get();
+  if (!snap.exists) return { success: false };
+  const data = snap.data() || {};
+  const snapshots: any[] = Array.isArray(data.designSnapshots) ? data.designSnapshots : [];
+  if (snapshots.length === 0) return { success: false };
+
+  const [latest, ...rest] = snapshots;
+  await docRef.set(
+    {
+      sectionOrder: latest.sectionOrder || data.sectionOrder,
+      sections: latest.sections || data.sections,
+      globalSettings: latest.globalSettings || data.globalSettings,
+      designSnapshots: rest,
+      updatedAtIso: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+  return { success: true, restoredLabel: latest.labelHe || 'גרסה קודמת' };
+}
+
+export async function updateSectionTextField(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionId: string,
+  field: 'title' | 'subtitle' | 'ctaText',
+  value: string
+): Promise<{ success: boolean }> {
+  return mutatePageWithSnapshot(db, tenantId, pageId, `עדכון ${field} באזור ${sectionId}`, (page) => {
+    const sec = { ...(page.sections[sectionId] || {}) };
+    sec[field] = value;
+    if (field === 'ctaText' && sec.primaryButton) {
+      sec.primaryButton = { ...sec.primaryButton, text: value };
+    }
+    page.sections[sectionId] = sec;
+    return page;
+  });
+}
+
+export async function updateSectionImageFromWhatsApp(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionId: string,
+  imageUrl: string
+): Promise<{ success: boolean }> {
+  return mutatePageWithSnapshot(db, tenantId, pageId, `עדכון תמונה באזור ${sectionId}`, (page) => {
+    const sec = { ...(page.sections[sectionId] || {}) };
+    if (sec.type === 'hero') {
+      sec.bgImageUrl = imageUrl;
+      sec.imageUrl = imageUrl;
+    } else {
+      sec.bgMediaUrl = imageUrl;
+      sec.imageUrl = imageUrl;
+    }
+    page.sections[sectionId] = sec;
+    return page;
+  });
+}
+
+export async function appendItemToSection(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionId: string,
+  itemTitle: string,
+  itemBody: string
+): Promise<{ success: boolean }> {
+  return mutatePageWithSnapshot(db, tenantId, pageId, `הוספת פריט באזור ${sectionId}`, (page) => {
+    const sec = { ...(page.sections[sectionId] || {}) };
+    const id = `wa_${Date.now()}`;
+    if (sec.type === 'faq') {
+      const prevFaqs = Array.isArray(sec.faqs) ? sec.faqs : Array.isArray(sec.items) ? sec.items : [];
+      const nextItem = { id, question: itemTitle, answer: itemBody };
+      sec.faqs = [...prevFaqs, nextItem];
+      if (Array.isArray(sec.items)) sec.items = [...sec.items, nextItem];
+    } else {
+      const prevItems = Array.isArray(sec.items) ? sec.items : [];
+      sec.items = [
+        ...prevItems,
+        {
+          id,
+          title: itemTitle,
+          description: itemBody,
+          subtitle: itemBody,
+        },
+      ];
+    }
+    page.sections[sectionId] = sec;
+    return page;
+  });
+}
+
+export async function applyStylePresetFromWhatsApp(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionId: string | 'ALL',
+  presetKey: WebStylePresetKey
+): Promise<{ success: boolean; presetLabelHe: string }> {
+  const tokens = PRESET_COLORS[presetKey];
+  const res = await mutatePageWithSnapshot(
+    db,
+    tenantId,
+    pageId,
+    `סגנון ${tokens.labelHe}`,
+    (page) => {
+      const targetIds = sectionId === 'ALL' ? Object.keys(page.sections) : [sectionId];
+      for (const sid of targetIds) {
+        const sec = { ...(page.sections[sid] || {}) };
+        sec.stylePreset = presetKey;
+        sec.accentColor = tokens.primary;
+        sec.cardCtaBgColor = tokens.primary;
+        if (sectionId !== 'ALL') {
+          sec.backgroundColor = tokens.bg;
+          sec.titleColor = tokens.text;
+        }
+        page.sections[sid] = sec;
+      }
+      if (sectionId === 'ALL') {
+        page.globalSettings = {
+          ...(page.globalSettings || {}),
+          primaryColor: tokens.primary,
+          secondaryColor: tokens.secondary,
+          buttonBgColor: tokens.primary,
+          borderRadius: tokens.radius,
+          defaultStylePreset: presetKey,
+        };
+      }
+      return page;
+    }
+  );
+  return { success: res.success, presetLabelHe: tokens.labelHe };
+}
+
+export async function updateSectionLayoutFromWhatsApp(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionId: string,
+  layoutMode: 'grid-3' | 'grid-2' | 'bento-showcase' | 'list'
+): Promise<{ success: boolean }> {
+  return mutatePageWithSnapshot(db, tenantId, pageId, `פריסה ${layoutMode}`, (page) => {
+    const sec = { ...(page.sections[sectionId] || {}) };
+    sec.layout = layoutMode;
+    sec.gridColumns = layoutMode === 'grid-2' ? 2 : layoutMode === 'list' ? 1 : 3;
+    page.sections[sectionId] = sec;
+    return page;
+  });
+}
+
+export async function updateSectionColorSchemeFromWhatsApp(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionId: string,
+  scheme: 'light' | 'dark_luxury' | 'brand_primary'
+): Promise<{ success: boolean }> {
+  const [modSnap, setSnap] = await Promise.all([
+    db.doc(`tenants/${tenantId}/mod_brand_dna/main`).get(),
+    db.doc(`tenants/${tenantId}/settings/brand_dna`).get(),
+  ]);
+  const dna = (modSnap.exists ? modSnap.data() : setSnap.exists ? setSnap.data() : null) as any;
+  const brandPrimary = dna?.designTokens?.primaryColor || '#2563eb';
+  const brandSecondary = dna?.designTokens?.secondaryColor || '#0f172a';
+
+  return mutatePageWithSnapshot(db, tenantId, pageId, `צבעי ${scheme}`, (page) => {
+    const sec = { ...(page.sections[sectionId] || {}) };
+    if (scheme === 'light') {
+      sec.backgroundColor = '#ffffff';
+      sec.titleColor = '#0f172a';
+      sec.accentColor = brandPrimary;
+    } else if (scheme === 'dark_luxury') {
+      sec.backgroundColor = '#07111f';
+      sec.titleColor = '#f8fafc';
+      sec.accentColor = '#fbbf24';
+    } else {
+      sec.backgroundColor = brandSecondary;
+      sec.titleColor = '#ffffff';
+      sec.accentColor = brandPrimary;
+    }
+    page.sections[sectionId] = sec;
+    return page;
+  });
+}
+
+export async function reorderOrToggleSectionFromWhatsApp(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionId: string,
+  op: 'move_up' | 'move_down' | 'toggle_visibility'
+): Promise<{ success: boolean; messageHe: string }> {
+  let messageHe = 'השינוי נשמר.';
+  const res = await mutatePageWithSnapshot(db, tenantId, pageId, `סידור אזור ${sectionId}`, (page) => {
+    const order: string[] = [...page.sectionOrder];
+    const idx = order.indexOf(sectionId);
+    if (op === 'move_up' && idx > 0) {
+      [order[idx - 1], order[idx]] = [order[idx], order[idx - 1]];
+      page.sectionOrder = order;
+      messageHe = '⬆️ האזור הועלה מיקום אחד למעלה בעמוד.';
+    } else if (op === 'move_down' && idx >= 0 && idx < order.length - 1) {
+      [order[idx], order[idx + 1]] = [order[idx + 1], order[idx]];
+      page.sectionOrder = order;
+      messageHe = '⬇️ האזור הורד מיקום אחד למטה בעמוד.';
+    } else if (op === 'toggle_visibility') {
+      const sec = { ...(page.sections[sectionId] || {}) };
+      const nextVisible = sec.isVisible === false || sec.hidden === true;
+      sec.isVisible = nextVisible;
+      sec.hidden = !nextVisible;
+      page.sections[sectionId] = sec;
+      messageHe = nextVisible ? '👁️ האזור הוצג בעמוד.' : '🙈 האזור הוסתר מהעמוד.';
+    }
+    return page;
+  });
+  return { success: res.success, messageHe };
+}
+
+export async function rewriteSectionTitleWithMinimalTokens(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionId: string,
+  geminiKey: string
+): Promise<{ success: boolean; newTitle?: string }> {
+  if (!geminiKey) return { success: false };
+  const snap = await db.collection('tenants').doc(tenantId).collection('pages').doc(pageId).get();
+  if (!snap.exists) return { success: false };
+  const sec = (snap.data()?.sections || {})[sectionId] || {};
+  const currentTitle = String(sec.title || sec.headline || '').trim() || 'שירותי העסק';
+
+  const genAI = new GoogleGenerativeAI(geminiKey);
+  for (const modelName of ['gemini-3.8-flash-lite', 'gemini-3.8-flash']) {
+    try {
+      const model = genAI.getGenerativeModel({
+        model: modelName,
+        generationConfig: { maxOutputTokens: 80, temperature: 0.5 },
+      });
+      const res = await model.generateContent(
+        `שכתב לכותרת שיווקית חדה וקצרה בעברית (עד 8 מילים, ללא מרכאות): ${currentTitle}`
+      );
+      const nextTitle = res.response.text().trim().replace(/^["']|["']$/g, '');
+      if (nextTitle) {
+        await updateSectionTextField(db, tenantId, pageId, sectionId, 'title', nextTitle);
+        return { success: true, newTitle: nextTitle };
+      }
+    } catch {
+      // Fallback to next authorized model
+    }
+  }
+  return { success: false };
+}

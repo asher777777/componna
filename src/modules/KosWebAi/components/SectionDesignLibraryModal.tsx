@@ -4,6 +4,8 @@ import { TenantStylePreset } from '../../../core/contracts';
 import { SectionDesignRepository } from '../services/sectionDesignRepository';
 import { PublicSectionDesignTemplate, applySectionDesignTemplate } from '../types/sectionDesignTemplates';
 import { resolveCurrentTenantId, ROOT_TENANT_ID } from '../../../core/tenant/tenantResolver';
+import { getPageBlueprints } from '../blueprints/pageBlueprints';
+import { SECTION_REGISTRY } from '../registry/sectionRegistry';
 import {
   X,
   Palette,
@@ -56,7 +58,8 @@ export const SectionDesignLibraryModal: React.FC<SectionDesignLibraryModalProps>
   onApplyDesign,
   isDarkMode = true,
 }) => {
-  const [activeTab, setActiveTab] = useState<'browse' | 'save'>('browse');
+  const [activeTab, setActiveTab] = useState<'browse' | 'save' | 'page_blueprints'>('browse');
+  const pageBlueprints = getPageBlueprints();
   const [selectedStyleFilter, setSelectedStyleFilter] = useState<TenantStylePreset | 'all'>('all');
   const [designs, setDesigns] = useState<PublicSectionDesignTemplate[]>([]);
   const [loading, setLoading] = useState(false);
@@ -237,6 +240,20 @@ export const SectionDesignLibraryModal: React.FC<SectionDesignLibraryModalProps>
             <BookmarkPlus className="w-3.5 h-3.5" />
             <span>שמור עיצוב אזור נוכחי לטננט פומבי</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('page_blueprints')}
+            className={clsx(
+              'pb-2.5 px-3 text-xs font-bold border-b-2 transition cursor-pointer flex items-center gap-1.5',
+              activeTab === 'page_blueprints'
+                ? 'border-amber-500 text-amber-300'
+                : 'border-transparent text-zinc-400 hover:text-white'
+            )}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <span>גלריית תבניות עמודים ({pageBlueprints.length})</span>
+          </button>
         </div>
 
         {/* Feedback Alert Banner */}
@@ -251,6 +268,82 @@ export const SectionDesignLibraryModal: React.FC<SectionDesignLibraryModalProps>
           >
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{feedbackMsg.text}</span>
+          </div>
+        )}
+
+        {/* TAB 3: PAGE BLUEPRINTS GALLERY */}
+        {activeTab === 'page_blueprints' && (
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {pageBlueprints.map((bp, idx) => (
+                <div
+                  key={bp.id}
+                  className={clsx(
+                    'p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3',
+                    idx === 0
+                      ? 'border-amber-500/50 bg-gradient-to-br from-indigo-950/60 via-slate-900 to-slate-950 shadow-lg shadow-amber-500/10'
+                      : 'border-white/10 bg-white/5 hover:border-white/20'
+                  )}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={clsx(
+                          'px-2.5 py-0.5 rounded-full text-[10px] font-bold border',
+                          idx === 0
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                            : 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300'
+                        )}
+                      >
+                        {bp.badge || bp.category}
+                      </span>
+                      <span className="text-[11px] text-zinc-400">
+                        {bp.config.sectionOrder.length} אזורים
+                      </span>
+                    </div>
+                    <h3 className="text-sm font-black text-white">{bp.title}</h3>
+                    <p className="text-xs text-zinc-400 leading-relaxed line-clamp-3">
+                      {bp.description}
+                    </p>
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      {bp.sectionTypes.slice(0, 5).map((st) => (
+                        <span
+                          key={st}
+                          className="px-2 py-0.5 rounded-md bg-black/40 text-[10px] text-zinc-300 font-mono"
+                        >
+                          {SECTION_REGISTRY[st as keyof typeof SECTION_REGISTRY]?.name || st}
+                        </span>
+                      ))}
+                      {bp.sectionTypes.length > 5 && (
+                        <span className="px-2 py-0.5 rounded-md bg-black/40 text-[10px] text-zinc-400">
+                          +{bp.sectionTypes.length - 5}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.dispatchEvent(
+                        new CustomEvent('kosun_apply_page_blueprint', {
+                          detail: { blueprintId: bp.id },
+                        })
+                      );
+                      onClose();
+                    }}
+                    className={clsx(
+                      'w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer',
+                      idx === 0
+                        ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 text-slate-950'
+                        : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                    )}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>החל תבנית עמוד זו</span>
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

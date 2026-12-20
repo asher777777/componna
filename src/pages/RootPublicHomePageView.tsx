@@ -5,6 +5,9 @@ import { KosWebAiFrontDock } from '../modules/KosWebAi';
 import { useSystemConnection } from '../core/connection/SystemConnectionContext';
 import { ROOT_TENANT_ID } from '../core/tenant/tenantResolver';
 import { pageBuilderFirestore, ensureHeaderSection } from '../modules/KosWebAi/services/pageBuilderFirestore';
+import { getPageBlueprints, hydrateBlueprintWithBrandDna } from '../modules/KosWebAi/blueprints/pageBlueprints';
+import { resolveLiveBrandDna } from '../modules/KosWebAi/services/brandSectionHydrator';
+import { loadBrandDna } from '../modules/KosBranding/services/brandDnaFirestore';
 import { SECTION_REGISTRY } from '../modules/KosWebAi/registry/sectionRegistry';
 import { eventBus } from '../core/bridge/EventBus';
 import { CapabilitySlot } from '../core/bridge/CapabilitySlot';
@@ -122,6 +125,37 @@ export const RootPublicHomePageView: React.FC<RootPublicHomePageViewProps> = ({
       setCurrentPageConfig(ensureHeaderSection(pageConfig));
     }
   }, [pageConfig, isEditing]);
+
+  useEffect(() => {
+    const handleApplyBlueprint = async (e: any) => {
+      const bpId = e?.detail?.blueprintId;
+      if (!bpId) return;
+      const bp = getPageBlueprints().find((b) => b.id === bpId);
+      if (!bp) return;
+      let liveBrand = resolveLiveBrandDna(null, ROOT_TENANT_ID);
+      if (db) {
+        try {
+          const loaded = await loadBrandDna(db, ROOT_TENANT_ID);
+          if (loaded) liveBrand = resolveLiveBrandDna(loaded, ROOT_TENANT_ID);
+        } catch {}
+      }
+      const hydrated = hydrateBlueprintWithBrandDna(bp.config, liveBrand);
+      const next: PageBuilderConfig = {
+        ...hydrated,
+        pageId: currentPageConfig.pageId || `home_${ROOT_TENANT_ID}`,
+        slug: currentPageConfig.slug || 'home',
+        pageCategory: currentPageConfig.pageCategory || 'home',
+        isHomePage: currentPageConfig.isHomePage ?? true,
+        published: true,
+      };
+      setCurrentPageConfig(ensureHeaderSection(next));
+      if (db) {
+        pageBuilderFirestore.savePage(next, db, ROOT_TENANT_ID).catch(console.warn);
+      }
+    };
+    window.addEventListener('kosun_apply_page_blueprint', handleApplyBlueprint);
+    return () => window.removeEventListener('kosun_apply_page_blueprint', handleApplyBlueprint);
+  }, [db, currentPageConfig.pageId, currentPageConfig.slug, currentPageConfig.pageCategory, currentPageConfig.isHomePage]);
 
   useEffect(() => {
     const handleThemeChange = (e: any) => {

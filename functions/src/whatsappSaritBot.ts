@@ -42,7 +42,8 @@ interface SaritWaSession {
     | 'receipt_issue'
     | 'expenses_tracker'
     | 'crm_summary'
-    | 'card_or_error';
+    | 'card_or_error'
+    | 'crm_send_receipt_doc';
   stepIndex?: number;
   answers?: Record<string, string>;
   contactsSnapshot?: Array<{
@@ -53,6 +54,12 @@ interface SaritWaSession {
     bankName?: string;
     bankBranch?: string;
     bankAccount?: string;
+  }>;
+  docsSnapshot?: Array<{
+    id: string;
+    title: string;
+    body: string;
+    url?: string;
   }>;
   dataCategory?: 'completed' | 'payments_receipts' | 'expenses' | 'checks' | 'crm';
   dataRows?: Array<{
@@ -159,6 +166,7 @@ function buildActionsMenuText(activeProvider: 'kesher' | 'nedarim'): string {
     '3️⃣ תיעוד הוצאה עסקית',
     '4️⃣ סיכום ופילוח לקוחות CRM',
     '5️⃣ בדיקת כרטיס אשראי (Luhn) / פירוש קוד שגיאה',
+    '6️⃣ שליחת קבלה / מסמך ללקוח מה-CRM',
     '9️⃣ חזרה לתפריט הראשי | 0️⃣ סגירה',
   ].join('\n');
 }
@@ -341,6 +349,67 @@ async function extractCheckFromUrlWithGemini(
   return {};
 }
 
+async function fetchRecentKesherGatewayRows(
+  db: admin.firestore.Firestore,
+  tenantId: string
+): Promise<Array<{ id: string; titleHe: string; detailHe: string; badgeHe: string; url?: string }>> {
+  try {
+    const keysSnap = await db.collection('tenants').doc(tenantId).collection('settings').doc('api_keys').get();
+    const keys = keysSnap.exists ? keysSnap.data() || {} : {};
+    const userName = String(keys.kesherUserName || '').trim();
+    const password = String(keys.kesherApiKey || '').trim();
+    if (!userName || !password) return [];
+
+    const now = new Date();
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const monthAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+
+    const resp = await fetch('https://kesherhk.info/ConnectToKesher/ConnectToKesher', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        Json: { userName, password, func: 'GetTrans', format: 'json', fromDate: fmt(monthAgo), toDate: fmt(tomorrow) },
+        format: 'json',
+      }),
+    });
+    const txt = await resp.text();
+    if (!txt || txt === 'null') return [];
+    const parsed = JSON.parse(txt);
+    const rawTx = parsed?.Transaction ?? parsed?.Transactions ?? parsed?.Data ?? parsed;
+    const list: any[] = Array.isArray(rawTx) ? rawTx : rawTx && typeof rawTx === 'object' && (rawTx.DocNumber || rawTx.TransactionId || rawTx.Total || rawTx.Amount) ? [rawTx] : [];
+
+    return list.slice(0, 8).map((tx, idx) => {
+      const txId = String(tx.DocNumber || tx.TransactionId || tx.NumTransaction || tx.Id || idx + 1);
+      const client =
+        [tx.FirstName, tx.LastName].filter(Boolean).join(' ').trim() ||
+        String(tx.ClientName || tx.CompanyName || 'לקוח');
+      const rawTotal = Number(tx.Total || tx.Amount || 0);
+      const amtILS = rawTotal > 0 ? (rawTotal >= 100 && !tx.Amount ? rawTotal / 100 : rawTotal) : 0;
+      const docUrl =
+        String(
+          tx?.DocumentsDetails?.DocumentDetails?.[0]?.PdfLink ||
+            tx?.DocumentsDetails?.DocumentDetails?.[0]?.PdfLinkCopy ||
+            tx.CopyDoc ||
+            tx.DocUrl ||
+            tx.Url ||
+            tx.PdfLink ||
+            ''
+        ).trim() || undefined;
+      return {
+        id: `kesher_live_${txId}`,
+        titleHe: `קשר #${txId} — ${client}${amtILS > 0 ? ` (₪${amtILS.toLocaleString('he-IL')})` : ''}`,
+        detailHe: `${tx.ChargeOptionType ? `אמצעי תשלום: ${tx.ChargeOptionType}\n` : ''}${amtILS > 0 ? `סכום: ₪${amtILS.toLocaleString('he-IL')}\n` : ''}${tx.Comment ? `פירוט: ${tx.Comment}\n` : ''}${tx.Date ? `תאריך: ${tx.Date}\n` : ''}${docUrl ? `קישור למסמך: ${docUrl}` : ''}`.trim(),
+        badgeHe: 'קשר חי',
+        ...(docUrl ? { url: docUrl } : {}),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 async function loadDataCategory(
   db: admin.firestore.Firestore,
   tenantId: string,
@@ -349,10 +418,12 @@ async function loadDataCategory(
   const tRef = db.collection('tenants').doc(tenantId);
 
   if (category === 'completed') {
-    const [docsSnap, prSnap, expSnap] = await Promise.all([
+    const [docsSnap, kesherSnap, prSnap, expSnap, liveKesherRows] = await Promise.all([
       tRef.collection('accounting_documents').orderBy('createdAtIso', 'desc').limit(4).get().catch(() => null),
+      tRef.collection('kesher_transactions').limit(4).get().catch(() => null),
       tRef.collection('payment_requests').orderBy('createdAtIso', 'desc').limit(3).get().catch(() => null),
       tRef.collection('business_expenses').orderBy('createdAtIso', 'desc').limit(3).get().catch(() => null),
+      fetchRecentKesherGatewayRows(db, tenantId),
     ]);
 
     const rows: NonNullable<SaritWaSession['dataRows']> = [];
@@ -364,6 +435,21 @@ async function loadDataCategory(
         detailHe: `סכום: ₪${Number(x.amountILS || 0).toLocaleString('he-IL')}\nאמצעי תשלום: ${x.paymentMethodHe || '—'}\nפירוט: ${x.descriptionHe || '—'}`,
         badgeHe: 'הושלם',
       });
+    });
+    kesherSnap?.docs.forEach((d) => {
+      const x = d.data();
+      rows.push({
+        id: `kt_${d.id}`,
+        titleHe: `קשר #${x.transactionId || d.id} — ${x.clientName || 'לקוח'}`,
+        detailHe: `סכום: ₪${Number(x.amount || 0).toLocaleString('he-IL')}\nאמצעי תשלום: ${x.paymentMethod || '—'}`,
+        badgeHe: 'הופק',
+        ...(x.receiptUrl ? { url: String(x.receiptUrl) } : {}),
+      });
+    });
+    liveKesherRows.forEach((r) => {
+      if (!rows.some((existing) => existing.titleHe.includes(r.id.replace('kesher_live_', '')))) {
+        rows.push(r);
+      }
     });
     prSnap?.docs.forEach((d) => {
       const x = d.data();
@@ -389,9 +475,11 @@ async function loadDataCategory(
   }
 
   if (category === 'payments_receipts') {
-    const [docsSnap, prSnap] = await Promise.all([
+    const [docsSnap, kesherSnap, prSnap, liveKesherRows] = await Promise.all([
       tRef.collection('accounting_documents').orderBy('createdAtIso', 'desc').limit(5).get().catch(() => null),
+      tRef.collection('kesher_transactions').limit(5).get().catch(() => null),
       tRef.collection('payment_requests').orderBy('createdAtIso', 'desc').limit(5).get().catch(() => null),
+      fetchRecentKesherGatewayRows(db, tenantId),
     ]);
     const rows: NonNullable<SaritWaSession['dataRows']> = [];
     let totalDocs = 0;
@@ -405,6 +493,18 @@ async function loadDataCategory(
         badgeHe: 'מסמך',
       });
     });
+    kesherSnap?.docs.forEach((d) => {
+      const x = d.data();
+      totalDocs += Number(x.amount || 0);
+      rows.push({
+        id: `kt_${d.id}`,
+        titleHe: `קשר #${x.transactionId || d.id} — ${x.clientName || 'לקוח'} (₪${Number(x.amount || 0).toLocaleString('he-IL')})`,
+        detailHe: `אמצעי תשלום: ${x.paymentMethod || '—'}`,
+        badgeHe: 'קשר',
+        ...(x.receiptUrl ? { url: String(x.receiptUrl) } : {}),
+      });
+    });
+    liveKesherRows.forEach((r) => rows.push(r));
     prSnap?.docs.forEach((d) => {
       const x = d.data();
       rows.push({
@@ -491,6 +591,7 @@ async function askSaritGemini(
   const genAI = new GoogleGenerativeAI(geminiKey);
   const prompt = `את שרית, מנהלת החשבונות, הגבייה והסליקה הדיגיטלית של KOSUN.
 עני בעברית ברורה, אדיבה ותמציתית (2–5 שורות) לוואטסאפ, ללא כוכביות Markdown מיותרות.
+חשוב מאוד: לעולם אל תבטיחי "אשלח לך" או "תיכף אשלח קובץ/מסמך" — הציגי רק את המידע והקישורים שכבר מופיעים בנתונים למטה, או הנחי את המשתמש לשלוח את מספר השורה מהרשימה לצפייה בפרטים.
 ${contextSummary ? `\nנתונים חיים מהמשרד:\n${contextSummary}` : ''}
 
 בקשת / שאלת הלקוח:
@@ -679,7 +780,7 @@ function normalizeIsraeliBankCode(rawBank?: string): string {
             LastName: lastName,
             FirstName: firstName,
             CheckNumber: params.checkNumber || null,
-            ProjectNumber: String(keys.kesherProjectNumber || keys.kesherDefaultReceiptType || '405'),
+            ProjectNumber: String(keys.kesherProjectNumber || keys.kesherPaymentPageId || '000'),
             TransactionType: 'debit',
             ChargeOptionType: methodKey,
             Tz: '',
@@ -784,21 +885,22 @@ export async function handleWhatsAppSaritBot(
   };
 
   const saveSession = async (next: Partial<SaritWaSession>) => {
-    const rawPayload: Record<string, unknown> = {
-      stage: next.stage || existingSession?.stage || 'main_menu',
-      tenantId: next.tenantId || resolvedTenant,
-      activeProvider: next.activeProvider || activeProvider,
-      availableTenants: next.availableTenants,
-      actionId: next.actionId,
-      stepIndex: next.stepIndex,
-      answers: next.answers,
-      contactsSnapshot: next.contactsSnapshot,
-      dataCategory: next.dataCategory,
-      dataRows: next.dataRows,
-      updatedAtMs: Date.now(),
-    };
-    const cleanPayload = stripUndefinedDeep(rawPayload);
-    await sessionRef.set(cleanPayload);
+    await sessionRef.set(
+      stripUndefinedDeep({
+        stage: next.stage || existingSession?.stage || 'main_menu',
+        tenantId: next.tenantId || resolvedTenant,
+        activeProvider: next.activeProvider || activeProvider,
+        availableTenants: next.availableTenants,
+        actionId: next.actionId,
+        stepIndex: next.stepIndex,
+        answers: next.answers,
+        contactsSnapshot: next.contactsSnapshot,
+        docsSnapshot: next.docsSnapshot,
+        dataCategory: next.dataCategory,
+        dataRows: next.dataRows,
+        updatedAtMs: Date.now(),
+      })
+    );
   };
 
   if (isCancelCommand(cleanText) && !isTrigger) {
@@ -953,6 +1055,39 @@ export async function handleWhatsAppSaritBot(
       return true;
     }
 
+    // Actionable send/copy of a receipt/document directly from data_list / data_detail
+    const wantsSendDoc = /(שלח|תשלח|תשלחי|העתק|מסמך|קבלה|pdf|קישור|כן)/i.test(cleanText);
+    const activeRows = session.dataRows || [];
+    if (wantsSendDoc && activeRows.length > 0) {
+      const tokens = cleanText
+        .replace(/[?!.,״"']/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 2 && !['כן', 'שלח', 'תשלח', 'תשלחי', 'לי', 'את', 'הקבלה', 'המסמך', 'העתק', 'בבקשה'].includes(w));
+      const matched =
+        activeRows.find((r) => tokens.some((t) => `${r.titleHe} ${r.detailHe}`.includes(t))) ||
+        activeRows[0];
+      await saveSession({
+        stage: 'data_detail',
+        dataCategory: session.dataCategory,
+        dataRows: activeRows,
+      });
+      await reply(
+        [
+          `📄 *הנה פרטי המסמך מהמערכת:*`,
+          `*${matched.titleHe}*`,
+          matched.badgeHe ? `סטטוס: ${matched.badgeHe}` : '',
+          '',
+          matched.detailHe,
+          matched.url ? `\n🔗 *קישור ישיר למסמך:* ${matched.url}` : '',
+          '',
+          '_(שלח *9* חזרה לרשימה, *תפריט* לראשי, או *0* לסגירה)_',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      );
+      return true;
+    }
+
     // Free-text Q&A inside Data Display mode!
     const snapshot = await loadDataCategory(
       input.db,
@@ -1031,6 +1166,27 @@ export async function handleWhatsAppSaritBot(
         answers: {},
       });
       await reply('🔍 *בדיקת כרטיס אשראי / קוד שגיאה*\nשלח מספר כרטיס אשראי (לבדיקת Luhn) או קוד שגיאה בן 3 ספרות (למשל 004):');
+      return true;
+    }
+
+    if (cleanText === '6') {
+      const contacts = await fetchTopContacts(input.db, resolvedTenant);
+      const recentData = await loadDataCategory(input.db, resolvedTenant, 'payments_receipts');
+      const docsSnapshot = recentData.rows.map((r) => ({
+        id: r.id,
+        title: r.titleHe,
+        body: `${r.titleHe}\n${r.detailHe}`,
+        ...(r.url ? { url: r.url } : {}),
+      }));
+      await saveSession({
+        stage: 'action_step',
+        actionId: 'crm_send_receipt_doc',
+        stepIndex: 0,
+        answers: {},
+        contactsSnapshot: contacts,
+        docsSnapshot,
+      });
+      await reply(`📨 *שליחת קבלה / מסמך ללקוח מה-CRM*\n${formatContactsPrompt(contacts)}`);
       return true;
     }
 
@@ -1370,6 +1526,95 @@ export async function handleWhatsAppSaritBot(
         await reply(`🔎 *פירוש קוד שגיאה:*\n${msg}\n\n_(חזרנו לתפריט הפעולות — שלח *9* לראשי)_`);
       }
       return true;
+    }
+
+    // 5E. SEND RECEIPT / DOC TO CRM CONTACT
+    if (session.actionId === 'crm_send_receipt_doc') {
+      const docs = session.docsSnapshot || [];
+      if (step === 0) {
+        const pickedIdx = Number(cleanText) - 1;
+        if (Number.isInteger(pickedIdx) && pickedIdx >= 0 && pickedIdx < contacts.length) {
+          answers.clientName = contacts[pickedIdx].name;
+          answers.phone = contacts[pickedIdx].phone;
+        } else {
+          answers.clientName = cleanText;
+        }
+        if (!answers.phone) {
+          await saveSession({
+            stage: 'action_step',
+            actionId: 'crm_send_receipt_doc',
+            stepIndex: 10,
+            answers,
+            contactsSnapshot: contacts,
+            docsSnapshot: docs,
+          });
+          await reply(`לקוח: *${answers.clientName}*\nמה מספר הטלפון הנייד של הלקוח לשליחה בוואטסאפ?`);
+          return true;
+        }
+        await saveSession({
+          stage: 'action_step',
+          actionId: 'crm_send_receipt_doc',
+          stepIndex: 1,
+          answers,
+          contactsSnapshot: contacts,
+          docsSnapshot: docs,
+        });
+        if (!docs.length) {
+          await reply(`לקוח: *${answers.clientName}* (${answers.phone})\nהקלד את פרטי הקבלה או הקישור למסמך לשליחה:`);
+          return true;
+        }
+        const docLines = docs.map((d, i) => `${i + 1}. ${d.title}`);
+        await reply([`לקוח: *${answers.clientName}* (${answers.phone})`, 'בחר קבלה / מסמך לשליחה (שלח מספר או הקלד טקסט חופשי):', ...docLines].join('\n'));
+        return true;
+      }
+      if (step === 10) {
+        answers.phone = cleanText.replace(/\D/g, '');
+        await saveSession({
+          stage: 'action_step',
+          actionId: 'crm_send_receipt_doc',
+          stepIndex: 1,
+          answers,
+          contactsSnapshot: contacts,
+          docsSnapshot: docs,
+        });
+        if (!docs.length) {
+          await reply(`הקלד את פרטי הקבלה או הקישור למסמך לשליחה ל-${answers.clientName}:`);
+          return true;
+        }
+        const docLines = docs.map((d, i) => `${i + 1}. ${d.title}`);
+        await reply([`בחר קבלה / מסמך לשליחה ל-*${answers.clientName}*:`, ...docLines].join('\n'));
+        return true;
+      }
+      if (step === 1) {
+        const docIdx = Number(cleanText) - 1;
+        const chosenDoc = Number.isInteger(docIdx) && docIdx >= 0 && docIdx < docs.length ? docs[docIdx] : null;
+        const docBody = chosenDoc ? chosenDoc.body : cleanText;
+        const msgForClient = `שלום ${answers.clientName},\nמצורפים פרטי המסמך שלך:\n${docBody}`;
+        const phoneDigits = String(answers.phone || '').replace(/\D/g, '');
+        const waDigits = phoneDigits.startsWith('0') ? `972${phoneDigits.slice(1)}` : phoneDigits;
+
+        let sentDirect = false;
+        if (waDigits.length >= 9) {
+          try {
+            await sendGreenApiText(
+              input.greenApiInstanceId,
+              input.greenApiToken,
+              `${waDigits}@c.us`,
+              msgForClient
+            );
+            sentDirect = true;
+          } catch {
+            sentDirect = false;
+          }
+        }
+        await saveSession({ stage: 'actions_menu' });
+        await reply(
+          sentDirect
+            ? `✅ *המסמך נשלח בהצלחה ל-${answers.clientName} (${answers.phone}) בוואטסאפ!*\n\n_(חזרנו לתפריט הפעולות — שלח *9* לראשי)_`
+            : `📲 *מוכן לשליחה ל-${answers.clientName}:*\nhttps://wa.me/${waDigits}?text=${encodeURIComponent(msgForClient)}\n\n_(חזרנו לתפריט הפעולות — שלח *9* לראשי)_`
+        );
+        return true;
+      }
     }
   }
 

@@ -40,6 +40,14 @@ export interface SaritPackageOption {
   price: number;
 }
 
+export interface SaritDocumentOption {
+  id: string;
+  title: string;
+  subtitle: string;
+  shareText: string;
+  url?: string;
+}
+
 export interface SaritTenantAssets {
   contacts: SaritContactOption[];
   cities: SaritFacetOption[];
@@ -48,6 +56,7 @@ export interface SaritTenantAssets {
   glossaryItems: SaritGlossaryOption[];
   campaigns: SaritCampaignOption[];
   packages: SaritPackageOption[];
+  documents?: SaritDocumentOption[];
 }
 
 function getLocalGlossaryOptions(): SaritGlossaryOption[] {
@@ -166,13 +175,17 @@ export async function loadSaritTenantAssets(
     formSubmissionsSubcollection: 'submissions',
   };
 
-  const [analyticsData, groupDocs, campaignDocs, packageDocs, glossaryDocs, receiptGlossaryDocs] = await Promise.all([
+  const [analyticsData, groupDocs, campaignDocs, packageDocs, glossaryDocs, receiptGlossaryDocs, accountingDocs, kesherTxDocs, paymentRequestDocs, mediaDocs] = await Promise.all([
     fetchLiveCrmAnalytics(db.app, effTenant, undefined, crmCollections).catch(() => null),
     safeGetDocs(db, effTenant, SYSTEM_COLLECTIONS.GROUPS),
     safeGetDocs(db, effTenant, SYSTEM_COLLECTIONS.CAMPAIGNS),
     safeGetDocs(db, effTenant, SYSTEM_COLLECTIONS.CRM_SUBSCRIPTION_PACKAGES),
     safeGetDocs(db, effTenant, SYSTEM_COLLECTIONS.KESHER_GLOSSARY),
     safeGetDocs(db, effTenant, 'kesher_receipt_glossary'),
+    safeGetDocs(db, effTenant, 'accounting_documents'),
+    safeGetDocs(db, effTenant, 'kesher_transactions'),
+    safeGetDocs(db, effTenant, 'payment_requests'),
+    safeGetDocs(db, effTenant, 'media_items'),
   ]);
 
   const rawContacts = analyticsData?.contacts ?? [];
@@ -251,6 +264,49 @@ export async function loadSaritTenantAssets(
     }))
     .filter((p) => p.name.length > 0);
 
+  const documents: SaritDocumentOption[] = [
+    ...accountingDocs.slice(0, 12).map((d) => {
+      const x = d.data;
+      const title = `${String(x.docTypeHe || 'קבלה')} #${String(x.docNumber || d.id)} — ${String(x.clientNameHe || 'לקוח')}`;
+      const amt = Number(x.amountILS || 0);
+      const subtitle = `₪${amt.toLocaleString('he-IL')} · ${String(x.paymentMethodHe || '')}`.trim();
+      const shareText = `${title}\nסכום: ₪${amt.toLocaleString('he-IL')}${x.descriptionHe ? `\nפירוט: ${String(x.descriptionHe)}` : ''}`;
+      return { id: `acct_${d.id}`, title, subtitle, shareText };
+    }),
+    ...kesherTxDocs.slice(0, 12).map((d) => {
+      const x = d.data;
+      const title = `קבלה / עסקה #${String(x.transactionId || d.id)} — ${String(x.clientName || 'לקוח')}`;
+      const amt = Number(x.amount || 0);
+      const url = typeof x.receiptUrl === 'string' && x.receiptUrl ? x.receiptUrl : undefined;
+      const subtitle = `₪${amt.toLocaleString('he-IL')} · ${String(x.paymentMethod || '')}`.trim();
+      const shareText = `${title}\nסכום: ₪${amt.toLocaleString('he-IL')}${url ? `\nקישור למסמך: ${url}` : ''}`;
+      return { id: `kesher_${d.id}`, title, subtitle, shareText, ...(url ? { url } : {}) };
+    }),
+    ...paymentRequestDocs.slice(0, 8).map((d) => {
+      const x = d.data;
+      const title = `דרישת תשלום: ${String(x.serviceTitleHe || d.id)}`;
+      const amt = Number(x.amountILS || 0);
+      const url = typeof x.paymentUrl === 'string' ? x.paymentUrl : undefined;
+      const subtitle = `₪${amt.toLocaleString('he-IL')}${x.clientNameHe ? ` · ${String(x.clientNameHe)}` : ''}`;
+      const shareText = `${title}\nסכום: ₪${amt.toLocaleString('he-IL')}${url ? `\nקישור לתשלום: ${url}` : ''}`;
+      return { id: `pr_${d.id}`, title, subtitle, shareText, ...(url ? { url } : {}) };
+    }),
+    ...mediaDocs
+      .filter((d) => String(d.data.url || '').toLowerCase().includes('.pdf') || String(d.data.mimeType || '').includes('pdf'))
+      .slice(0, 8)
+      .map((d) => {
+        const title = String(d.data.name || d.data.title || d.id);
+        const url = String(d.data.url || '');
+        return {
+          id: `media_${d.id}`,
+          title,
+          subtitle: 'מסמך PDF מ-KosCloud',
+          shareText: `${title}\nלצפייה במסמך: ${url}`,
+          url,
+        };
+      }),
+  ];
+
   return {
     contacts,
     cities,
@@ -259,5 +315,6 @@ export async function loadSaritTenantAssets(
     glossaryItems,
     campaigns,
     packages,
+    documents,
   };
 }
