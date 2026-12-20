@@ -949,6 +949,7 @@ export function applyStylePresetToSection(sec: any, preset: string): any {
     sType === 'livePosts' ||
     sType === 'kosvidio' ||
     sType === 'videoGallery' ||
+    sType === 'videoBanner' ||
     sType === 'imageListing' ||
     sType === 'videoEngagement' ||
     sType === 'courseBanner'

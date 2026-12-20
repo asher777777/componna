@@ -6,16 +6,28 @@ import {
 } from '../../types/sectionConfigs';
 import { useHostCapabilities } from '../../../../core/bridge/HostCapabilitiesContext';
 import { BrandDnaContract } from '../../../../core/contracts';
+import { useSystemConnection } from '../../../../core/connection/SystemConnectionContext';
 import { resolveLiveBrandDna } from '../../services/brandSectionHydrator';
-import { pageBuilderFirestore } from '../../services/pageBuilderFirestore';
-import { resolveCurrentTenantId, ROOT_TENANT_ID } from '../../../../core/tenant/tenantResolver';
-import { ArrowLeft, BookOpen, Sparkles, ExternalLink, Search, X, Calendar, User } from 'lucide-react';
+import {
+  fetchKoswebDynamicFeed,
+  filterAndSortFeedItems,
+  shouldHideEmptySection,
+} from '../../services/koswebDynamicFeedService';
+import { ArrowLeft, BookOpen, Clock, Search, X, Calendar, User } from 'lucide-react';
 import { clsx } from 'clsx';
+
+type EnrichedArticleItem = ArticleCardItem & {
+  publishedAtFormatted?: string;
+  readingTimeMinutes?: number;
+  createdAtMs?: number;
+  viewsCount?: number;
+};
 
 export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionConfig }> = ({
   config,
 }) => {
   const { getCapability } = useHostCapabilities();
+  const { db } = useSystemConnection();
   const rawBrandDna = getCapability<BrandDnaContract>('brand-dna')?.getBrandDna() || null;
   const brandDna = resolveLiveBrandDna(rawBrandDna);
 
@@ -61,103 +73,110 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
     bgMediaType = 'image',
     bgMediaOverlayColor = '#000000',
     bgMediaOverlayOpacity = 40,
+    selectedCategories,
+    visibilityRule = 'always',
+    pinManualItems = true,
+    layoutMode = 'grid',
+    showMeta = true,
   } = config;
 
   // Search & Filter States
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTag, setActiveTag] = useState<string>(selectedTagFilter || 'all');
-  const [dynamicArticles, setDynamicArticles] = useState<ArticleCardItem[]>(items && items.length > 0 ? items : []);
+  const [dynamicArticles, setDynamicArticles] = useState<EnrichedArticleItem[]>(items && items.length > 0 ? items : []);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [feedLoaded, setFeedLoaded] = useState<boolean>(false);
+  const [visibleLimit, setVisibleLimit] = useState<number>(config.maxItems || 12);
 
-  // Fetch Dynamic Articles from Tenant Pages and Brand DNA
+  useEffect(() => {
+    setVisibleLimit(config.maxItems || 12);
+  }, [config.maxItems]);
+
+  const selectedCatsKey = (selectedCategories || []).join(',');
+
+  // Fetch Dynamic Articles from Cached KOSWEB Feed
   useEffect(() => {
     let isMounted = true;
     async function loadDynamicContent() {
-      // If user strictly specified manual items and provided them
       if (source === 'manual' && items && items.length > 0) {
-        if (isMounted) setDynamicArticles(items);
+        if (isMounted) {
+          setDynamicArticles(items);
+          setFeedLoaded(true);
+        }
         return;
       }
 
       setIsLoading(true);
+      setFeedLoaded(false);
       try {
-        const effTenant = typeof window !== 'undefined' ? resolveCurrentTenantId() : ROOT_TENANT_ID;
-        const compiledArticles: ArticleCardItem[] = [];
+        const all = await fetchKoswebDynamicFeed({
+          db,
+          brandDna,
+          includeBrandServices: source === 'all' || source === 'brand_services',
+          includeBrandProducts: source === 'brand_services',
+        });
 
-        // 1. Fetch Tenant's published pages
-        if (source === 'all' || source === 'tenant_pages') {
-          const pages = await pageBuilderFirestore.getAllPages(undefined, effTenant);
-          pages.forEach((p) => {
-            if (!p || !p.pageTitle || p.isHomePage || p.slug === 'home' || p.isArchivePage) return;
-            const heroSec = Object.values(p.sections || {}).find((s: any) => s && s.type === 'hero') as any;
-            const defaultImg =
-              heroSec?.imageSrc ||
-              heroSec?.imageUrl ||
-              p.globalSettings?.siteLogoUrl ||
-              'https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&fit=crop&w=800&q=80';
+        const sourceFiltered = all.filter((entry) => {
+          if (source === 'tenant_pages') return entry.sourceType === 'page';
+          if (source === 'brand_services') return entry.sourceType === 'brand_service' || entry.sourceType === 'brand_product';
+          return true;
+        });
 
-            const slug = p.publishedUrl || p.shortUrl || (p.slug ? (p.slug.startsWith('/') ? p.slug : `/${p.slug}`) : `/p/${p.pageId}`);
+        const effectiveCats =
+          selectedCategories && selectedCategories.length > 0
+            ? selectedCategories
+            : source === 'tenant_pages'
+            ? (['info_content', 'general', 'course'] as const)
+            : undefined;
 
-            const catTag = p.pageCategory === 'info_content'
-              ? 'מאמר'
-              : p.pageCategory === 'course'
-              ? 'קורס'
-              : p.pageCategory === 'event'
-              ? 'אירוע'
-              : p.pageCategory === 'community'
-              ? 'קהילה'
-              : 'תוכן';
+        const sorted = filterAndSortFeedItems(sourceFiltered, {
+          selectedCategories: effectiveCats ? [...effectiveCats] : undefined,
+          sortBy: (sortBy as any) || 'date-desc',
+          onlyPublished: true,
+        });
 
-            compiledArticles.push({
-              id: p.pageId,
-              title: p.pageTitle,
-              subtitle: heroSec?.subtitle || p.globalSettings?.slogan || fallbackCompanyName || 'מערכת התוכן',
-              tag: catTag,
-              imageUrl: defaultImg,
-              linkUrl: slug,
-              ctaText: cardCtaText || 'למאמר המלא',
-            });
-          });
-        }
+        const compiledArticles: EnrichedArticleItem[] = sorted.map((f) => ({
+          id: f.id,
+          title: f.title,
+          subtitle: f.author || f.subtitle,
+          tag: f.tag,
+          imageUrl: f.imageUrl,
+          linkUrl: f.linkUrl,
+          ctaText: cardCtaText || 'למאמר המלא',
+          publishedAtFormatted: f.publishedAtFormatted,
+          readingTimeMinutes: f.readingTimeMinutes,
+          createdAtMs: f.createdAtMs,
+          viewsCount: f.viewsCount,
+        }));
 
-        // 2. Fetch Brand Ecosystem Services & Products
-        if (source === 'all' || source === 'brand_services') {
-          const services = brandDna.ecosystem?.services || [];
-          services.forEach((srv: any, idx: number) => {
-            if (!srv) return;
-            const sTitle = typeof srv === 'string' ? srv : srv.name || srv.title || `שירות ${idx + 1}`;
-            const sDesc = typeof srv === 'string' ? '' : srv.description || srv.shortDescription || '';
-            const sSlug = typeof srv === 'string' ? '' : (srv.linkedPageSlug ? (srv.linkedPageSlug.startsWith('/') ? srv.linkedPageSlug : `/${srv.linkedPageSlug}`) : `/kosass/srv-${srv.id || idx + 1}`);
-            const sImg = typeof srv === 'string' ? '' : (srv.imageUrl || (srv.galleryImages && srv.galleryImages[0]));
+        const merged =
+          pinManualItems && items && items.length > 0
+            ? [
+                ...items,
+                ...compiledArticles.filter(
+                  (c) => !items.some((m) => m.linkUrl && c.linkUrl && m.linkUrl.toLowerCase() === c.linkUrl.toLowerCase())
+                ),
+              ]
+            : compiledArticles.length > 0
+            ? compiledArticles
+            : visibilityRule === 'when-has-items'
+            ? []
+            : items || [];
 
-            compiledArticles.push({
-              id: `srv_${idx}`,
-              title: sTitle,
-              subtitle: fallbackCompanyName || sDesc.slice(0, 40) || 'שירות תוכן מומחה',
-              tag: 'שירות ותוכן',
-              imageUrl: sImg || 'https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=800&q=80',
-              linkUrl: sSlug || '#',
-              ctaText: cardCtaText || 'למאמר המלא',
-            });
-          });
-        }
-
-        // 3. Fallback to configured items if compiled list is empty
-        if (compiledArticles.length === 0 && items && items.length > 0) {
-          if (isMounted) setDynamicArticles(items);
-        } else if (compiledArticles.length > 0) {
-          if (isMounted) setDynamicArticles(compiledArticles);
-        }
+        if (isMounted) setDynamicArticles(merged);
       } catch (err) {
         console.warn('Failed to load dynamic articles, using fallback items:', err);
         if (isMounted && items && items.length > 0) setDynamicArticles(items);
       } finally {
-        if (isMounted) setIsLoading(false);
+        if (isMounted) {
+          setIsLoading(false);
+          setFeedLoaded(true);
+        }
       }
     }
 
     loadDynamicContent();
-  }, [source, items, fallbackCompanyName, cardCtaText]);
+  }, [source, selectedCatsKey, sortBy, pinManualItems, visibilityRule, items, fallbackCompanyName, cardCtaText, db]);
 
   const activeAccent = accentColor || brandDna?.designTokens?.primaryColor || '#0ea5e9';
 
@@ -248,8 +267,8 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
   }, [dynamicArticles]);
 
   // Filtered and Sorted Articles
-  const filteredArticles = useMemo(() => {
-    let result = dynamicArticles.filter((art) => {
+  const allMatchingArticles = useMemo(() => {
+    const result = dynamicArticles.filter((art) => {
       const matchesTag = activeTag === 'all' || art.tag === activeTag;
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
@@ -261,18 +280,27 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
       return matchesTag && matchesSearch;
     });
 
-    result = [...result].sort((a, b) => {
+    return [...result].sort((a, b) => {
       if (sortBy === 'title-asc') return a.title.localeCompare(b.title, 'he');
       if (sortBy === 'title-desc') return b.title.localeCompare(a.title, 'he');
+      if (sortBy === 'date-asc') return (a.createdAtMs || 0) - (b.createdAtMs || 0);
+      if (sortBy === 'date-desc') return (b.createdAtMs || 0) - (a.createdAtMs || 0);
       return 0;
     });
+  }, [dynamicArticles, activeTag, searchQuery, sortBy]);
 
-    if (config.maxItems && config.maxItems > 0) {
-      return result.slice(0, config.maxItems);
+  const filteredArticles = useMemo(() => {
+    if (visibleLimit && visibleLimit > 0) {
+      return allMatchingArticles.slice(0, visibleLimit);
     }
+    return allMatchingArticles;
+  }, [allMatchingArticles, visibleLimit]);
 
-    return result;
-  }, [dynamicArticles, activeTag, searchQuery, sortBy, config.maxItems]);
+  if (source !== 'manual' && feedLoaded && shouldHideEmptySection(visibilityRule, dynamicArticles.length)) {
+    return null;
+  }
+
+  const isDarkPreset = layout === 'masculine' || layout === 'sharp' || layout === 'analytical';
 
   return (
     <section
@@ -327,7 +355,12 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
           )}
 
           {/* Main Title on Right */}
-          <div className="order-1 md:order-2 text-right space-y-1">
+          <div
+            className={clsx(
+              'order-1 md:order-2 space-y-1',
+              titleAlignment === 'center' ? 'text-center' : titleAlignment === 'left' ? 'text-left' : 'text-right'
+            )}
+          >
             {badge && (
               <span
                 className="inline-block px-3 py-0.5 rounded-full text-xs font-semibold border mb-1"
@@ -426,6 +459,22 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
           />
         )}
 
+        {/* Loading Skeleton State */}
+        {isLoading && filteredArticles.length === 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="rounded-3xl border border-slate-200/60 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-900/60 overflow-hidden animate-pulse">
+                <div className="aspect-[16/10] bg-slate-200 dark:bg-slate-800" />
+                <div className="p-6 space-y-3">
+                  <div className="h-5 bg-slate-200 dark:bg-slate-800 rounded w-3/4 mx-auto" />
+                  <div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-1/2 mx-auto" />
+                  <div className="h-9 bg-slate-200 dark:bg-slate-800 rounded-xl w-36 mx-auto mt-4" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Empty State */}
         {filteredArticles.length === 0 && !isLoading && (
           <div className="py-12 text-center text-slate-500 flex flex-col items-center gap-2">
@@ -434,20 +483,36 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
           </div>
         )}
 
-        {/* 4 Cards Grid - 1:1 with Screenshot */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        {/* Cards Layout (Grid / Bento / Carousel / List) */}
+        <div
+          className={clsx(
+            layoutMode === 'carousel'
+              ? 'flex overflow-x-auto snap-x snap-mandatory gap-6 pb-4'
+              : layoutMode === 'list'
+              ? 'grid grid-cols-1 md:grid-cols-2 gap-6'
+              : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6'
+          )}
+        >
           {filteredArticles.map((item, idx) => (
             <div
               key={item.id || idx}
               className={clsx(
-                'group flex flex-col overflow-hidden transition-all duration-300 relative',
+                'group flex overflow-hidden transition-all duration-300 relative hover:-translate-y-1',
+                layoutMode === 'list' ? 'flex-col sm:flex-row' : 'flex-col',
+                layoutMode === 'bento' && idx === 0 && 'sm:col-span-2 lg:col-span-2',
+                layoutMode === 'carousel' && 'shrink-0 w-[85%] sm:w-[300px] snap-start',
                 theme.cardShape,
                 theme.cardBg
               )}
               style={borderColor ? { borderColor } : undefined}
             >
               {/* Card Image with Tag Badge */}
-              <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
+              <div
+                className={clsx(
+                  'relative overflow-hidden bg-slate-200 dark:bg-slate-800',
+                  layoutMode === 'list' ? 'sm:w-44 shrink-0 aspect-[16/10] sm:aspect-auto' : 'aspect-[16/10] w-full'
+                )}
+              >
                 {item.imageUrl ? (
                   <img
                     src={item.imageUrl}
@@ -494,7 +559,7 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
                       'tracking-tight leading-snug group-hover:text-primary transition-colors',
                       cardTitleSizeMap[cardTitleFontSize] || 'text-xl',
                       cardTitleFontWeight === 'bold' ? 'font-bold' : 'font-semibold',
-                      !cardTitleColor && 'text-[#0e3b5e] dark:text-white'
+                      !cardTitleColor && (isDarkPreset ? 'text-white' : 'text-[#0e3b5e] dark:text-white')
                     )}
                     style={cardTitleColor ? { color: cardTitleColor } : undefined}
                   >
@@ -505,13 +570,32 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
                   {item.subtitle && (
                     <p
                       className={clsx(
-                        'text-xs md:text-sm font-medium',
-                        !cardSubtitleColor && 'text-slate-600 dark:text-slate-400'
+                        'text-xs md:text-sm font-medium inline-flex items-center gap-1 justify-center',
+                        !cardSubtitleColor && (isDarkPreset ? 'text-slate-300' : 'text-slate-600 dark:text-slate-400')
                       )}
                       style={cardSubtitleColor ? { color: cardSubtitleColor } : undefined}
                     >
-                      {item.subtitle}
+                      <User className="w-3 h-3 opacity-70 shrink-0" />
+                      <span>{item.subtitle}</span>
                     </p>
+                  )}
+
+                  {/* Meta Row: Date & Reading Time */}
+                  {showMeta && (item.publishedAtFormatted || item.readingTimeMinutes) && (
+                    <div className="flex items-center justify-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                      {item.publishedAtFormatted && (
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3 h-3" />
+                          <span>{item.publishedAtFormatted}</span>
+                        </span>
+                      )}
+                      {item.readingTimeMinutes && (
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          <span>{item.readingTimeMinutes} דק&apos; קריאה</span>
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -534,6 +618,19 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
             </div>
           ))}
         </div>
+
+        {/* Load More Pagination */}
+        {allMatchingArticles.length > filteredArticles.length && (
+          <div className="flex justify-center pt-4">
+            <button
+              type="button"
+              onClick={() => setVisibleLimit((prev) => prev + (config.maxItems || 8))}
+              className="px-6 py-2.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 hover:bg-white dark:hover:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-100 shadow-sm transition cursor-pointer"
+            >
+              טען מאמרים נוספים ({allMatchingArticles.length - filteredArticles.length} נוספים)
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

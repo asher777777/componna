@@ -4,7 +4,7 @@ import { TenantCoreService } from './tenantService';
 import { PageBuilderConfig } from '../../modules/KosWebAi/types/pageBuilder.types';
 import { pageBuilderFirestore } from '../../modules/KosWebAi/services/pageBuilderFirestore';
 import { useSystemConnection } from '../connection/SystemConnectionContext';
-import { ROOT_TENANT_ID, RESERVED_TENANT_SUBDOMAINS, extractSubdomainFromHost, isRootPlatformHost, DEFAULT_SUBDOMAIN_MODULES } from './tenantResolver';
+import { ROOT_TENANT_ID, RESERVED_TENANT_SUBDOMAINS, extractSubdomainFromHost, isRootPlatformHost, isSoOnboardingHost, DEFAULT_SUBDOMAIN_MODULES } from './tenantResolver';
 import { TenantScopeProvider, useTenantScope } from './TenantScopeContext';
 import { useLocation } from 'react-router-dom';
 
@@ -20,6 +20,26 @@ const RootPublicHomePageView = lazy(() =>
 const WhatsAppOnboardingPage = lazy(() =>
   import('../../pages/WhatsAppOnboardingPage').then((m) => ({ default: m.WhatsAppOnboardingPage }))
 );
+const SoYonyOnboardingView = lazy(() =>
+  import('../../pages/SoYonyOnboardingView').then((m) => ({ default: m.SoYonyOnboardingView }))
+);
+const KosWorkersHubView = lazy(() =>
+  import('../../modules/KosWorkers/views/KosWorkersHubView').then((m) => ({ default: m.KosWorkersHubView }))
+);
+const SmartFormRunner = lazy(() =>
+  import('../../modules/KosForms/components/runner/SmartFormRunner').then((m) => ({ default: m.SmartFormRunner }))
+);
+
+function resolveSoWorkerIdFromPath(pathname: string): string | null {
+  const clean = pathname.toLowerCase().replace(/^\/+|\/+$/g, '');
+  if (!clean) return null;
+  const part = clean.startsWith('workers/') ? clean.slice('workers/'.length) : clean;
+  if (part === 'yony' || part === 'yony_branding') return 'yony_branding';
+  if (part === 'sarit' || part === 'sarit_accounting') return 'sarit_accounting';
+  if (part === 'koby' || part === 'koby_crm') return 'koby_crm';
+  if (part === 'itay' || part === 'itay_reception') return 'itay_reception';
+  return null;
+}
 
 export const TenantAppResolver: React.FC = () => {
   const location = useLocation();
@@ -235,12 +255,19 @@ export const TenantAppResolver: React.FC = () => {
     const tenantParam = params.get('tenant');
 
     let sub: string | null = null;
-    if (isLocal && tenantParam) {
+    if (isLocal && tenantParam !== null) {
       const cleanParam = tenantParam.trim().toLowerCase();
-      if (!RESERVED_TENANT_SUBDOMAINS.includes(cleanParam) && cleanParam !== ROOT_TENANT_ID) {
+      if (!RESERVED_TENANT_SUBDOMAINS.includes(cleanParam) && cleanParam !== ROOT_TENANT_ID && cleanParam !== '') {
         sub = cleanParam;
         try {
           sessionStorage.setItem('kosun_active_tenant_id', cleanParam);
+          localStorage.setItem('kosun_active_tenant_id', cleanParam);
+        } catch {}
+      } else {
+        sub = null;
+        try {
+          sessionStorage.removeItem('kosun_active_tenant_id');
+          localStorage.removeItem('kosun_active_tenant_id');
         } catch {}
       }
     } else if (isLocal) {
@@ -251,6 +278,10 @@ export const TenantAppResolver: React.FC = () => {
         sub = null;
       }
     } else {
+      try {
+        sessionStorage.removeItem('kosun_active_tenant_id');
+        localStorage.removeItem('kosun_active_tenant_id');
+      } catch {}
       sub = extractSubdomainFromHost(hostname);
     }
 
@@ -269,6 +300,66 @@ export const TenantAppResolver: React.FC = () => {
       setTenantId(ROOT_TENANT_ID);
     }
   }, [db, setTenantId]);
+
+  // -2. Direct Public SmartForm Route (?formId=...) on any domain (admin.kosun.pro, tenant.kosun.pro, localhost)
+  const queryFormId = new URLSearchParams(location.search).get('formId')?.trim();
+  if (queryFormId) {
+    return (
+      <TenantScopeProvider initialTenantId={tenantSubdomain || ROOT_TENANT_ID}>
+        <div
+          dir="rtl"
+          className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white flex flex-col items-center justify-center p-4 sm:p-8"
+        >
+          <div className="w-full max-w-2xl">
+            <Suspense
+              fallback={
+                <div className="min-h-[320px] flex items-center justify-center text-slate-300 text-sm">
+                  טוען טופס...
+                </div>
+              }
+            >
+              <SmartFormRunner formId={queryFormId} />
+            </Suspense>
+          </div>
+        </div>
+      </TenantScopeProvider>
+    );
+  }
+
+  // -1. Dedicated Sales & Workers Listing Host (so.kosun.pro or ?so=1 on localhost)
+  const isSoOnboarding =
+    isSoOnboardingHost(currentHostname) ||
+    (isLocalEnv && new URLSearchParams(location.search).get('so') === '1');
+  if (isSoOnboarding) {
+    const queryWorker = new URLSearchParams(location.search).get('worker');
+    const pathWorker = resolveSoWorkerIdFromPath(location.pathname);
+    const targetWorkerId = pathWorker || queryWorker;
+
+    if (targetWorkerId === 'yony_branding') {
+      return (
+        <Suspense fallback={null}>
+          <SoYonyOnboardingView />
+        </Suspense>
+      );
+    }
+
+    if (targetWorkerId) {
+      return (
+        <Suspense fallback={null}>
+          <KosWorkersHubView
+            initialOfficeScope="worker_office"
+            initialWorkerId={targetWorkerId}
+          />
+        </Suspense>
+      );
+    }
+
+    return (
+      <Suspense fallback={null}>
+        <KosWorkersHubView initialOfficeScope="main_office" />
+      </Suspense>
+    );
+  }
 
   // 0. WhatsApp Interactive Onboarding (/onboarding?token=...)
   if (location.pathname === '/onboarding' || location.pathname === '/onboarding/') {

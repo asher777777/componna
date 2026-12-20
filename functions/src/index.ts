@@ -1,4 +1,5 @@
 import * as functions from 'firebase-functions';
+import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import * as admin from 'firebase-admin';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import * as corsLib from 'cors';
@@ -9,6 +10,8 @@ import { handleWhatsAppFlyerLanding, sendGreenApiText } from './whatsappFlyerLan
 import { handleWhatsAppContentEditor } from './whatsappContentEditor';
 import { handleWhatsAppOnboarding } from './whatsappOnboarding';
 import { handleWhatsAppCustomerServiceBot } from './whatsappCustomerServiceBot';
+import { handleWhatsAppSaritBot } from './whatsappSaritBot';
+import { handleWhatsAppYonyBot } from './whatsappYonyBot';
 import {
   AGENTS_CATALOG,
   BUNDLES_CATALOG,
@@ -19,6 +22,8 @@ import {
 import {
   chargeKesherAndTopupWallet,
   getTenantOfficeOverview,
+  normalizeAndValidateSubdomain,
+  onboardYonySubdomainTenant,
   purchaseOfficeOrAgent,
   runDailyBillingAndLifecycleCron,
 } from './billingGateway';
@@ -28,6 +33,7 @@ import {
 } from './whatsappCapabilityRegistry';
 import { handleServiceTreeAndManagerGateway } from './whatsappServiceTreeRouter';
 import { handleExecuteWorkerAction } from './workerActionExecutor';
+import { generateAndStoreWorkerReportPdf } from './workerReportPdfService';
 
 const cors = corsLib({ origin: true });
 
@@ -655,6 +661,45 @@ export const whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: 
     if (handledByOnboarding) {
       await logWebhookEvent(resolvedTenantId, 'Handled: WhatsApp Onboarding Flow', { normPhone });
       res.status(200).send('Handled by WhatsApp Onboarding');
+      return;
+    }
+
+    // 1.36 Sarit Accounting & Data Display Bot ("שרית מה המצב")
+    const handledBySaritBot = await handleWhatsAppSaritBot({
+      db,
+      resolvedTenantId,
+      targetChatId,
+      normPhone,
+      senderName,
+      messageText,
+      fileMessageData,
+      apiKeys,
+      geminiKey,
+      greenApiInstanceId,
+      greenApiToken,
+    });
+    if (handledBySaritBot) {
+      await logWebhookEvent(resolvedTenantId, 'Handled: WhatsApp Sarit Bot', { normPhone });
+      res.status(200).send('Handled by WhatsApp Sarit Bot');
+      return;
+    }
+
+    // 1.365 Yoni Branding & Data Display Bot ("יוני מה המצב")
+    const handledByYonyBot = await handleWhatsAppYonyBot({
+      db,
+      resolvedTenantId,
+      targetChatId,
+      normPhone,
+      senderName,
+      messageText,
+      apiKeys,
+      geminiKey,
+      greenApiInstanceId,
+      greenApiToken,
+    });
+    if (handledByYonyBot) {
+      await logWebhookEvent(resolvedTenantId, 'Handled: WhatsApp Yony Bot', { normPhone });
+      res.status(200).send('Handled by WhatsApp Yony Bot');
       return;
     }
 
@@ -1454,6 +1499,61 @@ export const whatsappWebhook = functions.runWith({ timeoutSeconds: 120, memory: 
  * Proxy Cloud Function for Kesher and EasyCount APIs
  * Prevents ERR_CERT_COMMON_NAME_INVALID and CORS blocking in production (kosun.pro).
  */
+async function resolveAuthorizedPaymentTenant(
+  req: functions.https.Request,
+  requestedTenantRaw: unknown,
+  requireAdminAuth: boolean
+): Promise<{ ok: true; tenantId: string; isMasterAdmin: boolean; uid: string | null } | { ok: false; status: number; error: string }> {
+  const host = resolveRequestHost(req);
+  const hostTenant = resolveTenantFromHost(host) || '_master';
+  const originHeader = String(req.headers.origin || req.headers.referer || '').toLowerCase();
+  const isLocal =
+    host.includes('localhost') ||
+    host.includes('127.0.0.1') ||
+    originHeader.includes('localhost') ||
+    originHeader.includes('127.0.0.1');
+
+  const requestedTenant = String(requestedTenantRaw || '').trim().toLowerCase();
+  let uid: string | null = null;
+  let isMasterAdmin = false;
+
+  const authHeader = String(req.headers.authorization || '');
+  if (authHeader.startsWith('Bearer ')) {
+    const idToken = authHeader.slice(7).trim();
+    if (idToken) {
+      try {
+        const decoded = await admin.auth().verifyIdToken(idToken);
+        const signInProvider = String(decoded?.firebase?.sign_in_provider || '');
+        if (decoded?.uid && signInProvider !== 'anonymous') {
+          uid = decoded.uid;
+          const userSnap = await db.collection('users').doc(uid).get();
+          const uData = userSnap.exists ? userSnap.data() || {} : {};
+          if (uData.isAdmin === true || uData.role === 'admin' || uData.isSuperAdmin === true) {
+            isMasterAdmin = true;
+          }
+        }
+      } catch {
+        // Invalid or expired token
+      }
+    }
+  }
+
+  if (requireAdminAuth && !uid) {
+    return { ok: false, status: 401, error: 'נדרש אימות מנהל לביצוע פעולה זו' };
+  }
+
+  if (!isLocal && requestedTenant && requestedTenant !== hostTenant && !isMasterAdmin) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'גישה חוצת-טננטים למפתחות סליקה נחסמה מסיבות אבטחה',
+    };
+  }
+
+  const resolvedTenant = requestedTenant || hostTenant || '_master';
+  return { ok: true, tenantId: resolvedTenant, isMasterAdmin, uid };
+}
+
 export const kesherProxy = functions.https.onRequest((req, res) => {
   cors(req, res, async () => {
     if (req.method === 'OPTIONS') {
@@ -1470,7 +1570,13 @@ export const kesherProxy = functions.https.onRequest((req, res) => {
       } else if (target === 'ezcount') {
         destUrl = 'https://www.ezcount.co.il/api/get-docs';
       } else if (target.startsWith('KesherAPI/')) {
-        destUrl = `https://kesherhk.info/${target}`;
+        const extraParams = new URLSearchParams();
+        for (const [k, v] of Object.entries(req.query || {})) {
+          if (k === 'target' || k === 'tenantId' || v === undefined) continue;
+          extraParams.append(k, String(v));
+        }
+        const qs = extraParams.toString();
+        destUrl = `https://kesherhk.info/${target}${qs ? `?${qs}` : ''}`;
       } else if (req.query.url) {
         destUrl = String(req.query.url);
       } else {
@@ -1482,12 +1588,24 @@ export const kesherProxy = functions.https.onRequest((req, res) => {
       const forwardBody = req.body?.payload !== undefined ? req.body.payload : req.body;
 
       // Server-side credential injection for anonymous guests / public forms (Zero browser key exposure)
-      if (target === 'connect' && forwardBody && typeof forwardBody === 'object' && forwardBody.Json) {
-        const jsonBody = forwardBody.Json;
-        if (!jsonBody.userName || !jsonBody.password) {
-          const host = String(req.headers['x-fh-requested-host'] || req.headers['x-forwarded-host'] || req.headers.host || '');
-          const rawTenant = String(req.query.tenantId || req.body?.tenantId || '').trim().toLowerCase();
-          const tenantId = rawTenant || resolveTenantFromHost(host) || '_master';
+      if (target === 'connect' && forwardBody && typeof forwardBody === 'object') {
+        const jsonBody =
+          forwardBody.Json && typeof forwardBody.Json === 'object'
+            ? forwardBody.Json
+            : forwardBody.func
+            ? forwardBody
+            : null;
+        if (jsonBody && (!jsonBody.userName || !jsonBody.password)) {
+          const authCheck = await resolveAuthorizedPaymentTenant(
+            req,
+            req.query.tenantId || req.body?.tenantId,
+            false
+          );
+          if (!authCheck.ok) {
+            res.status(authCheck.status).json({ status: 'error', error: authCheck.error });
+            return;
+          }
+          const tenantId = authCheck.tenantId;
           const keysSnap = await db.collection('tenants').doc(tenantId).collection('settings').doc('api_keys').get();
           const stored = keysSnap.exists ? (keysSnap.data() || {}) : {};
           const kesherUserName = String(stored.kesherUserName || '').trim();
@@ -1516,6 +1634,14 @@ export const kesherProxy = functions.https.onRequest((req, res) => {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json'
       };
+      if (target.startsWith('KesherAPI/')) {
+        const reqTenant = String(req.query.tenantId || req.body?.tenantId || '_master').trim() || '_master';
+        const keysSnap = await db.collection('tenants').doc(reqTenant).collection('settings').doc('api_keys').get();
+        const storedBearer = String(keysSnap.data()?.kesherBearerToken || '').trim();
+        if (storedBearer) {
+          headers.Authorization = `Bearer ${storedBearer}`;
+        }
+      }
 
       const response = await fetch(destUrl, {
         method: req.method === 'GET' ? 'GET' : 'POST',
@@ -1583,9 +1709,37 @@ export const nedarimProxy = functions.https.onRequest((req, res) => {
         return;
       }
 
-      const cleanTenant = String(tenantId || '_master').toLowerCase().trim() || '_master';
-      const keysSnap = await admin.firestore().doc(`tenants/${cleanTenant}/settings/api_keys`).get();
+      const isAdminAction = ['testConnection', 'getKupot', 'createManualInvoice'].includes(String(action));
+      const authCheck = await resolveAuthorizedPaymentTenant(req, tenantId, isAdminAction);
+      if (!authCheck.ok) {
+        res.status(authCheck.status).json({ success: false, error: authCheck.error });
+        return;
+      }
+
+      const cleanTenant = authCheck.tenantId;
+      const [tenantSnap, keysSnap] = await Promise.all([
+        admin.firestore().doc(`tenants/${cleanTenant}`).get(),
+        admin.firestore().doc(`tenants/${cleanTenant}/settings/api_keys`).get(),
+      ]);
+      const tenantData = tenantSnap.exists ? tenantSnap.data() || {} : {};
       const stored = keysSnap.exists ? keysSnap.data() || {} : {};
+      const activeModules: string[] = Array.isArray(tenantData.activeModules)
+        ? tenantData.activeModules.map((m: any) => String(m || '').trim().toLowerCase())
+        : [];
+      const hasNedarimEntitlement =
+        activeModules.includes('kosnedarim') || activeModules.includes('nedarim');
+
+      if (
+        action !== 'testConnection' &&
+        (stored.paymentProvider === 'kesher' ||
+          (activeModules.length > 0 && !hasNedarimEntitlement))
+      ) {
+        res.status(403).json({
+          success: false,
+          error: 'טננט זה אינו מופעל לסליקת נדרים פלוס (שייך לקשר / ללא מודול נדרים).',
+        });
+        return;
+      }
 
       const mosadid = String(credentials?.mosadid || stored.nedarimMosadId || '').trim();
       const apivalid = String(credentials?.apivalid || stored.nedarimApiValid || '').trim();
@@ -4322,6 +4476,210 @@ export const executeWorkerAction = functions
         console.error('[executeWorkerAction] Error:', err);
         res.status(500).json({ success: false, error: err?.message || String(err) });
       }
+    });
+  });
+
+/**
+ * Generates a branded RTL Hebrew PDF report via pdf-lib + sharp,
+ * stores it in the tenant's KosCloudStore (`media_items`), and optionally sends via WhatsApp.
+ */
+export const generateWorkerReportPdf = functions
+  .runWith({ timeoutSeconds: 60, memory: '512MB' })
+  .https.onRequest((req, res) => {
+    cors(req, res, async () => {
+      if (req.method === 'OPTIONS') {
+        res.status(204).send('');
+        return;
+      }
+      if (req.method !== 'POST') {
+        res.status(405).json({ success: false, error: 'Method not allowed' });
+        return;
+      }
+      try {
+        const body = req.body || {};
+        if (!body.tenantId || !body.workerId || !body.titleHe || !body.markdownContent) {
+          res.status(400).json({
+            success: false,
+            error: 'Missing required fields: tenantId, workerId, titleHe, markdownContent',
+          });
+          return;
+        }
+        const result = await generateAndStoreWorkerReportPdf({
+          db,
+          tenantId: String(body.tenantId),
+          workerId: String(body.workerId),
+          workerNameHe: String(body.workerNameHe || 'עובד דיגיטלי'),
+          workerRoleHe: body.workerRoleHe ? String(body.workerRoleHe) : undefined,
+          clientName: body.clientName ? String(body.clientName) : undefined,
+          titleHe: String(body.titleHe),
+          markdownContent: String(body.markdownContent),
+          accentHex: body.accentHex ? String(body.accentHex) : undefined,
+          recipientPhone: body.recipientPhone ? String(body.recipientPhone) : undefined,
+          sendWhatsApp: Boolean(body.sendWhatsApp),
+        });
+        res.status(200).json({ success: true, ...result });
+      } catch (err: any) {
+        console.error('[generateWorkerReportPdf] Error:', err);
+        res.status(500).json({ success: false, error: err?.message || String(err) });
+      }
+    });
+  });
+
+function formatOwnerLeadNotificationChatId(rawPhone: string): string {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (!digits || digits.length < 7) return '';
+  if (digits.startsWith('0') && digits.length >= 9) {
+    return `972${digits.slice(1)}@c.us`;
+  }
+  if (digits.startsWith('972')) {
+    return `${digits}@c.us`;
+  }
+  return `${digits}@c.us`;
+}
+
+/**
+ * Automatic non-blocking system notification to the tenant owner's WhatsApp
+ * whenever a lead is submitted through a web / landing-page form,
+ * WITHOUT requiring crm_agent (Koby) to be hired.
+ */
+export const onWebLeadCreatedNotifyOwner = onDocumentCreated(
+  'tenants/{tenantId}/contacts/{contactId}',
+  async (event) => {
+    try {
+      const tenantId = String(event.params?.tenantId || '').trim();
+      const data = event.data?.data();
+      if (!tenantId || !data) return;
+
+      const isWebFormLead = Boolean(
+        data.is_lead === true &&
+          (data.last_form_name ||
+            (Array.isArray(data.form_submissions) && data.form_submissions.length > 0) ||
+            (Array.isArray(data.kosun_crm_tags) &&
+              data.kosun_crm_tags.includes('ליד מעמוד נחיתה')))
+      );
+      if (!isWebFormLead) return;
+
+      const tenantSnap = await db.doc(`tenants/${tenantId}`).get();
+      if (!tenantSnap.exists) return;
+      const tenantData = tenantSnap.data() || {};
+      const ownerPhoneRaw = String(tenantData.ownerPhone || tenantData.whatsapp || '').trim();
+      const ownerChatId = formatOwnerLeadNotificationChatId(ownerPhoneRaw);
+      if (!ownerChatId) return;
+
+      const [tenantKeysSnap, masterKeysSnap] = await Promise.all([
+        db.doc(`tenants/${tenantId}/settings/api_keys`).get(),
+        db.doc('tenants/_master/settings/api_keys').get(),
+      ]);
+      const tenantKeys = tenantKeysSnap.exists ? tenantKeysSnap.data() || {} : {};
+      const masterKeys = masterKeysSnap.exists ? masterKeysSnap.data() || {} : {};
+
+      const greenId = String(
+        tenantKeys.greenApiInstanceId || masterKeys.greenApiInstanceId || ''
+      ).trim();
+      const greenToken = String(
+        tenantKeys.greenApiToken || masterKeys.greenApiToken || ''
+      ).trim();
+      if (!greenId || !greenToken) return;
+
+      const leadName = String(data.kosun_crm_name || data.name || 'ליד חדש').trim();
+      const leadPhone = String(data.kosun_crm_phone || data.phone || '').trim();
+      const leadEmail = String(data.kosun_crm_email || data.email || '').trim();
+      const formName = String(
+        data.last_form_name || data.kosun_crm_source || 'טופס באתר / עמוד נחיתה'
+      ).trim();
+      const notes = String(data.kosun_crm_notes || data.notes || '').trim();
+
+      const lines = [
+        '🔔 *ליד חדש התקבל מהאתר שלך!*',
+        `👤 שם: ${leadName}`,
+        leadPhone ? `📞 טלפון: ${leadPhone}` : '',
+        leadEmail ? `✉️ אימייל: ${leadEmail}` : '',
+        `📄 מקור: ${formName}`,
+        notes ? `📝 הערות: ${notes.slice(0, 240)}` : '',
+        '',
+        'הליד נשמר אוטומטית ב-CRM. (התראת מערכת KOSUN)',
+      ].filter(Boolean);
+
+      await sendGreenApiText(greenId, greenToken, ownerChatId, lines.join('\n'));
+    } catch (err) {
+      console.error('[onWebLeadCreatedNotifyOwner] Non-blocking notification error:', err);
+    }
+  }
+);
+
+/**
+ * Public onboarding endpoint for `so.kosun.pro`:
+ * - GET ?checkSubdomain=xxx -> { available: boolean, subdomain }
+ * - POST -> creates tenant + wallet + Yony staff_roster + signed PDF contract + WhatsApp welcome
+ */
+export const onboardYonySubdomain = functions
+  .runWith({ timeoutSeconds: 60, memory: '512MB' })
+  .https.onRequest((req, res) => {
+    cors(req, res, async () => {
+      if (req.method === 'OPTIONS') {
+        res.status(204).send('');
+        return;
+      }
+
+      if (req.method === 'GET') {
+        try {
+          const rawSub = String(req.query.checkSubdomain || '').trim().toLowerCase();
+          if (!rawSub) {
+            res.status(400).json({ available: false, subdomain: '', error: 'Missing checkSubdomain query param' });
+            return;
+          }
+          const check = normalizeAndValidateSubdomain(rawSub);
+          if (!check.valid) {
+            res.status(200).json({ available: false, subdomain: check.subdomain, reason: check.reason });
+            return;
+          }
+          const snap = await db.collection('tenants').doc(check.subdomain).get();
+          res.status(200).json({ available: !snap.exists, subdomain: check.subdomain });
+        } catch (err: any) {
+          res.status(500).json({ available: false, error: err?.message || String(err) });
+        }
+        return;
+      }
+
+      if (req.method === 'POST') {
+        try {
+          const body = req.body || {};
+          const rawPref = String(body.paymentPreference || '').trim();
+          const paymentPreference: 'free_trial' | 'card_scan' | 'google_pay' | undefined =
+            rawPref === 'free_trial' || rawPref === 'card_scan' || rawPref === 'google_pay'
+              ? rawPref
+              : undefined;
+
+          const result = await onboardYonySubdomainTenant({
+            db,
+            subdomain: String(body.subdomain || ''),
+            nickname: String(body.nickname || ''),
+            companyName: String(body.companyName || ''),
+            gender: body.gender === 'female' ? 'female' : 'male',
+            ownerPhone: String(body.ownerPhone || ''),
+            username: String(body.username || ''),
+            password: String(body.password || ''),
+            signatureDataUrl: String(body.signatureDataUrl || ''),
+            existingSiteOrSocialUrl: body.existingSiteOrSocialUrl
+              ? String(body.existingSiteOrSocialUrl)
+              : undefined,
+            paymentPreference,
+            cardLast4: body.cardLast4 ? String(body.cardLast4) : undefined,
+          });
+          res.status(200).json(result);
+        } catch (err: any) {
+          const msg = err?.message || String(err);
+          const status = msg.startsWith('SUBDOMAIN_TAKEN')
+            ? 409
+            : msg.startsWith('INVALID_SUBDOMAIN') || msg.startsWith('INVALID_INPUT')
+              ? 400
+              : 500;
+          res.status(status).json({ success: false, error: msg });
+        }
+        return;
+      }
+
+      res.status(405).json({ success: false, error: 'Method not allowed' });
     });
   });
 

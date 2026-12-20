@@ -9,6 +9,7 @@ import {
 import { PageBuilderInput, PageBuilderTextarea, resolveInputValue } from '../../ui/PageBuilderInput';
 import { PageBuilderColorPicker } from '../../ui/PageBuilderColorPicker';
 import { PageBuilderImageUpload } from '../../ui/PageBuilderImageUpload';
+import { DynamicFeedQueryPanel } from '../../ui/DynamicFeedQueryPanel';
 import { resolveLiveBrandDna } from '../../services/brandSectionHydrator';
 import { loadBrandDna } from '../../../KosBranding/services/brandDnaFirestore';
 import { BrandDna } from '../../../../core/contracts';
@@ -309,7 +310,7 @@ export const LivePostsGridEditor: React.FC<LivePostsGridEditorProps> = ({
               ? new Date(p.lastModified).toLocaleDateString('he-IL')
               : new Date().toLocaleDateString('he-IL'),
             imageUrl: imgUrl,
-            linkUrl: `/p/${p.slug}`,
+            linkUrl: p.publishedUrl || p.shortUrl || (p.slug ? (p.slug.startsWith('/') ? p.slug : `/${p.slug}`) : `/p/${p.pageId}`),
             tag: tagLabel,
             authorName: p.globalSettings?.companyName || '',
             readTimeMinutes: 3,
@@ -1046,6 +1047,45 @@ export const LivePostsGridEditor: React.FC<LivePostsGridEditorProps> = ({
                   />
                   <span>זמן קריאה</span>
                 </label>
+              </div>
+
+              {/* Live KOSWEB Slug Sync Mode */}
+              <div className="p-3 rounded-xl bg-emerald-950/25 border border-emerald-500/30 space-y-2.5">
+                <div className="text-xs font-bold text-emerald-300">סנכרון חי בזמן אמת (KOSINFO / P)</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'live_slugs', label: 'סנכרון חי אוטומטי' },
+                    { id: 'hybrid', label: 'משולב (ידני + חי)' },
+                    { id: 'manual', label: 'ידני בלבד' },
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleUpdate({ sourceMode: m.id as any })}
+                      className={`p-1.5 rounded-lg border text-[11px] cursor-pointer transition ${
+                        (localConfig.sourceMode || (localConfig.customPages?.length ? 'manual' : 'live_slugs')) === m.id
+                          ? 'border-emerald-500 bg-emerald-500/20 text-white font-bold'
+                          : 'border-white/10 bg-white/5 text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                {(localConfig.sourceMode || (localConfig.customPages?.length ? 'manual' : 'live_slugs')) !== 'manual' && (
+                  <DynamicFeedQueryPanel
+                    value={{
+                      selectedCategories: ['info_content', 'general'],
+                      ...(localConfig.dynamicQuery || {}),
+                    }}
+                    onChange={(patch) =>
+                      handleUpdate({
+                        dynamicQuery: { ...(localConfig.dynamicQuery || {}), ...patch },
+                      })
+                    }
+                    accentColorClass="emerald"
+                  />
+                )}
               </div>
 
               {/* Posts Fetcher & Multi-Select Picker */}

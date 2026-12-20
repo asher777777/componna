@@ -34,6 +34,7 @@ import { subscribeToAuth, isPlatformAdminEmail } from '../../services/firebaseAu
 import { doc, getDoc, collection, getDocs } from 'firebase/firestore';
 import { Sun, Moon, LogOut, ChevronLeft, Check } from 'lucide-react';
 import { injectSeoMetadata } from '../seo/seoInjector';
+import { KosWorkersHubView } from '../../modules/KosWorkers/views/KosWorkersHubView';
 
 export interface TenantSubdomainViewProps {
   tenantRecord: TenantRecord;
@@ -828,8 +829,11 @@ export const TenantSubdomainView: React.FC<TenantSubdomainViewProps> = ({ tenant
     );
   }
 
-  // 2. ADMIN LOGIN GUARD: Check tenant admin authentication
-  if (mode === 'admin' && !isTenantAuthed) {
+  const isRootPath = location.pathname === '/' || location.pathname === '';
+  const isYonyIntroLogin = tenantRecord.onboardingMode === 'yony_intro_login';
+
+  // 2. ADMIN LOGIN GUARD: Check tenant admin authentication (or yony_intro_login on non-public paths)
+  if ((isYonyIntroLogin && !isPublicContentPath(location.pathname) && !isTenantAuthed) || (mode === 'admin' && !isTenantAuthed)) {
     return (
       <TenantAdminLoginView
         tenantRecord={tenantRecord}
@@ -837,6 +841,11 @@ export const TenantSubdomainView: React.FC<TenantSubdomainViewProps> = ({ tenant
         onBackToPublic={() => setMode('public')}
       />
     );
+  }
+
+  // Yoni intro login tenants land directly on the workers listing from root
+  if (isYonyIntroLogin && isTenantAuthed && isRootPath) {
+    return <Navigate to="/workers" replace />;
   }
 
   // System modules that should NEVER appear on a subdomain
@@ -902,7 +911,9 @@ export const TenantSubdomainView: React.FC<TenantSubdomainViewProps> = ({ tenant
     if (isContentSubscriber) {
       return null;
     }
-    const defaultRoute = customDashboard && adminViewType === 'custom_board'
+    const defaultRoute = isYonyIntroLogin
+      ? '/workers'
+      : customDashboard && adminViewType === 'custom_board'
       ? '/dashboard'
       : activeModuleIds.some((id) => id.toLowerCase() === 'kosbranding')
       ? '/brand-dna'
@@ -919,6 +930,26 @@ export const TenantSubdomainView: React.FC<TenantSubdomainViewProps> = ({ tenant
             <Routes>
               {/* Default redirects with preserved tenant query param */}
               <Route path="/" element={<Navigate to={defaultRoute} replace />} />
+              <Route
+                path="/yony/*"
+                element={<KosWorkersHubView initialOfficeScope="worker_office" initialWorkerId="yony_branding" />}
+              />
+              <Route
+                path="/sarit/*"
+                element={<KosWorkersHubView initialOfficeScope="worker_office" initialWorkerId="sarit_accounting" />}
+              />
+              <Route
+                path="/koby/*"
+                element={<KosWorkersHubView initialOfficeScope="worker_office" initialWorkerId="koby_crm" />}
+              />
+              <Route
+                path="/itay/*"
+                element={<KosWorkersHubView initialOfficeScope="worker_office" initialWorkerId="itay_reception" />}
+              />
+              <Route
+                path="/workers"
+                element={<KosWorkersHubView initialOfficeScope="main_office" />}
+              />
               <Route path="/brand-dna/*" element={<BrandDnaHubStandaloneView />} />
               <Route path="/KosBranding/*" element={<BrandDnaHubStandaloneView />} />
               <Route path="/branding/*" element={<BrandDnaHubStandaloneView />} />
@@ -1093,8 +1124,15 @@ export const TenantSubdomainView: React.FC<TenantSubdomainViewProps> = ({ tenant
     );
   }
 
+  const isOfficeBroadcastActive = Boolean(effectivePageConfig?.globalSettings?.officeBroadcast?.enabled);
+
   return (
-    <div className="min-h-screen flex flex-col bg-white dark:bg-[#0a0a0c] font-sans relative selection:bg-indigo-500 selection:text-white pb-20" dir="rtl">
+    <div
+      className={`min-h-screen flex flex-col font-sans relative selection:bg-indigo-500 selection:text-white ${
+        isOfficeBroadcastActive ? 'bg-black' : 'bg-white dark:bg-[#0a0a0c] pb-20'
+      }`}
+      dir="rtl"
+    >
       {/* Main Page Builder Stream for Visitors / Live Visual Editor for Tenant Owner */}
       <div className="flex-1">
         {effectivePageConfig ? (

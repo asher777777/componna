@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { clsx } from 'clsx';
 import {
   LivePostsGridSectionConfig,
@@ -6,6 +6,15 @@ import {
   LivePostsLayoutPreset,
   LivePostsDisplayMode,
 } from '../../types/sectionConfigs';
+import { useHostCapabilities } from '../../../../core/bridge/HostCapabilitiesContext';
+import { BrandDnaContract } from '../../../../core/contracts';
+import { useSystemConnection } from '../../../../core/connection/SystemConnectionContext';
+import { resolveLiveBrandDna } from '../../services/brandSectionHydrator';
+import {
+  fetchKoswebDynamicFeed,
+  filterAndSortFeedItems,
+  shouldHideEmptySection,
+} from '../../services/koswebDynamicFeedService';
 import {
   Calendar,
   ArrowLeft,
@@ -24,6 +33,11 @@ import {
 } from 'lucide-react';
 
 export const LivePostsGridSection: React.FC<{ config: LivePostsGridSectionConfig }> = ({ config }) => {
+  const { getCapability } = useHostCapabilities();
+  const { db } = useSystemConnection();
+  const rawBrandDna = getCapability<BrandDnaContract>('brand-dna')?.getBrandDna() || null;
+  const brandDna = resolveLiveBrandDna(rawBrandDna);
+
   const {
     anchorId,
     title = 'עדכונים ואירועים אחרונים',
@@ -53,7 +67,9 @@ export const LivePostsGridSection: React.FC<{ config: LivePostsGridSectionConfig
     textBgOverlayOpacity = 60,
     textBgEffect = 'zoom-glow',
     textBgScope = 'text-card',
-    customPages = [
+    sourceMode,
+    dynamicQuery,
+    customPages: manualCustomPages = [
       {
         id: '1',
         title: 'סיכום כנס הקיץ השנתי בהשתתפות מאות משפחות',
@@ -93,6 +109,77 @@ export const LivePostsGridSection: React.FC<{ config: LivePostsGridSectionConfig
       },
     ],
   } = config;
+
+  const effectiveSourceMode = sourceMode || (config.customPages && config.customPages.length > 0 ? 'manual' : 'live_slugs');
+  const [livePosts, setLivePosts] = useState<LivePostItem[]>([]);
+  const [feedLoaded, setFeedLoaded] = useState(false);
+
+  const queryCats =
+    dynamicQuery?.selectedCategories && dynamicQuery.selectedCategories.length > 0
+      ? dynamicQuery.selectedCategories
+      : (['info_content', 'general'] as const);
+  const queryCatsKey = queryCats.join(',');
+
+  useEffect(() => {
+    if (effectiveSourceMode === 'manual') {
+      setLivePosts([]);
+      setFeedLoaded(true);
+      return;
+    }
+    let mounted = true;
+    setFeedLoaded(false);
+    fetchKoswebDynamicFeed({ db, brandDna })
+      .then((all) => {
+        if (!mounted) return;
+        const filtered = filterAndSortFeedItems(all, {
+          ...dynamicQuery,
+          selectedCategories: [...queryCats],
+          maxItems: dynamicQuery?.maxItems || 6,
+        });
+        const mapped: LivePostItem[] = filtered.map((f, idx) => ({
+          id: f.id,
+          title: f.title,
+          excerpt: f.description || f.subtitle,
+          date: f.publishedAtFormatted || '',
+          tag: f.tag,
+          readTimeMinutes: f.readingTimeMinutes || 3,
+          authorName: f.author || '',
+          imageUrl: f.imageUrl || 'https://images.unsplash.com/photo-1511578314322-379afb476865?auto=format&fit=crop&w=800&q=80',
+          linkUrl: f.linkUrl,
+          isFeatured: idx === 0,
+        }));
+        setLivePosts(mapped);
+      })
+      .catch(() => {
+        if (mounted) setLivePosts([]);
+      })
+      .finally(() => {
+        if (mounted) setFeedLoaded(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [effectiveSourceMode, queryCatsKey, dynamicQuery?.sortBy, dynamicQuery?.maxItems, dynamicQuery?.onlyPublished, db]);
+
+  const customPages: LivePostItem[] = useMemo(() => {
+    if (effectiveSourceMode === 'manual') return manualCustomPages;
+    if (effectiveSourceMode === 'hybrid') {
+      const userManual = config.customPages || [];
+      return [
+        ...userManual,
+        ...livePosts.filter(
+          (lp) => !userManual.some((m) => m.linkUrl && lp.linkUrl && m.linkUrl.toLowerCase() === lp.linkUrl.toLowerCase())
+        ),
+      ];
+    }
+    if (livePosts.length > 0) return livePosts;
+    if (dynamicQuery?.visibilityRule === 'when-has-items') return [];
+    return manualCustomPages;
+  }, [effectiveSourceMode, manualCustomPages, config.customPages, livePosts, dynamicQuery?.visibilityRule]);
+
+  if (effectiveSourceMode !== 'manual' && feedLoaded && shouldHideEmptySection(dynamicQuery?.visibilityRule, customPages.length)) {
+    return null;
+  }
 
   // Carousel scroll ref & state
   const carouselContainerRef = useRef<HTMLDivElement>(null);

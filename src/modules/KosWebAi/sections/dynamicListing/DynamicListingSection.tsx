@@ -230,8 +230,13 @@ export const DynamicListingSection: React.FC<{ config: DynamicListingSectionConf
         // 1. Process published tenant pages
         pages.forEach((p) => {
           if (!p || !p.pageTitle || p.isHomePage || p.slug === 'home' || p.isArchivePage) return;
+          if (p.published === false) return;
           const cat = getCategoryFromPage(p) || 'general';
-          if (filterCategory && filterCategory !== 'all' && cat !== filterCategory) return;
+          if (config.selectedCategories && config.selectedCategories.length > 0) {
+            if (!config.selectedCategories.includes(cat)) return;
+          } else if (filterCategory && filterCategory !== 'all' && cat !== filterCategory) {
+            return;
+          }
           const catCfg = PAGE_CATEGORIES[cat];
           const heroSec = Object.values(p.sections || {}).find((s: any) => s && s.type === 'hero') as any;
 
@@ -586,14 +591,27 @@ export const DynamicListingSection: React.FC<{ config: DynamicListingSectionConf
       return 0; // 'manual'
     });
 
+    const limit = config.maxItems || config.collectionLimit;
+    if (limit && limit > 0) {
+      return result.slice(0, limit);
+    }
+
     return result;
-  }, [effectiveItems, selectedCategory, searchQuery, activeSort, hiddenItemIds, logicRule]);
+  }, [effectiveItems, selectedCategory, searchQuery, activeSort, hiddenItemIds, logicRule, config.maxItems, config.collectionLimit]);
+
+  if (config.visibilityRule === 'when-has-items' && filteredItems.length === 0) {
+    return null;
+  }
 
   const handleCardClick = (item: DynamicListingItem) => {
     if (item.actionType === 'modal' || !item.linkUrl || item.linkUrl === '#') {
       setModalItem(item);
     } else if (item.linkUrl) {
-      window.open(item.linkUrl, '_blank');
+      if (item.linkUrl.startsWith('http://') || item.linkUrl.startsWith('https://')) {
+        window.open(item.linkUrl, '_blank', 'noopener,noreferrer');
+      } else {
+        window.location.href = item.linkUrl;
+      }
     }
   };
 

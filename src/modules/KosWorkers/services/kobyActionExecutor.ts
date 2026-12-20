@@ -22,8 +22,10 @@ export interface KobyActionExecutionResult {
   welcomeMessage?: string;
   botButtons?: Array<{ title: string; buttonText: string; replyText: string }>;
   formTitleHe?: string;
+  formDescriptionHe?: string;
   formUrl?: string;
-  formFields?: Array<{ label: string; type: string; required?: boolean }>;
+  formFields?: Array<{ label: string; type: string; required?: boolean; options?: string[] }>;
+  autoReplyHe?: string;
   pipelineStagesHe?: string[];
   groups?: Array<{ id?: string; name: string; category?: string; description?: string; color?: string }>;
   broadcastTemplates?: Array<{ id?: string; titleHe: string; messageHe: string; timingHe?: string }>;
@@ -305,7 +307,7 @@ export async function executeWhatsappAutomationAction(
       welcomeMessage,
       botButtons: botButtonsSummary,
       warningHe:
-        'מצב תצוגה מקדימה בלבד (אורח): התסריט טרם נשמר ב-Firestore. התחבר למשרד שלך כדי להפעיל עץ שירות אמיתי וניתוב WhatsApp חי.',
+        'מצב תצוגה מקדימה בלבד (אורח): התסריט טרם נשמר במשרד שלך. התחבר כדי להפעיל עץ שירות אמיתי וניתוב WhatsApp חי.',
     };
   }
 
@@ -346,7 +348,7 @@ interface CrmPipelinePlanSchema {
   submitButtonTextHe?: string;
   targetGroupNameHe?: string;
   targetGroupDescriptionHe?: string;
-  fields?: Array<{ label?: string; type?: string; required?: boolean }>;
+  fields?: Array<{ label?: string; type?: string; required?: boolean; options?: string[] }>;
   pipelineStagesHe?: string[];
   autoReplyHe?: string;
 }
@@ -365,23 +367,29 @@ export async function executeCrmPipelineAction(
 
   const schemaPrompt = `${resolveSystemPrompt(params)}
 
-עליך לתכנן משפך CRM מלא לקליטת לידים עבור "${companyName}" הכולל טופס לידים, קבוצת CRM ושלבי פייפליין.
+עליך לתכנן משפך CRM מלא ואיכותי לקליטת וסינון לידים עבור "${companyName}" הכולל טופס לידים רב-שלבי, קבוצת CRM, שלבי פייפליין והודעת מענה אוטומטית.
+כללים חשובים לאיכות התוצאה:
+- צור בין 4 ל-6 שדות ממוקדים ומותאמים אישית לתחום העסק (למשל: שם מלא, טלפון / וואטסאפ, אימייל, שדה בחירה מסוג "single_choice" עם 3-4 אפשרויות לסינון צורך/תקציב, ושדה פתוח מסוג "textarea"). אל תסתפק בשם וטלפון בלבד!
+- אל תחזור מילה במילה על אותו משפט בתיאור הקבוצה ובסיכום.
+- כתוב הודעת תגובה אוטומטית מנומסת ואישית לוואטסאפ של הלקוח ("autoReplyHe").
+
 החזר אובייקט JSON בדיוק לפי הסכמה הבאה (בעברית מלאה):
 {
-  "summaryHe": "סיכום קצר ומקצועי של משפך ה-CRM שנבנה",
+  "summaryHe": "סיכום תמציתי ומקצועי של משפך ה-CRM, קהל היעד ואיכות הסינון שנבנתה",
   "formTitleHe": "כותרת הטופס ללקוחות",
-  "formDescriptionHe": "תיאור קצר המופיע מתחת לכותרת הטופס",
-  "submitButtonTextHe": "טקסט כפתור השליחה (למשל: שלח פרטים)",
+  "formDescriptionHe": "תיאור קצר ומשכנע המופיע מתחת לכותרת הטופס",
+  "submitButtonTextHe": "טקסט כפתור השליחה (למשל: שלח וקבל מענה)",
   "targetGroupNameHe": "שם קבוצת הלידים ב-CRM",
-  "targetGroupDescriptionHe": "תיאור הקבוצה ב-CRM",
+  "targetGroupDescriptionHe": "תיאור תפעולי של הקבוצה וקהל הלידים שנכנס אליה",
   "fields": [
     { "label": "שם מלא", "type": "text", "required": true },
     { "label": "טלפון / וואטסאפ", "type": "tel", "required": true },
     { "label": "אימייל", "type": "email", "required": false },
-    { "label": "במה נוכל לעזור?", "type": "textarea", "required": false }
+    { "label": "באיזה שירות מדובר?", "type": "single_choice", "required": true, "options": ["אפשרות 1", "אפשרות 2", "אפשרות 3"] },
+    { "label": "פרטים נוספים שחשוב שנדע", "type": "textarea", "required": false }
   ],
-  "pipelineStagesHe": ["ליד חדש", "שיחת היכרות", "הצעת מחיר", "סגירה"],
-  "autoReplyHe": "הודעת תגובה אוטומטית הנשלחת לליד לאחר מילוי הטופס"
+  "pipelineStagesHe": ["ליד חדש", "שיחת אפיון", "הצעת מחיר", "במשא ומתן", "לקוח סגור"],
+  "autoReplyHe": "הודעת וואטסאפ אוטומטית הנשלחת לליד מיד לאחר מילוי הטופס"
 }`;
 
   let plan: CrmPipelinePlanSchema = {};
@@ -414,15 +422,22 @@ export async function executeCrmPipelineAction(
 
   const formFields =
     Array.isArray(plan.fields) && plan.fields.length > 0
-      ? plan.fields.slice(0, 10).map((f, idx) => ({
-          label: String(f?.label || `שדה ${idx + 1}`).trim(),
-          type: String(f?.type || 'text').trim().toLowerCase(),
-          required: f?.required !== undefined ? Boolean(f.required) : idx < 2,
-        }))
+      ? plan.fields.slice(0, 10).map((f, idx) => {
+          const options = Array.isArray(f?.options)
+            ? f.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 8)
+            : undefined;
+          return {
+            label: String(f?.label || `שדה ${idx + 1}`).trim(),
+            type: String(f?.type || 'text').trim().toLowerCase(),
+            required: f?.required !== undefined ? Boolean(f.required) : idx < 2,
+            ...(options && options.length > 0 ? { options } : {}),
+          };
+        })
       : [
           { label: 'שם מלא', type: 'text', required: true },
           { label: 'טלפון / וואטסאפ', type: 'tel', required: true },
           { label: 'אימייל', type: 'email', required: false },
+          { label: 'תחום עניין עיקרי', type: 'single_choice', required: true, options: ['ייעוץ ראשוני', 'שירות מותאם', 'קבלת הצעת מחיר'] },
           { label: 'במה נוכל לעזור?', type: 'textarea', required: false },
         ];
 
@@ -447,8 +462,10 @@ export async function executeCrmPipelineAction(
         `תכננתי עבור ${companyName} טופס לידים ("${formTitleHe}") עם ${formFields.length} שדות ו-${pipelineStagesHe.length} שלבי פייפליין.`,
       createdAssets: [],
       formTitleHe,
+      formDescriptionHe,
       formUrl: `https://${cleanDomain}/?formId=preview`,
       formFields,
+      autoReplyHe,
       pipelineStagesHe,
       groups: [
         {
@@ -459,7 +476,7 @@ export async function executeCrmPipelineAction(
         },
       ],
       warningHe:
-        'מצב תצוגה מקדימה בלבד (אורח): הטופס וקבוצת הלידים טרם נשמרו ב-Firestore. התחבר למשרד שלך כדי ליצור טופס חי וקבוצת CRM אמיתית.',
+        'מצב תצוגה מקדימה בלבד (אורח): הטופס וקבוצת הלידים טרם נשמרו במשרד שלך. התחבר כדי ליצור טופס חי וקבוצת לקוחות אמיתית.',
     };
   }
 
@@ -488,8 +505,10 @@ export async function executeCrmPipelineAction(
       `טופס הלידים "${formTitleHe}" וקבוצת ה-CRM "${targetGroupNameHe}" נוצרו ונשמרו בהצלחה במערכת!`,
     createdAssets: Array.isArray(serverRes.createdAssets) ? serverRes.createdAssets : [],
     formTitleHe,
+    formDescriptionHe,
     formUrl: serverRes.formUrl,
     formFields,
+    autoReplyHe,
     pipelineStagesHe,
     groups: [
       {
@@ -629,7 +648,7 @@ export async function executeCommunityHubAction(
       groups: groupsToCreate,
       broadcastTemplates,
       warningHe:
-        'מצב תצוגה מקדימה בלבד (אורח): הקבוצות וטיוטות השידור טרם נשמרו ב-Firestore. התחבר למשרד שלך כדי ליצור נכסי קהילה אמיתיים.',
+        'מצב תצוגה מקדימה בלבד (אורח): הקבוצות וטיוטות השידור טרם נשמרו במשרד שלך. התחבר כדי ליצור נכסי קהילה אמיתיים.',
     };
   }
 

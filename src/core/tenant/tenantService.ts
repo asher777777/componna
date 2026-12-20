@@ -68,6 +68,11 @@ export class TenantCoreService {
             grantableModules: Array.isArray(d.grantableModules) ? d.grantableModules : undefined,
             maxSubTenants: typeof d.maxSubTenants === 'number' ? d.maxSubTenants : undefined,
             useMasterKesherBilling: Boolean(d.useMasterKesherBilling),
+            nickname: d.nickname,
+            companyName: d.companyName,
+            gender: d.gender,
+            onboardingMode: d.onboardingMode,
+            freeGrantMonthlyILS: typeof d.freeGrantMonthlyILS === 'number' ? d.freeGrantMonthlyILS : undefined,
           });
         }
       } catch (err) {

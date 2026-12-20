@@ -80,6 +80,8 @@ rules_version = '2';
 //   - /tenants/{tenantId}/section_designs/{designId}: Public read when tenantId == '_public' (or canManageTenantOrReseller); Master admin or managing tenant/reseller write (schema-validated, immutable id/authorTenantId/createdAt, non-spoofed isOfficial)
 //   - /tenants/{tenantId}/workers/{workerId}: KosWorkers monopoly catalog; public read when tenantId == '_public', or for active workers (status == 'active') on any tenant (Office Broadcast Mode), or all statuses for canManageTenant; Master admin write for '_public' (or canManageTenant for tenant-scoped overrides), schema-validated (workerId, identity map, commercial map, immutable workerId)
 //   - /tenants/{tenantId}/worker_conversations/{sessionId}: KosWorkers conversational session persistence; list/delete for canManageTenantOrReseller(tenantId) (and list own uid); get/create/update for tenant managers, authenticated owners, or guest sessions by unguessable sessionId (>= 12 chars), strictly schema-validated
+//   - /tenants/{tenantId}/worker_user_profiles/{profileId}: KosWorkers user personalization & learning profile; strictly authenticated, tenant-manager or profile-owner (isOwner(profileId) or matching uid) read/create/update, schema-validated
+//   - /tenants/{tenantId}/worker_usage/{workerId}: KosWorkers per-worker action usage counters; tenant-manager/reseller or tenant-scoped authenticated user read/create/update, schema-validated
 //   - /tenants/{tenantId}/contracts/{contractId}: Signed office billing contracts; read for canManageTenant(tenantId) only; client writes strictly denied (server Admin SDK only)
 //   - /tenants/{tenantId}/ledger/{entryId}: Office billing ledger entries; read for canManageTenant(tenantId) only; client writes strictly denied (server Admin SDK only)
 //   - Public form submissions & session events: Public create; Master admin read/update/delete
@@ -362,6 +364,32 @@ service cloud.firestore {
         data.designConfig is map && data.designConfig.keys().size() <= 150;
     }
 
+    function isValidPublicPageDesignTemplate(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'stylePreset', 'authorTenantId',
+          'createdAt', 'updatedAt', 'globalTheme', 'sectionOrder', 'sectionDesigns'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'description', 'category', 'stylePreset',
+          'authorTenantId', 'authorName', 'createdAt', 'updatedAt',
+          'isOfficial', 'tags', 'globalTheme', 'sectionOrder', 'sectionDesigns'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 200 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 300 &&
+        isValidOptionalString(data, 'description', 0, 2000) &&
+        isValidOptionalString(data, 'category', 0, 100) &&
+        data.stylePreset in ['standard', 'feminine', 'masculine', 'spiritual', 'sharp', 'analytical'] &&
+        data.authorTenantId is string && data.authorTenantId.size() >= 1 && data.authorTenantId.size() <= 128 &&
+        isValidOptionalString(data, 'authorName', 0, 200) &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64 &&
+        isValidOptionalBool(data, 'isOfficial') &&
+        isValidOptionalList(data, 'tags', 30) &&
+        data.globalTheme is map && data.globalTheme.keys().size() <= 60 &&
+        data.sectionOrder is list && data.sectionOrder.size() <= 60 &&
+        data.sectionDesigns is map && data.sectionDesigns.keys().size() <= 60;
+    }
+
     function isValidKosWorker(data) {
       return data.keys().hasAll(['workerId', 'identity', 'commercial']) &&
         data.keys().size() <= 40 &&
@@ -435,6 +463,45 @@ service cloud.firestore {
         data.updatedAtIso is string && data.updatedAtIso.size() >= 1 && data.updatedAtIso.size() <= 64 &&
         data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 64 &&
         isValidOptionalString(data, 'uid', 1, 128);
+    }
+
+    function isValidWorkerUserProfile(data, tenantId, profileId) {
+      return data.keys().hasAll([
+          'profileKey', 'tenantId', 'preferredName', 'preferredGender',
+          'visitCount', 'firstSeenAtIso', 'lastVisitAtIso',
+          'peakActivityHours', 'actionStats', 'learnedInsights', 'updatedAtIso'
+        ]) &&
+        data.keys().hasOnly([
+          'profileKey', 'tenantId', 'preferredName', 'preferredGender',
+          'visitCount', 'firstSeenAtIso', 'lastVisitAtIso',
+          'lastWorkerId', 'lastActionId', 'lastActionTitleHe', 'preferredTrack',
+          'peakActivityHours', 'actionStats', 'learnedInsights', 'updatedAtIso', 'uid'
+        ]) &&
+        data.profileKey is string && data.profileKey == profileId && data.profileKey.size() >= 1 && data.profileKey.size() <= 128 &&
+        data.tenantId is string && data.tenantId == tenantId && data.tenantId.size() >= 1 && data.tenantId.size() <= 100 &&
+        data.preferredName is string && data.preferredName.size() <= 120 &&
+        data.preferredGender is string && data.preferredGender in ['male', 'female', 'neutral'] &&
+        data.visitCount is number && data.visitCount >= 0 && data.visitCount <= 10000000 &&
+        data.firstSeenAtIso is string && data.firstSeenAtIso.size() >= 1 && data.firstSeenAtIso.size() <= 64 &&
+        data.lastVisitAtIso is string && data.lastVisitAtIso.size() >= 1 && data.lastVisitAtIso.size() <= 64 &&
+        isValidOptionalString(data, 'lastWorkerId', 0, 128) &&
+        isValidOptionalString(data, 'lastActionId', 0, 128) &&
+        isValidOptionalString(data, 'lastActionTitleHe', 0, 300) &&
+        (!('preferredTrack' in data) || data.preferredTrack == null || data.preferredTrack in ['actions', 'analytics']) &&
+        data.peakActivityHours is map && data.peakActivityHours.keys().size() <= 24 &&
+        data.actionStats is map && data.actionStats.keys().size() <= 200 &&
+        data.learnedInsights is list && data.learnedInsights.size() <= 20 &&
+        data.updatedAtIso is string && data.updatedAtIso.size() >= 1 && data.updatedAtIso.size() <= 64 &&
+        isValidOptionalString(data, 'uid', 1, 128);
+    }
+
+    function isValidWorkerUsage(data, tenantId, workerId) {
+      return data.keys().hasAll(['tenantId', 'workerId', 'actions', 'updatedAtIso']) &&
+        data.keys().hasOnly(['tenantId', 'workerId', 'actions', 'updatedAtIso']) &&
+        data.tenantId is string && data.tenantId == tenantId && data.tenantId.size() >= 1 && data.tenantId.size() <= 100 &&
+        data.workerId is string && data.workerId == workerId && data.workerId.size() >= 1 && data.workerId.size() <= 128 &&
+        data.actions is map && data.actions.keys().size() <= 200 &&
+        data.updatedAtIso is string && data.updatedAtIso.size() >= 1 && data.updatedAtIso.size() <= 64;
     }
 
     // KosProjects Domain Validators
@@ -661,6 +728,47 @@ service cloud.firestore {
         allow delete: if canManageTenantOrReseller(tenantId);
       }
 
+      // 2c-ter. KosWorkers User Personalization Profiles (/tenants/{tenantId}/worker_user_profiles/{profileId})
+      match /worker_user_profiles/{profileId} {
+        allow list: if canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid);
+        allow get: if canManageTenantOrReseller(tenantId) ||
+          isOwner(profileId) ||
+          (isAuthenticated() && resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid);
+        allow create: if isAuthenticated() &&
+          isValidWorkerUserProfile(request.resource.data, tenantId, profileId) &&
+          uidUnchanged() && (
+            canManageTenantOrReseller(tenantId) ||
+            isOwner(profileId) ||
+            ('uid' in request.resource.data && request.resource.data.uid == request.auth.uid)
+          );
+        allow update: if isAuthenticated() &&
+          isValidWorkerUserProfile(request.resource.data, tenantId, profileId) &&
+          areImmutableFieldsUnchanged(['profileKey', 'tenantId', 'firstSeenAtIso']) &&
+          uidNotModified() && (
+            canManageTenantOrReseller(tenantId) ||
+            isOwner(profileId) ||
+            (resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid)
+          );
+        allow delete: if canManageTenantOrReseller(tenantId);
+      }
+
+      // 2c-quater. KosWorkers Per-Worker Action Usage (/tenants/{tenantId}/worker_usage/{workerId})
+      match /worker_usage/{workerId} {
+        allow read: if canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId);
+        allow create: if isValidWorkerUsage(request.resource.data, tenantId, workerId) && (
+          canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId)
+        );
+        allow update: if isValidWorkerUsage(request.resource.data, tenantId, workerId) &&
+          areImmutableFieldsUnchanged(['tenantId', 'workerId']) && (
+          canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId)
+        );
+        allow delete: if canManageTenantOrReseller(tenantId);
+      }
+
       // 2b. Tenant Settings — Secrets STRICTLY Isolated from Public, Resellers & Sibling Tenants
       // /tenants/_master/settings/api_keys is restricted to Master Admin ONLY (canManageTenant('_master')
       // is true only for isMasterAdmin()). Shared platform AI keys (googleAiApiKey) and Master Kesher
@@ -856,6 +964,43 @@ service cloud.firestore {
           (tenantId != '_public' && canManageTenant(tenantId));
       }
 
+      match /page_design_templates/{templateId} {
+        allow read: if tenantId == '_public' || canManageTenantOrReseller(tenantId);
+        allow create: if isValidPublicPageDesignTemplate(request.resource.data) &&
+          request.resource.data.id == templateId && (
+            isMasterAdmin() ||
+            (
+              tenantId == '_public' &&
+              canManageTenantOrReseller(request.resource.data.authorTenantId) &&
+              (!('isOfficial' in request.resource.data) || request.resource.data.isOfficial == false || request.resource.data.isOfficial == null)
+            ) ||
+            (
+              tenantId != '_public' &&
+              canManageTenantOrReseller(tenantId) &&
+              request.resource.data.authorTenantId == tenantId &&
+              (!('isOfficial' in request.resource.data) || request.resource.data.isOfficial == false || request.resource.data.isOfficial == null)
+            )
+          );
+        allow update: if isValidPublicPageDesignTemplate(request.resource.data) && (
+            isMasterAdmin() ||
+            (
+              tenantId == '_public' &&
+              canManageTenantOrReseller(resource.data.authorTenantId) &&
+              areImmutableFieldsUnchanged(['id', 'authorTenantId', 'createdAt']) &&
+              (!('isOfficial' in request.resource.data) || request.resource.data.isOfficial == false || request.resource.data.isOfficial == null)
+            ) ||
+            (
+              tenantId != '_public' &&
+              canManageTenantOrReseller(tenantId) &&
+              areImmutableFieldsUnchanged(['id', 'authorTenantId', 'createdAt']) &&
+              (!('isOfficial' in request.resource.data) || request.resource.data.isOfficial == false || request.resource.data.isOfficial == null)
+            )
+          );
+        allow delete: if isMasterAdmin() ||
+          (tenantId == '_public' && canManageTenantOrReseller(resource.data.authorTenantId)) ||
+          (tenantId != '_public' && canManageTenant(tenantId));
+      }
+
       match /workers/{workerId} {
         allow read: if tenantId == '_public' ||
           canManageTenant(tenantId) ||
@@ -898,6 +1043,47 @@ service cloud.firestore {
             (!('uid' in resource.data) ? uidUnchanged() : resource.data.uid == request.auth.uid)
           ) ||
           (!('uid' in resource.data) && !('uid' in request.resource.data) && sessionId.size() >= 12)
+        );
+        allow delete: if canManageTenantOrReseller(tenantId);
+      }
+
+      // 2c-ter. KosWorkers User Personalization Profiles (/tenants/{tenantId}/worker_user_profiles/{profileId})
+      match /worker_user_profiles/{profileId} {
+        allow list: if canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid);
+        allow get: if canManageTenantOrReseller(tenantId) ||
+          isOwner(profileId) ||
+          (isAuthenticated() && resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid);
+        allow create: if isAuthenticated() &&
+          isValidWorkerUserProfile(request.resource.data, tenantId, profileId) &&
+          uidUnchanged() && (
+            canManageTenantOrReseller(tenantId) ||
+            isOwner(profileId) ||
+            ('uid' in request.resource.data && request.resource.data.uid == request.auth.uid)
+          );
+        allow update: if isAuthenticated() &&
+          isValidWorkerUserProfile(request.resource.data, tenantId, profileId) &&
+          areImmutableFieldsUnchanged(['profileKey', 'tenantId', 'firstSeenAtIso']) &&
+          uidNotModified() && (
+            canManageTenantOrReseller(tenantId) ||
+            isOwner(profileId) ||
+            (resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid)
+          );
+        allow delete: if canManageTenantOrReseller(tenantId);
+      }
+
+      // 2c-quater. KosWorkers Per-Worker Action Usage (/tenants/{tenantId}/worker_usage/{workerId})
+      match /worker_usage/{workerId} {
+        allow read: if canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId);
+        allow create: if isValidWorkerUsage(request.resource.data, tenantId, workerId) && (
+          canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId)
+        );
+        allow update: if isValidWorkerUsage(request.resource.data, tenantId, workerId) &&
+          areImmutableFieldsUnchanged(['tenantId', 'workerId']) && (
+          canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId)
         );
         allow delete: if canManageTenantOrReseller(tenantId);
       }
@@ -953,6 +1139,47 @@ service cloud.firestore {
         allow delete: if canManageTenantOrReseller(tenantId);
       }
 
+      // 2c-ter. KosWorkers User Personalization Profiles (/tenants/{tenantId}/worker_user_profiles/{profileId})
+      match /worker_user_profiles/{profileId} {
+        allow list: if canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid);
+        allow get: if canManageTenantOrReseller(tenantId) ||
+          isOwner(profileId) ||
+          (isAuthenticated() && resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid);
+        allow create: if isAuthenticated() &&
+          isValidWorkerUserProfile(request.resource.data, tenantId, profileId) &&
+          uidUnchanged() && (
+            canManageTenantOrReseller(tenantId) ||
+            isOwner(profileId) ||
+            ('uid' in request.resource.data && request.resource.data.uid == request.auth.uid)
+          );
+        allow update: if isAuthenticated() &&
+          isValidWorkerUserProfile(request.resource.data, tenantId, profileId) &&
+          areImmutableFieldsUnchanged(['profileKey', 'tenantId', 'firstSeenAtIso']) &&
+          uidNotModified() && (
+            canManageTenantOrReseller(tenantId) ||
+            isOwner(profileId) ||
+            (resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid)
+          );
+        allow delete: if canManageTenantOrReseller(tenantId);
+      }
+
+      // 2c-quater. KosWorkers Per-Worker Action Usage (/tenants/{tenantId}/worker_usage/{workerId})
+      match /worker_usage/{workerId} {
+        allow read: if canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId);
+        allow create: if isValidWorkerUsage(request.resource.data, tenantId, workerId) && (
+          canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId)
+        );
+        allow update: if isValidWorkerUsage(request.resource.data, tenantId, workerId) &&
+          areImmutableFieldsUnchanged(['tenantId', 'workerId']) && (
+          canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId)
+        );
+        allow delete: if canManageTenantOrReseller(tenantId);
+      }
+
       match /kos_project_tasks/{taskId} {
         allow read: if canManageTenantOrReseller(tenantId);
         allow create: if canManageTenantOrReseller(tenantId) &&
@@ -961,6 +1188,47 @@ service cloud.firestore {
         allow update: if canManageTenantOrReseller(tenantId) &&
           areImmutableFieldsUnchanged(['id', 'projectId', 'createdAt']) &&
           isValidKosProjectTask(request.resource.data);
+        allow delete: if canManageTenantOrReseller(tenantId);
+      }
+
+      // 2c-ter. KosWorkers User Personalization Profiles (/tenants/{tenantId}/worker_user_profiles/{profileId})
+      match /worker_user_profiles/{profileId} {
+        allow list: if canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid);
+        allow get: if canManageTenantOrReseller(tenantId) ||
+          isOwner(profileId) ||
+          (isAuthenticated() && resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid);
+        allow create: if isAuthenticated() &&
+          isValidWorkerUserProfile(request.resource.data, tenantId, profileId) &&
+          uidUnchanged() && (
+            canManageTenantOrReseller(tenantId) ||
+            isOwner(profileId) ||
+            ('uid' in request.resource.data && request.resource.data.uid == request.auth.uid)
+          );
+        allow update: if isAuthenticated() &&
+          isValidWorkerUserProfile(request.resource.data, tenantId, profileId) &&
+          areImmutableFieldsUnchanged(['profileKey', 'tenantId', 'firstSeenAtIso']) &&
+          uidNotModified() && (
+            canManageTenantOrReseller(tenantId) ||
+            isOwner(profileId) ||
+            (resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid)
+          );
+        allow delete: if canManageTenantOrReseller(tenantId);
+      }
+
+      // 2c-quater. KosWorkers Per-Worker Action Usage (/tenants/{tenantId}/worker_usage/{workerId})
+      match /worker_usage/{workerId} {
+        allow read: if canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId);
+        allow create: if isValidWorkerUsage(request.resource.data, tenantId, workerId) && (
+          canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId)
+        );
+        allow update: if isValidWorkerUsage(request.resource.data, tenantId, workerId) &&
+          areImmutableFieldsUnchanged(['tenantId', 'workerId']) && (
+          canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId)
+        );
         allow delete: if canManageTenantOrReseller(tenantId);
       }
 
@@ -975,16 +1243,58 @@ service cloud.firestore {
         allow delete: if canManageTenantOrReseller(tenantId);
       }
 
+      // 2c-ter. KosWorkers User Personalization Profiles (/tenants/{tenantId}/worker_user_profiles/{profileId})
+      match /worker_user_profiles/{profileId} {
+        allow list: if canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid);
+        allow get: if canManageTenantOrReseller(tenantId) ||
+          isOwner(profileId) ||
+          (isAuthenticated() && resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid);
+        allow create: if isAuthenticated() &&
+          isValidWorkerUserProfile(request.resource.data, tenantId, profileId) &&
+          uidUnchanged() && (
+            canManageTenantOrReseller(tenantId) ||
+            isOwner(profileId) ||
+            ('uid' in request.resource.data && request.resource.data.uid == request.auth.uid)
+          );
+        allow update: if isAuthenticated() &&
+          isValidWorkerUserProfile(request.resource.data, tenantId, profileId) &&
+          areImmutableFieldsUnchanged(['profileKey', 'tenantId', 'firstSeenAtIso']) &&
+          uidNotModified() && (
+            canManageTenantOrReseller(tenantId) ||
+            isOwner(profileId) ||
+            (resource != null && 'uid' in resource.data && resource.data.uid == request.auth.uid)
+          );
+        allow delete: if canManageTenantOrReseller(tenantId);
+      }
+
+      // 2c-quater. KosWorkers Per-Worker Action Usage (/tenants/{tenantId}/worker_usage/{workerId})
+      match /worker_usage/{workerId} {
+        allow read: if canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId);
+        allow create: if isValidWorkerUsage(request.resource.data, tenantId, workerId) && (
+          canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId)
+        );
+        allow update: if isValidWorkerUsage(request.resource.data, tenantId, workerId) &&
+          areImmutableFieldsUnchanged(['tenantId', 'workerId']) && (
+          canManageTenantOrReseller(tenantId) ||
+          (isAuthenticated() && 'tenantId' in request.auth.token && request.auth.token.tenantId == tenantId)
+        );
+        allow delete: if canManageTenantOrReseller(tenantId);
+      }
+
       // 2e. All Other Private Tenant Subcollections (CRM, Kesher, KosAI, WA, Dashboards, etc.)
       // Explicitly excludes 'settings', 'brand_icons', 'section_designs', 'workers', 'worker_conversations',
-      // 'contracts', 'ledger', and schema-validated KosProjects collections so stricter rules cannot be bypassed via wildcard OR-evaluation.
+      // 'worker_user_profiles', 'worker_usage', 'contracts', 'ledger', and schema-validated KosProjects collections
+      // so stricter rules cannot be bypassed via wildcard OR-evaluation.
       match /{subcollection}/{docId=**} {
-        allow read: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'workers', 'worker_conversations', 'contracts', 'ledger', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
+        allow read: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'page_design_templates', 'workers', 'worker_conversations', 'worker_user_profiles', 'worker_usage', 'contracts', 'ledger', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
           canManageTenantOrReseller(tenantId);
-        allow create, update: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'workers', 'worker_conversations', 'contracts', 'ledger', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
+        allow create, update: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'page_design_templates', 'workers', 'worker_conversations', 'worker_user_profiles', 'worker_usage', 'contracts', 'ledger', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
           canManageTenantOrReseller(tenantId) &&
           isValidContentDoc(request.resource.data);
-        allow delete: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'workers', 'worker_conversations', 'contracts', 'ledger', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
+        allow delete: if !(subcollection in ['settings', 'brand_icons', 'section_designs', 'page_design_templates', 'workers', 'worker_conversations', 'worker_user_profiles', 'worker_usage', 'contracts', 'ledger', 'kos_projects', 'kos_project_tasks', 'kos_project_blueprints']) &&
           canManageTenantOrReseller(tenantId);
       }
     }

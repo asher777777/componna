@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { HeroSectionConfig } from '../../types/sectionConfigs';
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Shield,
   Activity,
   TrendingUp,
@@ -13,7 +15,14 @@ import { clsx } from 'clsx';
 import { resolveSafeMediaUrl } from '../../../KosCloudStore/utils/mediaUrlSanitizer';
 import { useHostCapabilities } from '../../../../core/bridge/HostCapabilitiesContext';
 import { BrandDnaContract } from '../../../../core/contracts';
+import { useSystemConnection } from '../../../../core/connection/SystemConnectionContext';
 import { resolveLiveBrandDna } from '../../services/brandSectionHydrator';
+import {
+  fetchKoswebDynamicFeed,
+  filterAndSortFeedItems,
+  shouldHideEmptySection,
+  UnifiedKoswebFeedItem,
+} from '../../services/koswebDynamicFeedService';
 import {
   resolveSectionTheme,
   getTitleScaleClass,
@@ -37,15 +46,16 @@ const isVideoMedia = (url?: string): boolean => {
 
 export const HeroSection: React.FC<{ config: HeroSectionConfig }> = ({ config }) => {
   const { getCapability } = useHostCapabilities();
+  const { db } = useSystemConnection();
   const rawBrandDna = getCapability<BrandDnaContract>('brand-dna')?.getBrandDna() || null;
   const brandDna = resolveLiveBrandDna(rawBrandDna);
 
   const {
     anchorId,
-    title,
-    subtitle,
-    description,
-    imageSrc,
+    title: rawTitle,
+    subtitle: rawSubtitle,
+    description: rawDescription,
+    imageSrc: rawImageSrc,
     videoBgUrl,
     layout = 'auto',
     heroStyle = 'mesh-glow',
@@ -54,7 +64,7 @@ export const HeroSection: React.FC<{ config: HeroSectionConfig }> = ({ config })
     buttonSize = 'auto',
     imagePosition = 'bottom',
     buttonsVisible = true,
-    primaryButton,
+    primaryButton: rawPrimaryButton,
     secondaryButton,
     backgroundColor = 'transparent',
     useBrandColors,
@@ -70,14 +80,83 @@ export const HeroSection: React.FC<{ config: HeroSectionConfig }> = ({ config })
     textBgEffect = 'zoom-glow',
     textBgScope = 'full-section',
     analyticalMetrics,
-    announcementBadge,
+    announcementBadge: rawAnnouncementBadge,
     imageBadge,
     titleFontSize,
     titleFontWeight,
     titleAlignment,
     subtitleFontSize,
     descriptionFontSize,
+    heroSourceMode = 'brand_static',
+    dynamicQuery,
+    sliderAutoPlayMs = 6000,
   } = config;
+
+  const [dynamicSlides, setDynamicSlides] = useState<UnifiedKoswebFeedItem[]>([]);
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [feedLoaded, setFeedLoaded] = useState(false);
+
+  const isDynamicHero = heroSourceMode === 'featured_slug' || heroSourceMode === 'dynamic_slider';
+  const queryCatsKey = (dynamicQuery?.selectedCategories || []).join(',');
+
+  useEffect(() => {
+    if (!isDynamicHero) {
+      setDynamicSlides([]);
+      setFeedLoaded(true);
+      return;
+    }
+    let mounted = true;
+    setFeedLoaded(false);
+    fetchKoswebDynamicFeed({ db, brandDna, includeKosTube: true, includeBrandServices: true })
+      .then((all) => {
+        if (!mounted) return;
+        const limit = heroSourceMode === 'featured_slug' ? 1 : (dynamicQuery?.maxItems || 4);
+        const filtered = filterAndSortFeedItems(all, {
+          ...dynamicQuery,
+          maxItems: limit,
+        });
+        setDynamicSlides(filtered);
+        setSlideIndex(0);
+      })
+      .catch(() => {
+        if (mounted) setDynamicSlides([]);
+      })
+      .finally(() => {
+        if (mounted) setFeedLoaded(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isDynamicHero, heroSourceMode, queryCatsKey, dynamicQuery?.sortBy, dynamicQuery?.maxItems, dynamicQuery?.onlyPublished, db]);
+
+  useEffect(() => {
+    if (heroSourceMode !== 'dynamic_slider' || dynamicSlides.length <= 1) return;
+    const ms = Math.max(2500, sliderAutoPlayMs || 6000);
+    const timer = window.setInterval(() => {
+      setSlideIndex((prev) => (prev + 1) % dynamicSlides.length);
+    }, ms);
+    return () => window.clearInterval(timer);
+  }, [heroSourceMode, dynamicSlides.length, sliderAutoPlayMs]);
+
+  if (isDynamicHero && feedLoaded && shouldHideEmptySection(dynamicQuery?.visibilityRule, dynamicSlides.length)) {
+    return null;
+  }
+
+  const activeSlide = isDynamicHero && dynamicSlides.length > 0 ? dynamicSlides[slideIndex % dynamicSlides.length] : null;
+  const title = activeSlide ? activeSlide.title : rawTitle;
+  const subtitle = activeSlide ? activeSlide.subtitle : rawSubtitle;
+  const description = activeSlide ? (activeSlide.description || rawDescription) : rawDescription;
+  const imageSrc = activeSlide?.imageUrl || rawImageSrc;
+  const announcementBadge = activeSlide
+    ? { visible: true, text: `${activeSlide.tag}${activeSlide.publishedAtFormatted ? ` • ${activeSlide.publishedAtFormatted}` : ''}`, url: activeSlide.linkUrl }
+    : rawAnnouncementBadge;
+  const primaryButton = activeSlide
+    ? {
+        ...rawPrimaryButton,
+        text: rawPrimaryButton?.text || 'לצפייה בתוכן',
+        url: activeSlide.linkUrl,
+      }
+    : rawPrimaryButton;
 
   const { styleKey, tokens, resolvedColors, effectiveButtonShape } = resolveSectionTheme(
     {
@@ -507,6 +586,42 @@ export const HeroSection: React.FC<{ config: HeroSectionConfig }> = ({ config })
                 <div className="lg:col-span-6">{mediaBlock}</div>
               </>
             )}
+          </div>
+        )}
+
+        {/* Dynamic Slider Navigation Controls */}
+        {heroSourceMode === 'dynamic_slider' && dynamicSlides.length > 1 && (
+          <div className="mt-8 flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSlideIndex((prev) => (prev - 1 + dynamicSlides.length) % dynamicSlides.length)}
+              className="p-2 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/20 text-white transition cursor-pointer"
+              title="הקודם"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            <div className="flex items-center gap-1.5">
+              {dynamicSlides.map((s, idx) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setSlideIndex(idx)}
+                  className={clsx(
+                    'h-2 rounded-full transition-all cursor-pointer',
+                    idx === slideIndex ? 'w-7 bg-white' : 'w-2 bg-white/40 hover:bg-white/70'
+                  )}
+                  title={s.title}
+                />
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setSlideIndex((prev) => (prev + 1) % dynamicSlides.length)}
+              className="p-2 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/20 text-white transition cursor-pointer"
+              title="הבא"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
           </div>
         )}
       </div>

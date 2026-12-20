@@ -1182,11 +1182,76 @@ export const VideoGalleryEditor: React.FC<VideoGalleryEditorProps> = ({
                   placeholder="https://www.youtube.com/watch?v=... או מזהה סרטון"
                   dir="ltr"
                   className={`w-full border rounded-xl px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-amber-500 ${
-                    isDarkMode
-                      ? 'bg-transparent border-amber-500/60 text-white placeholder-zinc-500'
-                      : 'bg-white border-amber-500/60 text-slate-900'
+                    isDarkMode ? 'bg-[#09090b] border-white/10 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                   }`}
                 />
+              </div>
+
+              {/* Banner Images Mode (BOKO 21:9 Image Gallery + Play Modal) */}
+              <div
+                className={`p-3 rounded-xl border space-y-2 ${
+                  Array.isArray((formData as any).images) && (formData as any).images.length > 0
+                    ? 'bg-amber-500/10 border-amber-500/30'
+                    : isDarkMode
+                      ? 'bg-[#09090b]/60 border-white/10'
+                      : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-bold text-amber-300">
+                      מצב באנר תמונות שמריץ וידאו אחד (כמו ב־BOKO)
+                    </div>
+                    <div className="text-[10px] text-zinc-400">
+                      {Array.isArray((formData as any).images) && (formData as any).images.length > 0
+                        ? `פעיל (${(formData as any).images.length} תמונות) — נקה כדי לחזור לסליידר סרטונים`
+                        : 'הוסף תמונות כדי להפוך את האזור לבאנר תמונות 21:9 עם כפתור Play'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prev = Array.isArray((formData as any).images) ? (formData as any).images : [];
+                      updateField('images' as any, [...prev, { url: '', title: '' }]);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[10px] font-bold cursor-pointer shrink-0"
+                  >
+                    + הוסף תמונת באנר
+                  </button>
+                </div>
+
+                {Array.isArray((formData as any).images) && (formData as any).images.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    {(formData as any).images.map((img: any, idx: number) => (
+                      <div key={idx} className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={img?.url || ''}
+                          onChange={(e) => {
+                            const next = [...((formData as any).images || [])];
+                            next[idx] = { ...(next[idx] || {}), url: e.target.value };
+                            updateField('images' as any, next);
+                          }}
+                          placeholder="קישור לתמונת באנר (https://...)"
+                          dir="ltr"
+                          className={`flex-1 border rounded-lg px-2 py-1 text-[11px] font-mono outline-none ${
+                            isDarkMode ? 'bg-[#09090b] border-white/10 text-white' : 'bg-white border-slate-300 text-slate-900'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = ((formData as any).images || []).filter((_: any, i: number) => i !== idx);
+                            updateField('images' as any, next);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 text-[10px] font-bold cursor-pointer"
+                        >
+                          הסר
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

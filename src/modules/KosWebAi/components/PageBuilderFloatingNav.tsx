@@ -25,6 +25,7 @@ import {
   Smartphone,
   CheckCircle2,
   Wand2,
+  Palette,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 
@@ -40,6 +41,7 @@ interface PageBuilderFloatingNavProps {
   onOpenAddSection: () => void;
   onOpenAiBuilder?: () => void;
   onOpenBlueprints?: () => void;
+  onOpenDesignTemplates?: () => void;
   onOpenMarketingIdeas?: () => void;
   onOpenPublish?: () => void;
   onOpenShortener?: () => void;
@@ -65,6 +67,7 @@ export const PageBuilderFloatingNav: React.FC<PageBuilderFloatingNavProps> = ({
   onOpenAddSection,
   onOpenAiBuilder,
   onOpenBlueprints,
+  onOpenDesignTemplates,
   onOpenMarketingIdeas,
   onOpenPublish,
   onOpenShortener,
@@ -324,6 +327,21 @@ export const PageBuilderFloatingNav: React.FC<PageBuilderFloatingNavProps> = ({
                     <LayoutTemplate className="w-5 h-5 text-indigo-400" />
                     <span className="text-sm font-bold text-white">בלופרינטס מוכנים</span>
                     <span className="text-[11px] text-slate-400">תבניות עמוד 2026</span>
+                  </button>
+                )}
+
+                {onOpenDesignTemplates && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsNavModalOpen(false);
+                      onOpenDesignTemplates();
+                    }}
+                    className="p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-pink-500/40 hover:bg-slate-800 text-right flex flex-col gap-2 transition-all cursor-pointer"
+                  >
+                    <Palette className="w-5 h-5 text-pink-400" />
+                    <span className="text-sm font-bold text-white">תבניות עיצוב (שומר תוכן)</span>
+                    <span className="text-[11px] text-slate-400">החלפת סגנון וסדר בין טננטים</span>
                   </button>
                 )}
 

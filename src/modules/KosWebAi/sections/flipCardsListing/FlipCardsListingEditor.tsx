@@ -55,7 +55,7 @@ export const FlipCardsListingEditor: React.FC<FlipCardsListingEditorProps> = ({
   onClose,
 }) => {
   const [formData, setFormData] = useState<FlipCardsListingSectionConfig>({ ...config });
-  const [openSection, setOpenSection] = useState<AccordionKey>('source');
+  const [openSection, setOpenSection] = useState<AccordionKey | null>('source');
   const [tenantPages, setTenantPages] = useState<PageBuilderConfig[]>([]);
   const [loadingPages, setLoadingPages] = useState(false);
   const [editingOverrideId, setEditingOverrideId] = useState<string | null>(null);
@@ -95,7 +95,7 @@ export const FlipCardsListingEditor: React.FC<FlipCardsListingEditorProps> = ({
   };
 
   const toggleAccordion = (key: AccordionKey) => {
-    setOpenSection((prev) => (prev === key ? key : key));
+    setOpenSection((prev) => (prev === key ? null : key));
   };
 
   const selectedCats = formData.selectedPageCategories || [];

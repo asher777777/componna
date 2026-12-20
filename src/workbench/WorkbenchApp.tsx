@@ -34,10 +34,12 @@ const HomePage = React.lazy(() =>
   import('../pages/HomePage').then((m) => ({ default: m.HomePage }))
 );
 
-import { PageBuilderRenderer } from '../modules/KosWebAi/PageBuilderRenderer';
+const RootPublicHomePageView = React.lazy(() =>
+  import('../pages/RootPublicHomePageView').then((m) => ({ default: m.RootPublicHomePageView }))
+);
+
 import { pageBuilderFirestore } from '../modules/KosWebAi/services/pageBuilderFirestore';
 import { PageBuilderConfig } from '../modules/KosWebAi/types/pageBuilder.types';
-import { KosWebAiFrontDock } from '../modules/KosWebAi';
 import { ROOT_TENANT_ID, RESERVED_TENANT_SUBDOMAINS, buildTenantAdminUrl } from '../core/tenant/tenantResolver';
 import { TenantCoreService } from '../core/tenant/tenantService';
 
@@ -46,7 +48,6 @@ const WorkbenchRootHome: React.FC = () => {
   const [homePage, setHomePage] = React.useState<PageBuilderConfig | null>(() => {
     return pageBuilderFirestore.getHomePageSync(ROOT_TENANT_ID);
   });
-  const [loading, setLoading] = React.useState(() => !homePage);
 
   const loadHome = React.useCallback(async () => {
     try {
@@ -56,8 +57,6 @@ const WorkbenchRootHome: React.FC = () => {
       }
     } catch {
       // keep existing cached page
-    } finally {
-      setLoading(false);
     }
   }, [db]);
 
@@ -76,12 +75,9 @@ const WorkbenchRootHome: React.FC = () => {
   const activePage = homePage || pageBuilderFirestore.getHomePageSync(ROOT_TENANT_ID) || pageBuilderFirestore.createDefaultRootHomePage();
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white relative font-sans transition-colors duration-300" dir="rtl">
-      <PageBuilderRenderer config={activePage} />
-      {!activePage.globalSettings?.officeBroadcast?.enabled && (
-        <KosWebAiFrontDock pageId={activePage.pageId} />
-      )}
-    </div>
+    <Suspense fallback={<div className="min-h-screen bg-slate-900 flex items-center justify-center text-indigo-400 font-bold">טוען...</div>}>
+      <RootPublicHomePageView pageConfig={activePage} />
+    </Suspense>
   );
 };
 

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Coins,
   Copy,
+  Download,
   ExternalLink,
   FileText,
   HardDrive,
@@ -17,12 +18,14 @@ import {
   RotateCcw,
   Send,
   ShieldCheck,
+  Upload,
   Users,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { useSystemConnection } from '../../../core/connection/SystemConnectionContext';
+import { resolveActivePaymentProvider } from '../../../core/connection/paymentProviderResolver';
 import { useHostCapabilities } from '../../../core/bridge/HostCapabilitiesContext';
 import { SYSTEM_COLLECTIONS } from '../../../core/contracts/collections';
 import type {
@@ -36,7 +39,30 @@ import type {
   PageBuilderContract,
   TenantRecord,
 } from '../../../core/contracts';
-import { askWorkerViaServer } from '../api/kosWorkersApi';
+import {
+  askWorkerViaServer,
+  extractCheckDetailsFromImage,
+  extractInvoiceDetailsFromImage,
+  generateWorkerReportPdf,
+  type GenerateWorkerReportPdfResponse,
+} from '../api/kosWorkersApi';
+import {
+  speakWorkerGuide,
+  stopWorkerGuide,
+} from '../services/workerVoiceGuideService';
+import {
+  loadExpenseGlossary,
+  saveExpenseGlossaryEntry,
+  uploadExpenseInvoiceToKosCloud,
+  type ExpenseGlossaryData,
+} from '../services/expenseGlossaryService';
+import { WorkerTopCapsule } from './WorkerTopCapsule';
+import { WorkerVoiceTextCapsule } from './WorkerVoiceTextCapsule';
+import {
+  buildMarkdownFromKobyResult,
+  buildMarkdownFromLiveResult,
+  WorkerDocumentResultCard,
+} from './WorkerDocumentResultCard';
 import { saveWorkerConversationStep } from '../services/workerConversationService';
 import {
   executeCommunityHubAction,
@@ -51,8 +77,10 @@ import {
   getKobyCommunityStep,
   getKobyCrmStep,
   getKobyWhatsappStep,
+  type CapsuleSuggestionItem,
   type KobyJourneyAnswers,
   type KobyTenantAssets,
+  type KobyTenantMediaSummary,
   type KobyTenantPageSummary,
 } from '../services/kobyJourneys';
 import {
@@ -67,6 +95,7 @@ import { KobyLiveAssetCard } from './KobyLiveAssetCard';
 import { WorkerLiveAssetCard } from './WorkerLiveAssetCard';
 import { SaritSprintResultCard } from './SaritSprintResultCard';
 import {
+  applySaritFunnelStepAnswer,
   enrichSaritQuickActions,
   executeSaritSprintFunnel,
   getFunnelsByModule,
@@ -75,6 +104,24 @@ import {
   type SaritFunnelModule,
   type SaritSprintResult,
 } from '../services/saritSprintFunnels';
+import {
+  loadSaritTenantAssets,
+  type SaritTenantAssets,
+} from '../services/saritTenantAssetsService';
+import {
+  attachPageToHomePage,
+  generateYonyHomePage,
+  getYonyPageViewsReport,
+  type GenerateYonyHomePageResult,
+  type YonyPageViewsReport,
+  type YonyPrimaryFocus,
+} from '../../KosWebAi/services/yonyHomePageGenerator';
+import {
+  enrichYonyQuickActions,
+  YONY_CATEGORY_SUGGESTIONS,
+  YONY_MONTHLY_PAGE_LIMIT,
+  YONY_PRIMARY_FOCUS_OPTIONS,
+} from '../services/yonySprintFunnels';
 import type {
   DealCeremonySelection,
   OfficeBillingOverview,
@@ -167,9 +214,12 @@ interface SingleStepConfig {
   totalSteps: number;
   questionHe: string;
   subtitleHe?: string;
-  inputMode: 'choice' | 'text' | 'number' | 'choice_or_text' | 'confirm';
+  inputMode: 'choice' | 'text' | 'number' | 'choice_or_text' | 'confirm' | 'check_upload';
   placeholderHe?: string;
   options?: Array<{ value: string; label: string; subtitle?: string }>;
+  capsuleSuggestions?: CapsuleSuggestionItem[];
+  capsuleHeaderHe?: string;
+  autoOpenCapsule?: boolean;
   optional?: boolean;
   skipLabel?: string;
   ctaLabel?: string;
@@ -178,6 +228,11 @@ interface SingleStepConfig {
   onSubmitText?: (value: string) => void;
   onSkip?: () => void;
   onConfirm?: () => void;
+  onUploadCheckFile?: (file: File) => void;
+  onUploadInvoiceFile?: (file: File) => void;
+  showCheckReminder?: boolean;
+  checkReminderChecked?: boolean;
+  onToggleCheckReminder?: (checked: boolean) => void;
 }
 
 /**
@@ -197,16 +252,20 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   viewerMode,
   isRealMasterAdmin = false,
   availableTenants = [],
-  allWorkers: _allWorkers,
+  allWorkers = [],
   onSelectTenant,
   onSelectAction,
   onBackToVideo,
   onBackToMainOffice,
   onOpenCeremony,
-  onSwitchWorkerByAgentId: _onSwitchWorkerByAgentId,
+  onSwitchWorkerByAgentId,
   onOpenManagement,
 }) => {
-  const { db } = useSystemConnection();
+  const { db, firebaseApp, apiKeys, purchasedModules } = useSystemConnection();
+  const activePaymentProvider = useMemo(
+    () => resolveActivePaymentProvider(apiKeys, purchasedModules),
+    [apiKeys, purchasedModules]
+  );
   const { getCapability } = useHostCapabilities();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -232,8 +291,27 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   const [aiResult, setAiResult] = useState<string | null>(null);
   const [createdPageUrl, setCreatedPageUrl] = useState<string | null>(null);
   const [createdPageId, setCreatedPageId] = useState<string | null>(null);
+  const [createdPageTitle, setCreatedPageTitle] = useState<string>('');
+  const [createdPageSlug, setCreatedPageSlug] = useState<string>('');
+  const [monthlyPagesUsed, setMonthlyPagesUsed] = useState<number>(0);
+  const [attachingToHome, setAttachingToHome] = useState(false);
+  const [attachHomeResult, setAttachHomeResult] = useState<{
+    updated: boolean;
+    sectionId: string | null;
+  } | null>(null);
+  const [attachHomeError, setAttachHomeError] = useState<string | null>(null);
+
+  // Yoni Home Page Generator & Page Views Report state
+  const [yonyHomeCategory, setYonyHomeCategory] = useState('');
+  const [yonyHomeFocus, setYonyHomeFocus] = useState<YonyPrimaryFocus>('balanced');
+  const [yonyHomeResult, setYonyHomeResult] = useState<GenerateYonyHomePageResult | null>(null);
+  const [yonyViewsReport, setYonyViewsReport] = useState<YonyPageViewsReport | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [copiedAiResult, setCopiedAiResult] = useState(false);
+  const [pdfExporting, setPdfExporting] = useState(false);
+  const [exportedPdfResult, setExportedPdfResult] = useState<GenerateWorkerReportPdfResponse | null>(null);
+  const [pdfExportError, setPdfExportError] = useState<string | null>(null);
+  const [showFullCleanText, setShowFullCleanText] = useState(false);
   const [kobyExecutionResult, setKobyExecutionResult] =
     useState<KobyActionExecutionResult | null>(null);
   const [workerLiveResult, setWorkerLiveResult] = useState<WorkerLiveExecutionResult | null>(null);
@@ -251,6 +329,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   const [formsList, setFormsList] = useState<FormItemSummary[]>([]);
   const [crmGroups, setCrmGroups] = useState<CrmGroupSummary[]>([]);
   const [tenantPages, setTenantPages] = useState<KobyTenantPageSummary[]>([]);
+  const [tenantMediaItems, setTenantMediaItems] = useState<KobyTenantMediaSummary[]>([]);
+  const [existingWaTriggers, setExistingWaTriggers] = useState<string[]>([]);
   const [kobyAnswers, setKobyAnswers] = useState<KobyJourneyAnswers>({});
   const [waFlowType, setWaFlowType] = useState<string>(WHATSAPP_FLOW_OPTIONS[0]);
   const [waBusinessNiche, setWaBusinessNiche] = useState('');
@@ -273,6 +353,9 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   const [payServiceTitle, setPayServiceTitle] = useState('');
   const [payAmountILS, setPayAmountILS] = useState('');
   const [payClientName, setPayClientName] = useState('');
+  const [payManualServiceMode, setPayManualServiceMode] = useState(false);
+  const [payManualClientMode, setPayManualClientMode] = useState(false);
+  const [receiptManualClientMode, setReceiptManualClientMode] = useState(false);
 
   const [receiptClientName, setReceiptClientName] = useState('');
   const [receiptAmountILS, setReceiptAmountILS] = useState('');
@@ -285,11 +368,45 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   const [expenseSupplierName, setExpenseSupplierName] = useState('');
   const [expenseAmountILS, setExpenseAmountILS] = useState('');
   const [expenseText, setExpenseText] = useState('');
+  const [expenseCategoryHe, setExpenseCategoryHe] = useState('');
+  const [expenseDate, setExpenseDate] = useState('');
+  const [pendingInvoiceFile, setPendingInvoiceFile] = useState<File | null>(null);
+  const [expenseIsPaid, setExpenseIsPaid] = useState<boolean | null>(null);
+  const [expensePaymentMethod, setExpensePaymentMethod] = useState('');
+  const [expenseCardLast4, setExpenseCardLast4] = useState('');
+  const [expenseBankAccount, setExpenseBankAccount] = useState('');
+  const [expenseGlossary, setExpenseGlossary] = useState<ExpenseGlossaryData | null>(null);
+  const [scanningInvoiceImage, setScanningInvoiceImage] = useState(false);
+  const [invoiceScanError, setInvoiceScanError] = useState<string | null>(null);
 
   // Sarit Dynamic Sprint Funnels (CRM / Kesher / Nedarim)
   const [saritFunnelId, setSaritFunnelId] = useState<string | null>(null);
   const [saritFunnelAnswers, setSaritFunnelAnswers] = useState<Record<string, string>>({});
   const [saritSprintResult, setSaritSprintResult] = useState<SaritSprintResult | null>(null);
+  const [saritAssets, setSaritAssets] = useState<SaritTenantAssets | undefined>(undefined);
+  const [scanningCheckImage, setScanningCheckImage] = useState(false);
+  const [checkScanStatusHe, setCheckScanStatusHe] = useState<string | null>(null);
+
+  useEffect(() => {
+    const isSaritFunnel =
+      action.toolType === 'sarit_crm_funnel' ||
+      action.toolType === 'sarit_kesher_funnel' ||
+      action.toolType === 'sarit_nedarim_funnel' ||
+      action.toolType === 'payment_request' ||
+      action.toolType === 'receipt_issue' ||
+      action.toolType === 'expenses_tracker' ||
+      action.toolType === 'expense_tracker';
+    if (!isSaritFunnel) return;
+    let cancelled = false;
+    loadSaritTenantAssets(db, tenantId)
+      .then((loaded) => {
+        if (!cancelled) setSaritAssets(loaded);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [action.toolType, db, tenantId]);
 
   const isGuestViewer =
     !isRealMasterAdmin &&
@@ -410,7 +527,9 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       dnaServices,
       dnaAudiences,
       pages: tenantPages,
-      crmGroupNames: crmGroups.map((g) => g.name).filter(Boolean),
+      crmGroups: crmGroups.map((g) => ({ id: g.id, name: g.name, count: g.count })),
+      mediaItems: tenantMediaItems,
+      existingTriggers: existingWaTriggers,
       crmGroupsCount: crmGroups.length,
       formsCount: formsList.length,
     }),
@@ -423,6 +542,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       dnaAudiences,
       tenantPages,
       crmGroups,
+      tenantMediaItems,
+      existingWaTriggers,
       formsList.length,
     ]
   );
@@ -525,10 +646,61 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           } catch {}
         }
 
+        let loadedMedia: KobyTenantMediaSummary[] = [];
+        if (db && effTenant !== '_public' && effTenant !== 'guest') {
+          const mapMediaDoc = (d: any): KobyTenantMediaSummary => {
+            const data = d.data() as any;
+            return {
+              id: d.id,
+              name: String(data?.name || data?.title || '').trim(),
+              type: String(data?.type || 'image').toLowerCase(),
+              url: String(data?.url || '').trim(),
+              thumbnailUrl: String(data?.thumbnailUrl || '').trim() || undefined,
+            };
+          };
+          try {
+            const mediaSnap = await getDocs(
+              query(collection(db, 'tenants', effTenant, SYSTEM_COLLECTIONS.MEDIA_ITEMS), limit(15))
+            );
+            loadedMedia = mediaSnap.docs
+              .map(mapMediaDoc)
+              .filter((m) => Boolean(m.name && m.url));
+            if (loadedMedia.length === 0 && effTenant === '_master') {
+              const rootMediaSnap = await getDocs(
+                query(collection(db, SYSTEM_COLLECTIONS.MEDIA_ITEMS), limit(15))
+              );
+              loadedMedia = rootMediaSnap.docs
+                .map(mapMediaDoc)
+                .filter((m) => Boolean(m.name && m.url));
+            }
+          } catch {}
+        }
+
+        let loadedTriggers: string[] = [];
+        if (db && action.toolType === 'whatsapp_automation') {
+          try {
+            const kwSnap = await getDocs(
+              query(
+                collection(db, 'tenants', '_master', SYSTEM_COLLECTIONS.WHATSAPP_KEYWORD_ROUTING),
+                limit(30)
+              )
+            );
+            loadedTriggers = kwSnap.docs
+              .map((d) => {
+                const data = d.data() as any;
+                if (data?.isActive === false) return '';
+                return String(data?.keyword || d.id || '').trim();
+              })
+              .filter(Boolean);
+          } catch {}
+        }
+
         if (!cancelled) {
           setFormsList(Array.isArray(loadedForms) ? loadedForms : []);
           setCrmGroups(Array.isArray(loadedGroups) ? loadedGroups : []);
           setTenantPages(loadedPages);
+          setTenantMediaItems(loadedMedia);
+          setExistingWaTriggers(loadedTriggers);
         }
       } catch {}
     };
@@ -586,6 +758,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   };
 
   const stopAudio = () => {
+    stopWorkerGuide();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -594,13 +767,24 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
 
   const replaySegmentAudio = () => {
     stopAudio();
-    if (!activeSegment?.audioUrl) return;
     setIsMuted(false);
-    try {
-      const audio = new Audio(activeSegment.audioUrl);
-      audioRef.current = audio;
-      audio.play().catch(() => {});
-    } catch {}
+    if (activeSegment?.audioUrl) {
+      try {
+        const audio = new Audio(activeSegment.audioUrl);
+        audioRef.current = audio;
+        audio.play().catch(() => {});
+        return;
+      } catch {}
+    }
+    const textToSpeak = (activeSegment?.spokenText || action.promptHint || action.labelHe || '').trim();
+    if (textToSpeak) {
+      speakWorkerGuide({
+        text: textToSpeak,
+        gender: worker.identity.gender || 'female',
+        voicePitch: worker.theme?.voicePitch,
+        voiceRate: worker.theme?.voiceRate,
+      });
+    }
   };
 
   // Reset to Stage 1 when switching action pages
@@ -616,9 +800,23 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     setSaritFunnelId(null);
     setSaritFunnelAnswers({});
     setSaritSprintResult(null);
+    setPendingInvoiceFile(null);
+    setExpenseIsPaid(null);
+    setExpensePaymentMethod('');
+    setExpenseCardLast4('');
+    setExpenseBankAccount('');
+    setExpenseCategoryHe('');
+    setExpenseDate('');
+    setInvoiceScanError(null);
     setLeadSubmitFeedback(null);
     setCreatedPageUrl(null);
     setCreatedPageId(null);
+    setCreatedPageTitle('');
+    setCreatedPageSlug('');
+    setAttachHomeResult(null);
+    setAttachHomeError(null);
+    setYonyHomeResult(null);
+    setYonyViewsReport(null);
     setAiError(null);
     setJourneyIdx(0);
     setConvStep(0);
@@ -626,22 +824,12 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     setKobyAnswers({});
     setSessionId(`conv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
 
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-    }
-    if (activeSegment?.audioUrl && !isMuted) {
-      try {
-        const audio = new Audio(activeSegment.audioUrl);
-        audioRef.current = audio;
-        audio.play().catch(() => {});
-      } catch {}
-    }
+    stopAudio();
     return () => {
-      if (audioRef.current) audioRef.current.pause();
+      stopAudio();
       stopVoiceRecognition();
     };
-  }, [action.id, activeSegment?.audioUrl, isMuted]);
+  }, [action.id]);
 
   // Focus text input whenever the mic opens the text capsule
   useEffect(() => {
@@ -695,6 +883,9 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     setPayServiceTitle('');
     setPayAmountILS('');
     setPayClientName('');
+    setPayManualServiceMode(false);
+    setPayManualClientMode(false);
+    setReceiptManualClientMode(false);
     setReceiptClientName('');
     setReceiptAmountILS('');
     setReceiptDescription('');
@@ -707,8 +898,22 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     setSaritFunnelId(null);
     setSaritFunnelAnswers({});
     setSaritSprintResult(null);
+    setPendingInvoiceFile(null);
+    setExpenseIsPaid(null);
+    setExpensePaymentMethod('');
+    setExpenseCardLast4('');
+    setExpenseBankAccount('');
+    setExpenseCategoryHe('');
+    setExpenseDate('');
+    setInvoiceScanError(null);
     setCreatedPageUrl(null);
     setCreatedPageId(null);
+    setCreatedPageTitle('');
+    setCreatedPageSlug('');
+    setAttachHomeResult(null);
+    setAttachHomeError(null);
+    setYonyHomeResult(null);
+    setYonyViewsReport(null);
     setAiError(null);
     setSessionId(`conv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
   };
@@ -719,6 +924,24 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     worker.media.shots.greeting ||
     worker.media.avatarImageUrl ||
     '';
+
+  const isIntroAction = useMemo(() => {
+    const idLower = (action.id || '').toLowerCase();
+    return (
+      action.targetSegmentId === 'seg_intro' ||
+      action.toolType === 'intro' ||
+      idLower.includes('intro') ||
+      (action.labelHe || '').includes('היכרות')
+    );
+  }, [action]);
+
+  const introVideoUrl = useMemo(() => {
+    const introSeg =
+      worker.segments.find((s) => s.segmentId === 'seg_intro' && s.videoUrl) ||
+      worker.segments.find((s) => Boolean(s.videoUrl)) ||
+      null;
+    return introSeg?.videoUrl || activeSegment?.videoUrl || '';
+  }, [worker.segments, activeSegment?.videoUrl]);
 
   const waitingVideoUrl = useMemo(() => {
     const waitingSeg =
@@ -735,6 +958,104 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       ''
     );
   }, [worker.segments, worker.workerId, activeSegment?.videoUrl]);
+
+  const stageVideoUrl = isIntroAction ? introVideoUrl || waitingVideoUrl : waitingVideoUrl;
+
+  const { hiredOtherWorkers, unhiredOtherWorkers } = useMemo(() => {
+    const hiredMap = overview?.staffRoster?.hiredAgents || {};
+    const candidates = (allWorkers || []).filter(
+      (w) =>
+        w.workerId !== worker.workerId &&
+        w.commercial?.agentId !== 'office_base' &&
+        w.workerId !== 'itay_reception'
+    );
+    const hired: WorkerBundleDTO[] = [];
+    const unhired: WorkerBundleDTO[] = [];
+    for (const w of candidates) {
+      if (hiredMap[w.commercial?.agentId]?.status === 'active') hired.push(w);
+      else unhired.push(w);
+    }
+    return { hiredOtherWorkers: hired, unhiredOtherWorkers: unhired };
+  }, [allWorkers, worker.workerId, overview?.staffRoster?.hiredAgents]);
+
+  const remainingActionMenuItems = useMemo(
+    () =>
+      enrichYonyQuickActions(
+        worker,
+        enrichSaritQuickActions(worker, activePaymentProvider)
+      ).filter((a) => a.id !== action.id),
+    [worker, activePaymentProvider, action.id]
+  );
+
+  // Load Yoni monthly page quota (X / 5 עמודים החודש) from staff_roster
+  useEffect(() => {
+    if (!db || isGuestViewer || worker.workerId !== 'yony_branding') return;
+    let cancelled = false;
+    const effTenant =
+      !tenantId || tenantId === 'default' || tenantId === 'master' ? '_master' : tenantId;
+    getDoc(doc(db, 'tenants', effTenant, 'settings', 'staff_roster'))
+      .then((snap) => {
+        if (!cancelled && snap.exists()) {
+          const data = snap.data() || {};
+          const used = Number(data.monthlyPagesUsed || 0);
+          if (Number.isFinite(used) && used >= 0) {
+            setMonthlyPagesUsed(used);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [db, isGuestViewer, tenantId, worker.workerId]);
+
+  useEffect(() => {
+    if (action.toolType !== 'expenses_tracker' && action.toolType !== 'expense_tracker') return;
+    let cancelled = false;
+    loadExpenseGlossary({ db, tenantId })
+      .then((g) => {
+        if (!cancelled) setExpenseGlossary(g);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [action.toolType, db, tenantId]);
+
+  const handleInvoiceFileUpload = async (file: File) => {
+    setScanningInvoiceImage(true);
+    setInvoiceScanError(null);
+    setPendingInvoiceFile(file);
+    try {
+      const base64Data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result || '');
+          resolve(result.includes(',') ? result.split(',')[1] : result);
+        };
+        reader.onerror = () => reject(new Error('שגיאה בקריאת הקובץ'));
+        reader.readAsDataURL(file);
+      });
+      const mimeType =
+        file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+      const extracted = await extractInvoiceDetailsFromImage({
+        tenantId,
+        workerId: worker.workerId,
+        base64Data,
+        mimeType,
+      });
+      setExpenseSupplierName(extracted.supplierName || '');
+      setExpenseText(extracted.description || extracted.supplierName || 'הוצאה מחשבונית סרוקה');
+      setExpenseAmountILS(extracted.amountILS ? String(extracted.amountILS) : '');
+      setExpenseCategoryHe(extracted.categoryHe || '');
+      setExpenseDate(extracted.invoiceDate || new Date().toISOString().slice(0, 10));
+      setConvStep(3);
+    } catch (err: any) {
+      setInvoiceScanError(err?.message || 'לא הצלחתי לסרוק את החשבונית כרגע.');
+    } finally {
+      setScanningInvoiceImage(false);
+    }
+  };
 
   // --- Action Executors (supporting direct overrides from the single-step capsule) ---
 
@@ -791,6 +1112,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     setVoiceCapsuleOpen(false);
     stopVoiceRecognition();
     try {
+      const brandContract = getCapability<BrandDnaContract>('brand-dna');
+      const liveBrandDna = brandContract?.getBrandDna?.() || null;
       const execResult = await executeVisualBrandAction({
         tenantId,
         isGuest: isGuestViewer,
@@ -798,6 +1121,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         businessName: businessName.trim() || 'המותג שלי',
         businessStyle: finalFocus.trim(),
         knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
+        db,
+        existingBrandDna: liveBrandDna,
       });
       setWorkerLiveResult(execResult);
       await persistConversationStep({
@@ -820,10 +1145,107 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     }
   };
 
-  const runPaymentRequest = async (clientNameOverride?: string) => {
-    const parsedAmount = Number(payAmountILS);
+  const runYonyHomePage = async (categoryOverride?: string, focusOverride?: YonyPrimaryFocus) => {
+    if (runningAi) return;
+    const category = (categoryOverride ?? yonyHomeCategory).trim() || dnaNiche || dnaCompanyName || 'עסק ושירותים';
+    const focus = focusOverride ?? yonyHomeFocus;
+    setRunningAi(true);
+    setAiError(null);
+    setYonyHomeResult(null);
+    setVoiceCapsuleOpen(false);
+    stopVoiceRecognition();
+    try {
+      const brandContract = getCapability<BrandDnaContract>('brand-dna');
+      const liveBrandDna = brandContract?.getBrandDna?.() || null;
+      const effTenant =
+        isGuestViewer || !tenantId || tenantId === 'default' || tenantId === 'master'
+          ? '_master'
+          : tenantId;
+      const res = await generateYonyHomePage({
+        db: isGuestViewer ? null : db,
+        tenantId: effTenant,
+        businessCategory: category,
+        primaryFocus: focus,
+        brandDna: liveBrandDna,
+      });
+      setYonyHomeResult(res);
+      if (!isGuestViewer) {
+        setMonthlyPagesUsed((prev) => prev + 1);
+      }
+    } catch (err: any) {
+      setAiError(err?.message || 'שגיאה בבניית עמוד הבית.');
+    } finally {
+      setRunningAi(false);
+    }
+  };
+
+  const runYonyPageViewsReport = async () => {
+    if (runningAi) return;
+    setRunningAi(true);
+    setAiError(null);
+    setYonyViewsReport(null);
+    setVoiceCapsuleOpen(false);
+    stopVoiceRecognition();
+    try {
+      const effTenant =
+        isGuestViewer || !tenantId || tenantId === 'default' || tenantId === 'master'
+          ? '_master'
+          : tenantId;
+      const report = await getYonyPageViewsReport({
+        db: isGuestViewer ? null : db,
+        tenantId: effTenant,
+      });
+      setYonyViewsReport(report);
+    } catch (err: any) {
+      setAiError(err?.message || 'שגיאה בטעינת דוח הצפיות.');
+    } finally {
+      setRunningAi(false);
+    }
+  };
+
+  const handleAttachCreatedPageToHome = async () => {
+    if (!createdPageId || attachingToHome) return;
+    setAttachingToHome(true);
+    setAttachHomeError(null);
+    try {
+      const effTenant =
+        isGuestViewer || !tenantId || tenantId === 'default' || tenantId === 'master'
+          ? '_master'
+          : tenantId;
+      const res = await attachPageToHomePage({
+        db: isGuestViewer ? null : db,
+        tenantId: effTenant,
+        pageId: createdPageId,
+        pageTitle: createdPageTitle || 'עמוד נחיתה חדש',
+        pageSlug: createdPageSlug || createdPageId,
+        pageKind: 'landing',
+      });
+      setAttachHomeResult(res);
+      if (!res.updated) {
+        setAttachHomeError('לא נמצא עמוד בית פעיל לשיוך. ניתן ליצור עמוד בית בלחיצה על מחולל עמוד הבית.');
+      }
+    } catch (err: any) {
+      setAttachHomeError(err?.message || 'שגיאה בצירוף העמוד לעמוד הבית.');
+    } finally {
+      setAttachingToHome(false);
+    }
+  };
+
+  const runPaymentRequest = async (
+    clientNameOverride?: string,
+    meta?: {
+      amountOverride?: number;
+      serviceOverride?: string;
+      contactId?: string;
+      phone?: string;
+      email?: string;
+      communityName?: string;
+    }
+  ) => {
+    const parsedAmount = meta?.amountOverride ?? Number(payAmountILS);
+    const finalService = (meta?.serviceOverride ?? payServiceTitle).trim();
     const finalClient = clientNameOverride !== undefined ? clientNameOverride : payClientName;
-    if (!payServiceTitle.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0 || runningAi) {
+    if (!finalService || !Number.isFinite(parsedAmount) || parsedAmount <= 0 || runningAi) {
       return;
     }
     setRunningAi(true);
@@ -837,9 +1259,13 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         tenantId,
         isGuest: isGuestViewer,
         worker,
-        serviceTitle: payServiceTitle.trim(),
+        serviceTitle: finalService,
         amountILS: parsedAmount,
         clientName: finalClient.trim() || undefined,
+        contactId: meta?.contactId,
+        phone: meta?.phone,
+        email: meta?.email,
+        communityName: meta?.communityName,
         knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
       });
       setWorkerLiveResult(execResult);
@@ -933,6 +1359,34 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     setVoiceCapsuleOpen(false);
     stopVoiceRecognition();
     try {
+      let invoiceFileUrl: string | undefined;
+      if (pendingInvoiceFile && firebaseApp && !isGuestViewer) {
+        try {
+          const uploaded = await uploadExpenseInvoiceToKosCloud({
+            firebaseApp,
+            db,
+            tenantId,
+            file: pendingInvoiceFile,
+            supplierName: expenseSupplierName.trim() || 'ספק_כללי',
+            expenseDate: expenseDate.trim() || new Date().toISOString().slice(0, 10),
+          });
+          invoiceFileUrl = uploaded.fileUrl;
+        } catch (uploadErr) {
+          console.warn('[WorkerActionView] KosCloud invoice upload warning:', uploadErr);
+        }
+      }
+
+      await saveExpenseGlossaryEntry({
+        db: isGuestViewer ? undefined : db,
+        tenantId,
+        supplierName: expenseSupplierName.trim() || undefined,
+        cardLast4: expensePaymentMethod === 'אשראי' ? expenseCardLast4.trim() : undefined,
+        bankAccountNumber:
+          expensePaymentMethod === 'העברה בנקאית' ? expenseBankAccount.trim() : undefined,
+      })
+        .then(setExpenseGlossary)
+        .catch(() => {});
+
       const execResult = await executeExpensesTrackerAction({
         tenantId,
         isGuest: isGuestViewer,
@@ -940,6 +1394,18 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         expenseText: expenseText.trim(),
         amountILS: validAmount,
         supplierName: expenseSupplierName.trim() || undefined,
+        isPaid: expenseIsPaid ?? undefined,
+        paymentMethod: expenseIsPaid ? expensePaymentMethod || undefined : undefined,
+        cardLast4:
+          expenseIsPaid && expensePaymentMethod === 'אשראי'
+            ? expenseCardLast4.trim() || undefined
+            : undefined,
+        bankAccountNumber:
+          expenseIsPaid && expensePaymentMethod === 'העברה בנקאית'
+            ? expenseBankAccount.trim() || undefined
+            : undefined,
+        invoiceFileUrl,
+        invoiceDate: expenseDate.trim() || undefined,
         knowledgeContext: buildKnowledgeContext(worker, action, dnaKnowledgeBlock) || undefined,
       });
       setWorkerLiveResult(execResult);
@@ -999,20 +1465,32 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         'העסק שלי';
       const firstGoal = Object.values(finalAnswers).filter(Boolean).join(' · ') || action.labelHe;
 
-      if (pageBuilder?.createPageFromService) {
+      if (!isGuestViewer && pageBuilder?.createPageFromService) {
+        const painPointTexts = worker.painPoints?.slice(0, 3) || ['לקוחות לא מקבלים מענה מיידי'];
+        const benefitTexts = [
+          'מענה אוטומטי מהיר וחיבור ל-CRM',
+          'טופס השארת פרטים מסונכרן לוואטסאפ',
+          'התאמה מלאה לנייד ולמיתוג העסק',
+        ];
         const resPage = await pageBuilder.createPageFromService({
           service: {
             id: `srv_${Date.now()}`,
-            name: `${businessTitle} — ${firstGoal}`.slice(0, 60),
-            description:
+            nameAndSlogan: `${businessTitle} — ${firstGoal}`.slice(0, 60),
+            shortDescription:
               summary || action.promptHint || 'עמוד נחיתה עסקי ממיר שנבנה במשרד הדיגיטלי',
-            painPoints: worker.painPoints?.slice(0, 3) || ['לקוחות לא מקבלים מענה מיידי'],
-            benefits: [
-              'מענה אוטומטי מהיר וחיבור ל-CRM',
-              'טופס השארת פרטים מסונכרן לוואטסאפ',
-              'התאמה מלאה לנייד ולמיתוג העסק',
-            ],
-            ctaText: 'השאר פרטים עכשיו',
+            longDescription:
+              summary || action.promptHint || 'עמוד נחיתה עסקי ממיר שנבנה במשרד הדיגיטלי',
+            painPoints: painPointTexts.map((txt, idx) => ({
+              id: `pain_${idx + 1}`,
+              title: `אתגר ${idx + 1}`,
+              text: txt,
+            })),
+            competitiveAdvantages: benefitTexts.map((txt, idx) => ({
+              id: `adv_${idx + 1}`,
+              title: txt,
+              text: txt,
+            })),
+            callToAction: 'השאר פרטים עכשיו',
           } as any,
           brandDna: liveBrandDna || {
             identity: {
@@ -1030,9 +1508,30 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           },
         });
 
-        if (resPage?.success) {
+        let persistedInFirestore = false;
+        if (resPage?.success && resPage.pageId && db) {
+          try {
+            const effTenant =
+              !tenantId || tenantId === 'default' || tenantId === 'master' ? '_master' : tenantId;
+            const snap = await getDoc(
+              doc(db, 'tenants', effTenant, SYSTEM_COLLECTIONS.PAGES, resPage.pageId)
+            );
+            persistedInFirestore = snap.exists();
+          } catch {
+            persistedInFirestore = false;
+          }
+        }
+
+        if (resPage?.success && persistedInFirestore) {
+          const derivedTitle = `${businessTitle} — ${firstGoal}`.slice(0, 60);
+          const derivedSlug = resPage.publicUrl
+            ? resPage.publicUrl.split('/').filter(Boolean).pop() || resPage.pageId
+            : resPage.pageId;
           setCreatedPageUrl(resPage.publicUrl);
           setCreatedPageId(resPage.pageId);
+          setCreatedPageTitle(derivedTitle);
+          setCreatedPageSlug(derivedSlug);
+          setMonthlyPagesUsed((prev) => prev + 1);
           const successMsg = `עמוד הנחיתה נוצר ונשמר כנכס אמיתי בבונה האתרים!\nקישור לעמוד: ${resPage.publicUrl}`;
           setAiResult(successMsg);
           await persistConversationStep({
@@ -1331,6 +1830,14 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     setRunningAi(true);
     setAiError(null);
     setSaritSprintResult(null);
+    setPendingInvoiceFile(null);
+    setExpenseIsPaid(null);
+    setExpensePaymentMethod('');
+    setExpenseCardLast4('');
+    setExpenseBankAccount('');
+    setExpenseCategoryHe('');
+    setExpenseDate('');
+    setInvoiceScanError(null);
     try {
       const result = await executeSaritSprintFunnel({
         funnelId,
@@ -1339,12 +1846,56 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         isGuest: isGuestViewer,
         worker,
         firebaseApp: db?.app,
+        activePaymentProvider,
+        ownerPhone: overview?.ownerPhone,
       });
       setSaritSprintResult(result);
     } catch (err: any) {
       setAiError(err?.message || 'שגיאה בהרצת הפעולה.');
     } finally {
       setRunningAi(false);
+    }
+  };
+
+  const handleCheckFileUploadForFunnel = async (file: File) => {
+    if (!file || scanningCheckImage) return;
+    setScanningCheckImage(true);
+    setCheckScanStatusHe(null);
+    setAiError(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('שגיאה בקריאת קובץ הצ׳ק.'));
+        reader.readAsDataURL(file);
+      });
+      const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      const extracted = await extractCheckDetailsFromImage({
+        tenantId: isGuestViewer ? '_master' : tenantId,
+        workerId: worker.workerId || 'sarit_accounting',
+        base64Data,
+        mimeType: file.type || 'image/jpeg',
+      });
+
+      setSaritFunnelAnswers((prev) => ({
+        ...prev,
+        checkImageScan: file.name,
+        ...(extracted.checkNumber ? { checkNumber: String(extracted.checkNumber).trim() } : {}),
+        ...(extracted.bankName ? { bankName: String(extracted.bankName).trim() } : {}),
+        ...(extracted.branchNumber ? { branchNumber: String(extracted.branchNumber).trim() } : {}),
+        ...(extracted.accountNumber ? { accountNumber: String(extracted.accountNumber).trim() } : {}),
+        ...(extracted.accountOwner ? { accountOwner: String(extracted.accountOwner).trim() } : {}),
+        ...(extracted.dueDate ? { checkDueDate: String(extracted.dueDate).trim() } : {}),
+        ...(extracted.amount && Number(extracted.amount) > 0 && !prev.amount
+          ? { amount: String(extracted.amount) }
+          : {}),
+      }));
+      setCheckScanStatusHe('פרטי הצ׳ק חולצו בהצלחה ויתווספו לקבלה ולכרטיס הלקוח!');
+      setConvStep((s) => s + 1);
+    } catch (err: any) {
+      setAiError(err?.message || 'לא הצלחתי לפענח את צילום הצ׳ק. אפשר להמשיך בהקלדה ידנית.');
+    } finally {
+      setScanningCheckImage(false);
     }
   };
 
@@ -1429,6 +1980,9 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         inputMode: stepDef.inputMode,
         placeholderHe: stepDef.placeholderHe,
         options: stepDef.options,
+        capsuleSuggestions: stepDef.capsuleSuggestions,
+        capsuleHeaderHe: stepDef.capsuleHeaderHe,
+        autoOpenCapsule: stepDef.autoOpenCapsule,
         optional: stepDef.optional,
         skipLabel: stepDef.skipLabel,
         onSelectOption: commitWaAnswer,
@@ -1497,6 +2051,9 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         inputMode: stepDef.inputMode,
         placeholderHe: stepDef.placeholderHe,
         options: stepDef.options,
+        capsuleSuggestions: stepDef.capsuleSuggestions,
+        capsuleHeaderHe: stepDef.capsuleHeaderHe,
+        autoOpenCapsule: stepDef.autoOpenCapsule,
         optional: stepDef.optional,
         skipLabel: stepDef.skipLabel,
         onSelectOption: commitCrmAnswer,
@@ -1537,6 +2094,9 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         inputMode: stepDef.inputMode,
         placeholderHe: stepDef.placeholderHe,
         options: stepDef.options,
+        capsuleSuggestions: stepDef.capsuleSuggestions,
+        capsuleHeaderHe: stepDef.capsuleHeaderHe,
+        autoOpenCapsule: stepDef.autoOpenCapsule,
         optional: stepDef.optional,
         skipLabel: stepDef.skipLabel,
         onSelectOption: commitCommunityAnswer,
@@ -1724,7 +2284,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           inputMode: 'confirm',
           ctaLabel: 'אשר והפק עמוד נחיתה',
           summaryPairs: Object.entries(journeyAnswers).map(([k, v]) => ({
-            label: visibleJourneySteps.find((s) => s.id === k)?.titleHe || k,
+            label: visibleJourneySteps.find((s) => (s.saveKey || s.id) === k)?.titleHe || k,
             value: v,
           })),
           onConfirm: () => runLandingPageProposal(),
@@ -1790,9 +2350,47 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       };
     }
 
-    // 7. PAYMENT REQUEST (3 single questions)
+    // 7. PAYMENT REQUEST (Zero-Typing with Glossary + CRM Contacts + Community URL Params)
     if (action.toolType === 'payment_request') {
       if (convStep === 0) {
+        if (saritAssets?.glossaryItems?.length && !payManualServiceMode) {
+          return {
+            stepNumber: 1,
+            totalSteps: 3,
+            questionHe: 'עבור איזה שירות או מוצר דרישת התשלום?',
+            subtitleHe: 'בחר מהגלוסרי למילוי אוטומטי של השירות והסכום, או הקלד ידנית:',
+            inputMode: 'choice',
+            options: [
+              ...saritAssets.glossaryItems.slice(0, 8).map((g) => ({
+                value: `glossary:${g.id}`,
+                label: g.name,
+                subtitle: `${g.defaultPrice.toLocaleString('he-IL')} ₪${g.category ? ` · ${g.category}` : ''}`,
+              })),
+              {
+                value: '__manual_service__',
+                label: '+ שירות / מוצר אחר (הקלדה ידנית)',
+                subtitle: 'הזנת שם שירות וסכום חופשי',
+              },
+            ],
+            onSelectOption: (val) => {
+              if (val === '__manual_service__') {
+                setPayManualServiceMode(true);
+                return;
+              }
+              const gid = val.replace(/^glossary:/, '');
+              const item = saritAssets.glossaryItems.find((g) => g.id === gid);
+              if (item) {
+                setPayServiceTitle(item.name);
+                if (item.defaultPrice > 0) {
+                  setPayAmountILS(String(item.defaultPrice));
+                  setConvStep(2);
+                } else {
+                  setConvStep(1);
+                }
+              }
+            },
+          };
+        }
         return {
           stepNumber: 1,
           totalSteps: 3,
@@ -1826,6 +2424,70 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           },
         };
       }
+      const hasContactsOrCommunities =
+        Boolean(saritAssets?.contacts?.length) || Boolean(saritAssets?.communities?.length);
+      if (hasContactsOrCommunities && !payManualClientMode) {
+        const communityOpts = (saritAssets?.communities || []).slice(0, 4).map((g) => ({
+          value: `community:${g.name}`,
+          label: `קהילה: ${g.name}`,
+          subtitle: `${g.count} חברים · קישור עם פרמטרים מותאמים ב-URL`,
+        }));
+        const contactOpts = (saritAssets?.contacts || []).slice(0, 8).map((c) => ({
+          value: `contact:${c.id}`,
+          label: c.name,
+          subtitle: [c.phone, c.city].filter(Boolean).join(' · ') || 'לקוח מה-CRM',
+        }));
+        return {
+          stepNumber: 3,
+          totalSteps: 3,
+          questionHe: 'למי לשלוח את דרישת התשלום?',
+          subtitleHe: 'בחר לקוח או קהילה ליצירת קישור עם פרמטרים אישיים ב-URL:',
+          inputMode: 'choice',
+          options: [
+            ...contactOpts,
+            ...communityOpts,
+            {
+              value: '__manual_client__',
+              label: '+ הקלד שם לקוח ידנית',
+              subtitle: 'הזנת שם חופשי',
+            },
+            {
+              value: '__skip_client__',
+              label: 'הפק קישור כללי (ללא שם)',
+              subtitle: 'קישור פתוח לכולם',
+            },
+          ],
+          onSelectOption: (val) => {
+            if (val === '__manual_client__') {
+              setPayManualClientMode(true);
+              return;
+            }
+            if (val === '__skip_client__') {
+              setPayClientName('');
+              void runPaymentRequest('');
+              return;
+            }
+            if (val.startsWith('community:')) {
+              const communityName = val.replace(/^community:/, '');
+              setPayClientName(`קהילת ${communityName}`);
+              void runPaymentRequest('', { communityName });
+              return;
+            }
+            if (val.startsWith('contact:')) {
+              const cid = val.replace(/^contact:/, '');
+              const c = saritAssets?.contacts.find((x) => x.id === cid);
+              if (c) {
+                setPayClientName(c.name);
+                void runPaymentRequest(c.name, {
+                  contactId: c.id,
+                  phone: c.phone,
+                  email: c.email,
+                });
+              }
+            }
+          },
+        };
+      }
       return {
         stepNumber: 3,
         totalSteps: 3,
@@ -1838,21 +2500,69 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           const clean = val.trim();
           setPayClientName(clean);
           setCapsuleInput('');
-          runPaymentRequest(clean);
+          void runPaymentRequest(clean);
         },
         onSkip: () => {
           setPayClientName('');
           setCapsuleInput('');
-          runPaymentRequest('');
+          void runPaymentRequest('');
         },
       };
     }
 
-    // 8. RECEIPT ISSUE (5 single questions)
+    // 8. RECEIPT ISSUE (5 single questions, client selection first with CRM contact cards)
     if (action.toolType === 'receipt_issue') {
       if (convStep === 0) {
+        if (saritAssets?.contacts?.length && !receiptManualClientMode) {
+          return {
+            stepNumber: 1,
+            totalSteps: 5,
+            questionHe: 'למי יוצאת הקבלה / החשבונית?',
+            subtitleHe: 'בחר לקוח ממאגר אנשי הקשר של הטננט או לקוח חדש:',
+            inputMode: 'choice',
+            options: [
+              ...saritAssets.contacts.slice(0, 10).map((c) => ({
+                value: c.id,
+                label: c.name,
+                subtitle: [c.phone, c.city].filter(Boolean).join(' · ') || 'לקוח CRM',
+              })),
+              {
+                value: '__manual_receipt_client__',
+                label: '+ לקוח חדש (הקלדה ידנית)',
+              },
+            ],
+            onSelectOption: (val) => {
+              if (val === '__manual_receipt_client__') {
+                setReceiptManualClientMode(true);
+                return;
+              }
+              const c = saritAssets.contacts.find((x) => x.id === val);
+              if (c) {
+                setReceiptClientName(c.name);
+                setConvStep(1);
+              }
+            },
+          };
+        }
         return {
           stepNumber: 1,
+          totalSteps: 5,
+          questionHe: 'מה שם הלקוח או החברה?',
+          inputMode: 'text',
+          placeholderHe: 'שם מלא או שם חברה...',
+          onSubmitText: (val) => {
+            const clean = val.trim();
+            if (!clean) return;
+            setReceiptClientName(clean);
+            setCapsuleInput('');
+            setVoiceCapsuleOpen(false);
+            setConvStep(1);
+          },
+        };
+      }
+      if (convStep === 1) {
+        return {
+          stepNumber: 2,
           totalSteps: 5,
           questionHe: 'איזה מסמך להפיק?',
           inputMode: 'choice_or_text',
@@ -1865,29 +2575,12 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
             setReceiptDocType(val === 'חשבונית מס קבלה' ? 'חשבונית מס קבלה' : 'קבלה');
             setCapsuleInput('');
             setVoiceCapsuleOpen(false);
-            setConvStep(1);
+            setConvStep(2);
           },
           onSubmitText: (val) => {
             const clean = val.trim();
             if (!clean) return;
             setReceiptDocType(clean.includes('חשבונית') ? 'חשבונית מס קבלה' : 'קבלה');
-            setCapsuleInput('');
-            setVoiceCapsuleOpen(false);
-            setConvStep(1);
-          },
-        };
-      }
-      if (convStep === 1) {
-        return {
-          stepNumber: 2,
-          totalSteps: 5,
-          questionHe: 'מה שם הלקוח או החברה?',
-          inputMode: 'text',
-          placeholderHe: 'שם מלא או שם חברה...',
-          onSubmitText: (val) => {
-            const clean = val.trim();
-            if (!clean) return;
-            setReceiptClientName(clean);
             setCapsuleInput('');
             setVoiceCapsuleOpen(false);
             setConvStep(2);
@@ -1960,15 +2653,16 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       };
     }
 
-    // 9. EXPENSES TRACKER (3 single questions)
-    if (action.toolType === 'expenses_tracker') {
+    // 9. EXPENSES TRACKER (Image/PDF Invoice Scan via Gemini + Payment Status + Glossary + KosCloud Archive)
+    if (action.toolType === 'expenses_tracker' || action.toolType === 'expense_tracker') {
       if (convStep === 0) {
         return {
           stepNumber: 1,
-          totalSteps: 3,
-          questionHe: 'ספר לי מה נקנה (תיאור ההוצאה)?',
+          totalSteps: 6,
+          questionHe: 'העלה חשבונית (תמונה או PDF) או הקלד תיאור:',
           inputMode: 'text',
           placeholderHe: 'למשל: דלק לפגישה 250 ש״ח / מנוי קנבה...',
+          onUploadInvoiceFile: (file) => void handleInvoiceFileUpload(file),
           onSubmitText: (val) => {
             const clean = val.trim();
             if (!clean) return;
@@ -1982,12 +2676,20 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
       if (convStep === 1) {
         return {
           stepNumber: 2,
-          totalSteps: 3,
+          totalSteps: 6,
           questionHe: 'מה שם הספק? (אופציונלי)',
-          inputMode: 'text',
+          inputMode: expenseGlossary?.suppliers.length ? 'choice_or_text' : 'text',
           placeholderHe: 'לדוגמה: גוגל / פז / אופיס דיפו...',
+          options: (expenseGlossary?.suppliers || []).slice(0, 4).map((s) => ({
+            value: s,
+            label: s,
+          })),
           optional: true,
           skipLabel: 'דלג',
+          onSelectOption: (val) => {
+            setExpenseSupplierName(val);
+            setConvStep(2);
+          },
           onSubmitText: (val) => {
             setExpenseSupplierName(val.trim());
             setCapsuleInput('');
@@ -2002,24 +2704,146 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           },
         };
       }
+      if (convStep === 2) {
+        return {
+          stepNumber: 3,
+          totalSteps: 6,
+          questionHe: 'מה הסכום ב-₪? (אופציונלי)',
+          inputMode: 'number',
+          placeholderHe: 'לדוגמה: 280',
+          optional: true,
+          skipLabel: 'המשך',
+          onSubmitText: (val) => {
+            const clean = val.replace(/[^\d.]/g, '');
+            setExpenseAmountILS(clean);
+            setCapsuleInput('');
+            setConvStep(3);
+          },
+          onSkip: () => {
+            setExpenseAmountILS('');
+            setCapsuleInput('');
+            setConvStep(3);
+          },
+        };
+      }
+      if (convStep === 3) {
+        return {
+          stepNumber: 4,
+          totalSteps: 6,
+          questionHe: 'האם החשבונית כבר שולמה?',
+          inputMode: 'choice',
+          options: [
+            { value: 'paid', label: 'כן, שולם' },
+            { value: 'unpaid', label: 'טרם שולם' },
+          ],
+          onSelectOption: (val) => {
+            const paid = val === 'paid';
+            setExpenseIsPaid(paid);
+            if (!paid) {
+              setExpensePaymentMethod('');
+              setExpenseCardLast4('');
+              setExpenseBankAccount('');
+              setConvStep(6);
+            } else {
+              setConvStep(4);
+            }
+          },
+        };
+      }
+      if (convStep === 4) {
+        return {
+          stepNumber: 5,
+          totalSteps: 6,
+          questionHe: 'באיזה אופן שולמה ההוצאה?',
+          inputMode: 'choice',
+          options: [
+            { value: 'אשראי', label: 'כרטיס אשראי' },
+            { value: 'העברה בנקאית', label: 'העברה בנקאית' },
+            { value: 'ביט', label: 'ביט / אפליקציה' },
+            { value: 'מזומן', label: 'מזומן' },
+            { value: 'צ׳ק', label: 'צ׳ק' },
+          ],
+          onSelectOption: (val) => {
+            setExpensePaymentMethod(val);
+            if (val === 'אשראי' || val === 'העברה בנקאית') {
+              setConvStep(5);
+            } else {
+              setExpenseCardLast4('');
+              setExpenseBankAccount('');
+              setConvStep(6);
+            }
+          },
+        };
+      }
+      if (convStep === 5) {
+        const isCard = expensePaymentMethod === 'אשראי';
+        const glossaryList = isCard
+          ? expenseGlossary?.cardsLast4 || []
+          : expenseGlossary?.bankAccounts || [];
+        return {
+          stepNumber: 5,
+          totalSteps: 6,
+          questionHe: isCard
+            ? 'מהן 4 הספרות האחרונות של הכרטיס?'
+            : 'מה מספר חשבון הבנק ממנו הועבר?',
+          inputMode: glossaryList.length ? 'choice_or_text' : 'text',
+          placeholderHe: isCard ? 'לדוגמה: 4821' : 'לדוגמה: 12-650-123456',
+          options: glossaryList.slice(0, 4).map((item) => ({
+            value: item,
+            label: isCard ? `כרטיס •••• ${item}` : `חשבון ${item}`,
+          })),
+          onSelectOption: (val) => {
+            if (isCard) setExpenseCardLast4(val);
+            else setExpenseBankAccount(val);
+            setConvStep(6);
+          },
+          onSubmitText: (val) => {
+            const clean = val.trim();
+            if (!clean) return;
+            if (isCard) setExpenseCardLast4(clean.replace(/\D/g, '').slice(-4) || clean);
+            else setExpenseBankAccount(clean);
+            setCapsuleInput('');
+            setVoiceCapsuleOpen(false);
+            setConvStep(6);
+          },
+        };
+      }
       return {
-        stepNumber: 3,
-        totalSteps: 3,
-        questionHe: 'מה הסכום ב-₪? (אופציונלי)',
-        inputMode: 'number',
-        placeholderHe: 'לדוגמה: 280',
-        optional: true,
-        skipLabel: 'דלג וסווג עכשיו',
-        onSubmitText: (val) => {
-          const clean = val.replace(/[^\d.]/g, '');
-          setExpenseAmountILS(clean);
-          setCapsuleInput('');
-          runExpensesTracker(clean);
-        },
-        onSkip: () => {
-          setExpenseAmountILS('');
-          setCapsuleInput('');
-          runExpensesTracker('');
+        stepNumber: 6,
+        totalSteps: 6,
+        questionHe: 'תיעוד חכם מוכן לאישור:',
+        subtitleHe: pendingInvoiceFile
+          ? 'הקובץ יישמר ב-KosCloud בתיקיית הוצאות'
+          : 'בדוק את הפרטים ואשר לשמירה במשרד',
+        inputMode: 'confirm',
+        ctaLabel: 'אשר ותעד הוצאה',
+        summaryPairs: [
+          { label: 'תיאור', value: expenseText || 'הוצאה עסקית' },
+          ...(expenseSupplierName ? [{ label: 'ספק', value: expenseSupplierName }] : []),
+          ...(expenseCategoryHe ? [{ label: 'סיווג', value: expenseCategoryHe }] : []),
+          ...(expenseAmountILS ? [{ label: 'סכום', value: `₪${expenseAmountILS}` }] : []),
+          ...(expenseDate ? [{ label: 'תאריך', value: expenseDate }] : []),
+          { label: 'סטטוס', value: expenseIsPaid ? 'שולם' : 'לא שולם' },
+          ...(expenseIsPaid && expensePaymentMethod
+            ? [{ label: 'אופן תשלום', value: expensePaymentMethod }]
+            : []),
+          ...(expenseIsPaid && expensePaymentMethod === 'אשראי' && expenseCardLast4
+            ? [{ label: 'כרטיס', value: `•••• ${expenseCardLast4}` }]
+            : []),
+          ...(expenseIsPaid && expensePaymentMethod === 'העברה בנקאית' && expenseBankAccount
+            ? [{ label: 'מספר חשבון', value: expenseBankAccount }]
+            : []),
+          ...(pendingInvoiceFile
+            ? [
+                {
+                  label: 'קובץ ל-KosCloud',
+                  value: `${expenseSupplierName || 'חשבונית'} - ${expenseDate || new Date().toISOString().slice(0, 10)}`,
+                },
+              ]
+            : []),
+        ],
+        onConfirm: () => {
+          void runExpensesTracker(expenseAmountILS);
         },
       };
     }
@@ -2068,14 +2892,23 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
 
       const activeFunnel = SARIT_FUNNEL_ACTIONS.find((f) => f.id === saritFunnelId);
       if (activeFunnel) {
-        const visibleSteps = getVisibleStepsForFunnel(activeFunnel, saritFunnelAnswers);
+        const visibleSteps = getVisibleStepsForFunnel(
+          activeFunnel,
+          saritFunnelAnswers,
+          saritAssets
+        );
         const stepIdx = convStep - 1;
         const totalSteps = visibleSteps.length + 1;
 
         if (stepIdx < visibleSteps.length) {
           const stepDef = visibleSteps[stepIdx];
           const advanceStep = (val: string) => {
-            const nextAnswers = { ...saritFunnelAnswers, [stepDef.key]: val };
+            const nextAnswers = applySaritFunnelStepAnswer(
+              stepDef.key,
+              val,
+              saritFunnelAnswers,
+              saritAssets
+            );
             setSaritFunnelAnswers(nextAnswers);
             setCapsuleInput('');
             setVoiceCapsuleOpen(false);
@@ -2099,6 +2932,10 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
               advanceStep(clean);
             },
             onSkip: stepDef.optional ? () => advanceStep('') : undefined,
+            onUploadCheckFile:
+              stepDef.inputMode === 'check_upload'
+                ? (file) => void handleCheckFileUploadForFunnel(file)
+                : undefined,
           };
         }
 
@@ -2122,6 +2959,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
             };
           });
 
+        const isCheckPayment = saritFunnelAnswers.paymentType === 'Check';
+
         return {
           stepNumber: totalSteps,
           totalSteps,
@@ -2129,12 +2968,80 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           subtitleHe: 'בדוק שהפרטים מדויקים לפני ששרית מבצעת את הפעולה:',
           inputMode: 'confirm',
           summaryPairs,
+          showCheckReminder: isCheckPayment,
+          checkReminderChecked: saritFunnelAnswers.checkDepositReminder === 'yes',
+          onToggleCheckReminder: (checked) => {
+            setSaritFunnelAnswers((prev) => ({
+              ...prev,
+              checkDepositReminder: checked ? 'yes' : 'no',
+            }));
+          },
           ctaLabel: 'בצע פעולה והצג כרטיסיות ◀',
           onConfirm: () => {
             void runSaritSprintFunnel(activeFunnel.id, saritFunnelAnswers);
           },
         };
       }
+    }
+
+    // YONI: HOME PAGE GENERATOR FUNNEL
+    if (action.toolType === 'yony_home_page_funnel') {
+      if (convStep === 0) {
+        return {
+          stepNumber: 1,
+          totalSteps: 2,
+          questionHe: 'מה התחום או הקטגוריה המרכזית של העסק?',
+          subtitleHe: dnaCompanyName ? `מחובר למותג: ${dnaCompanyName}` : undefined,
+          inputMode: 'choice_or_text',
+          placeholderHe: 'או כתוב את תחום העסק במילים שלך...',
+          options: YONY_CATEGORY_SUGGESTIONS.map((cat) => ({ value: cat, label: cat })),
+          onSelectOption: (val) => {
+            setYonyHomeCategory(val);
+            setCapsuleInput('');
+            setConvStep(1);
+          },
+          onSubmitText: (val) => {
+            const clean = val.trim();
+            if (!clean) return;
+            setYonyHomeCategory(clean);
+            setCapsuleInput('');
+            setConvStep(1);
+          },
+        };
+      }
+      return {
+        stepNumber: 2,
+        totalSteps: 2,
+        questionHe: 'מה תרצה להדגיש בעמוד הבית החדש?',
+        subtitleHe: `קטגוריה: ${yonyHomeCategory || dnaNiche || 'כללי'}`,
+        inputMode: 'choice',
+        options: YONY_PRIMARY_FOCUS_OPTIONS.map((opt) => ({
+          value: opt.value,
+          label: opt.label,
+          subtitle: opt.subtitle,
+        })),
+        onSelectOption: (val) => {
+          const focus = val as YonyPrimaryFocus;
+          setYonyHomeFocus(focus);
+          setCapsuleInput('');
+          void runYonyHomePage(yonyHomeCategory, focus);
+        },
+      };
+    }
+
+    // YONI: PAGE VIEWS REPORT FUNNEL
+    if (action.toolType === 'yony_page_views_funnel') {
+      return {
+        stepNumber: 1,
+        totalSteps: 1,
+        questionHe: 'להפיק דוח צפיות וביצועים לכל העמודים שלך?',
+        subtitleHe: 'יוני יאסוף את נתוני הצפיות מעמוד הבית, דפי הנחיתה והמאמרים.',
+        inputMode: 'confirm',
+        ctaLabel: 'הצג דוח צפיות עכשיו ◀',
+        onConfirm: () => {
+          void runYonyPageViewsReport();
+        },
+      };
     }
 
     return null;
@@ -2170,6 +3077,10 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     expenseAmountILS,
     saritFunnelId,
     saritFunnelAnswers,
+    saritAssets,
+    payManualServiceMode,
+    payManualClientMode,
+    receiptManualClientMode,
     hasDnaNiche,
     hasDnaCompany,
     dnaCompanyName,
@@ -2179,8 +3090,42 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
   ]);
 
   const hasResult = Boolean(
-    kobyExecutionResult || workerLiveResult || saritSprintResult || aiResult || leadSubmitFeedback
+    kobyExecutionResult ||
+      workerLiveResult ||
+      saritSprintResult ||
+      yonyHomeResult ||
+      yonyViewsReport ||
+      aiResult ||
+      leadSubmitFeedback
   );
+
+  // Auto-open the Smart Autocomplete Capsule on database-backed steps so user immediately sees live suggestions
+  useEffect(() => {
+    if (processStarted && !runningAi && !hasResult && currentStepConfig?.autoOpenCapsule) {
+      setVoiceCapsuleOpen(true);
+    }
+  }, [
+    processStarted,
+    runningAi,
+    hasResult,
+    convStep,
+    journeyIdx,
+    currentStepConfig?.autoOpenCapsule,
+  ]);
+
+  const filteredCapsuleSuggestions = useMemo(() => {
+    const list = currentStepConfig?.capsuleSuggestions || [];
+    if (list.length === 0) return [];
+    const q = capsuleInput.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        (item.subtitle && item.subtitle.toLowerCase().includes(q)) ||
+        (item.badge && item.badge.toLowerCase().includes(q)) ||
+        item.value.toLowerCase().includes(q)
+    );
+  }, [currentStepConfig?.capsuleSuggestions, capsuleInput]);
 
   // Sync bottom input capsule automatically with active text/number question
   useEffect(() => {
@@ -2258,17 +3203,18 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           background: 'linear-gradient(180deg, #1258ad 0%, #1c85b8 48%, #2bb8c2 100%)',
         }}
       >
-        {/* Fullscreen Silent Waiting Loop Video Background */}
-        {waitingVideoUrl ? (
+        {/* Fullscreen Living Office Video Background (Plays Intro Video when Intro Action selected) */}
+        {stageVideoUrl ? (
           <video
-            key={waitingVideoUrl}
-            src={waitingVideoUrl}
+            key={`${isIntroAction ? 'intro' : 'wait'}-${stageVideoUrl}`}
+            src={stageVideoUrl}
             poster={fullBodyCutout}
             autoPlay
-            loop
-            muted
+            loop={!isIntroAction}
+            muted={!isIntroAction || isMuted}
             playsInline
-            className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center"
+            onClick={isIntroAction ? () => setIsMuted((m) => !m) : undefined}
+            className={`${isIntroAction ? 'cursor-pointer' : 'pointer-events-none'} absolute inset-0 w-full h-full object-cover object-center`}
           />
         ) : (
           fullBodyCutout && (
@@ -2280,10 +3226,10 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           )
         )}
 
-        {/* Bottom Scrim for Face-Safe Contrast */}
+        {/* Bottom Scrim for Face-Safe Contrast (Lighter opacity so waiting video shines through) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[58%] bg-gradient-to-t from-black/92 via-black/45 to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-black/60 via-black/20 to-transparent"
         />
 
         {/* Backdrop inside stage when actions dropdown is open */}
@@ -2294,96 +3240,69 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
           />
         )}
 
-        {/* TOP BLACK PILL */}
+        {/* UNIFIED TOP CAPSULE + DROPDOWN (Shared with WorkerStageCanvas) */}
         <div className="relative z-40 px-3 pt-4 shrink-0 flex flex-col items-center">
-          <button
-            type="button"
-            onClick={() => setMenuOpen((p) => !p)}
-            className="relative z-40 w-full max-w-[400px] h-[58px] rounded-full bg-black text-[#ffd400] shadow-[0_12px_30px_rgba(0,0,0,0.55)] flex items-center justify-between pr-1.5 pl-5 transition hover:brightness-110"
-          >
-            <div className="relative -my-2.5 w-[68px] h-[68px] rounded-full bg-[#ffd400] overflow-hidden shadow-xl shrink-0 border-2 border-[#ffd400] flex items-end justify-center">
-              {avatarUrl && (
-                <img
-                  src={avatarUrl}
-                  alt={worker.identity.nameHe}
-                  className="w-full h-full object-cover object-top scale-105"
-                />
-              )}
-            </div>
-            <span className="flex-1 text-center text-base sm:text-lg font-bold tracking-tight px-2 whitespace-nowrap">
-              הפעולות של {worker.identity.nameHe}
-            </span>
-            <span
-              aria-hidden="true"
-              className={`w-0 h-0 border-l-[11px] border-l-transparent border-r-[11px] border-r-transparent border-t-[17px] border-t-[#ffd400] transition-transform duration-200 shrink-0 ${
-                menuOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
+          <WorkerTopCapsule
+            title={`המשרד של ${worker.identity.nameHe}`}
+            avatarUrl={avatarUrl}
+            menuOpen={menuOpen}
+            onToggleMenu={() => setMenuOpen((p) => !p)}
+            onBackToOffice={() => {
+              stopAudio();
+              onBackToVideo();
+            }}
+            backToOfficeLabel="חזרה למשרד"
+            hiredOtherWorkers={hiredOtherWorkers}
+            unhiredOtherWorkers={unhiredOtherWorkers}
+            onSelectWorker={(wid) => {
+              const target = (allWorkers || []).find((w) => w.workerId === wid);
+              setMenuOpen(false);
+              stopAudio();
+              if (target?.commercial?.agentId && onSwitchWorkerByAgentId) {
+                onSwitchWorkerByAgentId(target.commercial.agentId);
+              } else {
+                onBackToVideo();
+              }
+            }}
+            remainingActions={remainingActionMenuItems}
+            onSelectAction={(act) => {
+              setMenuOpen(false);
+              onSelectAction(act);
+            }}
+          />
+        </div>
 
-          {menuOpen && (
-            <div className="absolute top-[calc(100%+8px)] inset-x-3 z-40 mx-auto max-w-[400px] rounded-2xl bg-[#071c1e]/95 border border-white/10 shadow-2xl p-3 space-y-2 max-h-[68dvh] overflow-y-auto">
-              {onBackToMainOffice && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    stopAudio();
-                    onBackToMainOffice();
-                  }}
-                  className="w-full text-right rounded-xl px-3.5 py-2.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-bold text-amber-200 flex items-center justify-between"
-                >
-                  <span>חזרה לקושאן משרד ראשי</span>
-                  <Building2 className="w-3.5 h-3.5" />
-                </button>
-              )}
+        {/* FACE-SAFE CONTENT AREA (Spread cleanly between top menu pill and bottom edge) */}
+        <div className="relative z-10 flex-1 flex flex-col justify-end px-3 pt-2 pb-3 min-h-0 overflow-hidden">
+          {/* INTRO VIDEO MODE: Direct Intro Video + Clear Back to Office CTA (No Waiting Text Box) */}
+          {isIntroAction ? (
+            <div className="w-full flex items-center justify-center gap-2 pb-2">
+              <button
+                type="button"
+                onClick={() => setIsMuted((m) => !m)}
+                className="px-4 py-2 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-white/20 text-xs font-bold text-white backdrop-blur-md shadow-lg transition cursor-pointer inline-flex items-center gap-1.5"
+              >
+                {isMuted ? <VolumeX className="w-4 h-4 text-amber-300" /> : <Volume2 className="w-4 h-4 text-emerald-300" />}
+                <span>{isMuted ? 'הפעל קול' : 'השתק'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
-                  setMenuOpen(false);
                   stopAudio();
                   onBackToVideo();
                 }}
-                className="w-full text-right rounded-xl px-3.5 py-2.5 bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-xs font-bold text-cyan-200 flex items-center justify-between"
+                className="px-5 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-lg transition cursor-pointer"
               >
-                <span>חזרה לווידאו הכניסה למשרד</span>
-                <Play className="w-3.5 h-3.5" />
+                כניסה למשרד של {worker.identity.nameHe} ←
               </button>
-              {enrichSaritQuickActions(worker).map((act) => {
-                const isCurrent = act.id === action.id;
-                const borderColor = act.borderHex || '#10b981';
-                return (
-                  <button
-                    key={act.id}
-                    type="button"
-                    onClick={() => onSelectAction(act)}
-                    className={`w-full text-right rounded-2xl px-3.5 py-2.5 transition flex items-start gap-3 ${
-                      isCurrent ? 'bg-emerald-950/90' : 'bg-[#0d1f2d]/90 hover:bg-[#11293b]'
-                    }`}
-                    style={{ border: `1.5px solid ${borderColor}` }}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-extrabold text-white">{act.labelHe}</div>
-                      {act.promptHint && (
-                        <div className="text-[11px] text-slate-300/85 line-clamp-1 mt-0.5">
-                          {act.promptHint}
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
             </div>
-          )}
-        </div>
-
-        {/* FACE-SAFE BOTTOM CONTENT AREA */}
-        <div className="relative z-10 flex-1 flex flex-col justify-end px-3 pb-2 min-h-0 overflow-hidden">
+          ) : (
+            <>
           {/* STAGE 1: INTRO CAPSULE */}
           {!processStarted && (
-            <div className="w-full rounded-2xl bg-[#071726]/[0.84] border border-cyan-300/25 shadow-[0_14px_35px_rgba(0,0,0,0.6)] px-3.5 py-2.5 space-y-1 text-right backdrop-blur-md">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs sm:text-sm font-black text-white leading-snug truncate">
+            <div className="w-full rounded-2xl bg-[#071726]/[0.88] border border-cyan-300/25 shadow-[0_14px_35px_rgba(0,0,0,0.6)] px-3.5 py-2.5 space-y-1 text-right backdrop-blur-md">
+              <div className="flex items-start justify-between gap-2">
+                <h2 className="text-xs font-extrabold text-white leading-snug">
                   {action.labelHe}
                 </h2>
                 <button
@@ -2397,7 +3316,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                     }
                   }}
                   title={isMuted ? 'הפעל שמע' : 'השמע / השתק'}
-                  className="p-1.5 rounded-lg bg-slate-900/90 border border-cyan-400/25 text-cyan-300 hover:bg-slate-800 shrink-0 transition"
+                  className="p-1.5 rounded-lg bg-slate-900/90 border border-cyan-400/25 text-cyan-300 hover:bg-slate-800 shrink-0 transition cursor-pointer"
                 >
                   {isMuted ? (
                     <VolumeX className="w-3.5 h-3.5 text-amber-300" />
@@ -2406,7 +3325,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                   )}
                 </button>
               </div>
-              <p className="text-[11px] sm:text-xs text-slate-200 leading-relaxed line-clamp-3">
+              <p className="text-[11px] text-slate-200/90 leading-relaxed line-clamp-3">
                 {activeSegment?.spokenText || action.promptHint}
               </p>
             </div>
@@ -2417,7 +3336,8 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
             <div className="w-full rounded-2xl bg-[#071726]/[0.88] border border-cyan-300/35 shadow-[0_14px_35px_rgba(0,0,0,0.65)] px-4 py-4 text-center backdrop-blur-md flex items-center justify-center gap-2.5">
               <Loader2 className="w-4 h-4 animate-spin text-cyan-300 shrink-0" />
               <span className="text-xs sm:text-sm font-bold text-white">
-                {worker.identity.nameHe} מכין עבורך את התוצאה...
+                {worker.identity.nameHe}{' '}
+                {worker.identity.gender === 'female' ? 'מכינה' : 'מכין'} עבורך את התוצאה...
               </span>
             </div>
           )}
@@ -2462,10 +3382,17 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
               )}
 
               {kobyExecutionResult && (
-                <KobyLiveAssetCard
-                  result={kobyExecutionResult}
-                  displayRoute={worker.displayMode?.displayRoute}
-                  displayPageTitleHe={worker.displayMode?.displayPageTitleHe}
+                <WorkerDocumentResultCard
+                  tenantId={tenantId}
+                  worker={worker}
+                  titleHe={action.labelHe || 'תוצר פעולת משרד'}
+                  summaryHe={kobyExecutionResult.summaryHe || `${worker.identity.nameHe} השלים את הפעולה.`}
+                  markdownBody={buildMarkdownFromKobyResult(kobyExecutionResult)}
+                  clientName={overview?.clientName || tenantId}
+                  recipientPhone={overview?.ownerPhone}
+                  primaryUrl={kobyExecutionResult.formUrl || kobyExecutionResult.waMeTestUrl || kobyExecutionResult.createdAssets?.[0]?.liveUrl}
+                  primaryUrlLabel={kobyExecutionResult.formUrl ? 'פתח טופס לידים' : kobyExecutionResult.waMeTestUrl ? 'פתח בדיקת וואטסאפ' : 'פתח נכס חי'}
+                  isPreview={kobyExecutionResult.mode === 'preview'}
                   onReset={handleRestartProcess}
                   onActivateInOffice={() => {
                     const isOfficeBase = worker.commercial.agentId === 'office_base';
@@ -2491,21 +3418,135 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                   result={saritSprintResult}
                   onConfirmAndReturn={() => {
                     stopAudio();
-                    if (onBackToMainOffice) {
-                      onBackToMainOffice();
-                    } else {
-                      onBackToVideo();
-                    }
+                    onBackToVideo();
                   }}
                   onReset={handleRestartProcess}
                 />
               )}
 
+              {yonyHomeResult && (
+                <div
+                  dir="rtl"
+                  className="rounded-2xl bg-[#071c2b]/95 border border-cyan-400/50 p-4 space-y-3 shadow-2xl backdrop-blur-md"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-xs font-black">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>עמוד הבית החכם נוצר ונשמר!</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleRestartProcess}
+                      className="text-[11px] font-bold text-cyan-200 hover:text-white underline cursor-pointer"
+                    >
+                      התחל מחדש
+                    </button>
+                  </div>
+                  <div className="rounded-xl bg-slate-950/75 border border-white/10 p-3 space-y-1">
+                    <div className="text-sm font-black text-white">
+                      {yonyHomeResult.pageConfig.pageTitle}
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      מיקוד נבחר:{' '}
+                      {YONY_PRIMARY_FOCUS_OPTIONS.find((o) => o.value === yonyHomeFocus)?.label ||
+                        'מאוזן'}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={yonyHomeResult.publicUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>צפה בעמוד הבית</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pb = getCapability<PageBuilderContract>('page-builder');
+                        pb?.openPageBuilder?.(yonyHomeResult.pageId);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-white/15 transition cursor-pointer"
+                    >
+                      <span>ערוך בבונה האתרים</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {yonyViewsReport && (
+                <div
+                  dir="rtl"
+                  className="rounded-2xl bg-[#071c2b]/95 border border-emerald-400/50 p-4 space-y-3 shadow-2xl backdrop-blur-md"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-xs font-black">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>דוח צפיות וביצועי עמודים</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleRestartProcess}
+                      className="text-[11px] font-bold text-cyan-200 hover:text-white underline cursor-pointer"
+                    >
+                      שיחה חדשה
+                    </button>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-100 leading-relaxed font-medium">
+                    {yonyViewsReport.summaryHe}
+                  </p>
+                  <div className="rounded-xl bg-slate-950/75 border border-white/10 p-3 space-y-2 max-h-56 overflow-y-auto">
+                    {yonyViewsReport.pages.length === 0 ? (
+                      <div className="text-xs text-slate-400">לא נמצאו עמודים פעילים עדיין.</div>
+                    ) : (
+                      yonyViewsReport.pages.map((pg) => (
+                        <div
+                          key={pg.pageId}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-slate-900/80 border border-white/10 px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-white truncate">
+                              {pg.title}
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {pg.category} • /{pg.slug}
+                            </div>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/35 text-cyan-200 text-xs font-mono font-black shrink-0">
+                            {pg.views} צפיות
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+
               {workerLiveResult && (
-                <WorkerLiveAssetCard
-                  result={workerLiveResult}
-                  displayRoute={worker.displayMode?.displayRoute}
-                  displayPageTitleHe={worker.displayMode?.displayPageTitleHe}
+                <WorkerDocumentResultCard
+                  tenantId={tenantId}
+                  worker={worker}
+                  titleHe={action.labelHe || 'דוח ותוצר משרד'}
+                  summaryHe={workerLiveResult.summaryHe || `${worker.identity.nameHe} הכין עבורך את המסמך.`}
+                  markdownBody={buildMarkdownFromLiveResult(workerLiveResult)}
+                  clientName={overview?.clientName || tenantId}
+                  recipientPhone={overview?.ownerPhone}
+                  primaryUrl={
+                    workerLiveResult.paymentUrl ||
+                    workerLiveResult.whatsappShareUrl ||
+                    workerLiveResult.tripleBrandBook?.docFileUrl ||
+                    workerLiveResult.createdAssets?.[0]?.liveUrl
+                  }
+                  primaryUrlLabel={
+                    workerLiveResult.paymentUrl
+                      ? 'פתח קישור סליקה חי'
+                      : workerLiveResult.whatsappShareUrl
+                        ? 'שלח בוואטסאפ'
+                        : 'פתח נכס חי'
+                  }
+                  isPreview={workerLiveResult.mode === 'preview'}
                   onReset={handleRestartProcess}
                   onActivateInOffice={() => {
                     const isOfficeBase = worker.commercial.agentId === 'office_base';
@@ -2526,59 +3567,306 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                 />
               )}
 
-              {aiResult && !kobyExecutionResult && !workerLiveResult && (
-                <div className="rounded-2xl bg-[#06221e]/92 border border-emerald-400/55 p-4 space-y-2.5 shadow-2xl backdrop-blur-md">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-300">
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>מוכן עבורך</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleRestartProcess}
-                      className="text-[11px] text-cyan-200 underline"
-                    >
-                      התחל מחדש
-                    </button>
-                  </div>
-                  <div className="text-xs sm:text-sm text-slate-100 leading-relaxed whitespace-pre-line">
-                    {aiResult}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={handleCopyAiResult}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-cyan-200 border border-cyan-400/35 text-xs font-bold transition"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>{copiedAiResult ? 'הועתק!' : 'העתק'}</span>
-                    </button>
-                    {createdPageUrl && (
-                      <a
-                        href={createdPageUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>צפה בעמוד</span>
-                      </a>
+              {aiResult && !kobyExecutionResult && !workerLiveResult && (() => {
+                const cleanLines = aiResult
+                  .split(/\r?\n/)
+                  .map((l) =>
+                    l
+                      .replace(/^#{1,6}\s*/, '')
+                      .replace(/\*\*(.+?)\*\*/g, '$1')
+                      .replace(/__(.+?)__/g, '$1')
+                      .replace(/^[-*_]{3,}$/, '')
+                      .trim()
+                  )
+                  .filter(Boolean);
+                const shortSummary = cleanLines.slice(0, 2).join(' ');
+
+                const handleExportPdf = async (sendWhatsApp: boolean) => {
+                  if (pdfExporting) return;
+                  setPdfExporting(true);
+                  setPdfExportError(null);
+                  try {
+                    const res = await generateWorkerReportPdf({
+                      tenantId,
+                      workerId: worker.workerId,
+                      workerNameHe: worker.identity.nameHe,
+                      workerRoleHe: worker.identity.roleTitleHe,
+                      clientName: overview?.clientName || tenantId,
+                      titleHe: action.labelHe || 'מסמך תוצאות מחקר',
+                      markdownContent: aiResult,
+                      accentHex: worker.theme?.accentHex || '#fbbf24',
+                      recipientPhone: overview?.ownerPhone || undefined,
+                      sendWhatsApp,
+                    });
+                    setExportedPdfResult(res);
+                  } catch (err: any) {
+                    setPdfExportError(err?.message || 'שגיאה בהפקת ה-PDF');
+                  } finally {
+                    setPdfExporting(false);
+                  }
+                };
+
+                return (
+                  <div className="rounded-2xl bg-[#071824]/92 border border-emerald-400/45 p-3.5 space-y-2.5 shadow-2xl backdrop-blur-xl">
+                    {/* Compact Header + Short Human Summary (Keeps Worker Face Clear) */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-300">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>המסמך מוכן על השולחן</span>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowFullCleanText((v) => !v)}
+                          className="text-[11px] font-bold text-slate-300 hover:text-white cursor-pointer"
+                        >
+                          {showFullCleanText ? 'הסתר טקסט' : 'קרא תקציר'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExportedPdfResult(null);
+                            setPdfExportError(null);
+                            setShowFullCleanText(false);
+                            handleRestartProcess();
+                          }}
+                          className="text-[11px] text-cyan-200 underline cursor-pointer"
+                        >
+                          התחל מחדש
+                        </button>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-200 leading-relaxed line-clamp-2">
+                      {shortSummary}
+                    </p>
+
+                    {showFullCleanText && (
+                      <div className="max-h-44 overflow-y-auto rounded-xl bg-black/35 border border-white/10 p-2.5 text-xs text-slate-100 leading-relaxed whitespace-pre-line">
+                        {cleanLines.join('\n')}
+                      </div>
                     )}
-                    {createdPageId && (
+
+                    {/* Branded Document Artifact Actions (PDF + KosCloudStore + WhatsApp) */}
+                    <div className="rounded-xl bg-white/[0.04] border border-white/10 p-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-amber-400/15 border border-amber-300/40 flex items-center justify-center shrink-0">
+                          <FileText className="w-4 h-4 text-amber-300" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-white truncate">
+                            {action.labelHe || 'דוח משרד רשמי'}.pdf
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {exportedPdfResult
+                              ? `נשמר ב-KosCloud (${exportedPdfResult.pageCount} עמ׳)`
+                              : 'הפקה ושמירה בכספת KosCloud של הטננט'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {!exportedPdfResult ? (
+                          <button
+                            type="button"
+                            disabled={pdfExporting}
+                            onClick={() => handleExportPdf(false)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-black text-xs transition cursor-pointer"
+                          >
+                            {pdfExporting ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <FileText className="w-3.5 h-3.5" />
+                            )}
+                            <span>{pdfExporting ? 'מפיק PDF...' : 'הפק ושמור ב-KosCloud'}</span>
+                          </button>
+                        ) : (
+                          <>
+                            <a
+                              href={exportedPdfResult.pdfUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>פתח / הורד PDF</span>
+                            </a>
+                            <button
+                              type="button"
+                              disabled={pdfExporting}
+                              onClick={() => handleExportPdf(true)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-bold text-xs transition cursor-pointer"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>
+                                {exportedPdfResult.whatsappSent ? 'נשלח לוואטסאפ ✓' : 'שלח לוואטסאפ'}
+                              </span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {pdfExportError && (
+                      <div className="text-[11px] text-rose-300 font-semibold">{pdfExportError}</div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          const pb = getCapability<PageBuilderContract>('page-builder');
-                          pb?.openPageBuilder?.(createdPageId);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-white/15 transition"
+                        onClick={handleCopyAiResult}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-cyan-200 border border-cyan-400/35 text-xs font-bold transition cursor-pointer"
                       >
-                        <span>ערוך</span>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>{copiedAiResult ? 'הועתק!' : 'העתק טקסט'}</span>
                       </button>
+                      {createdPageUrl && (
+                        <a
+                          href={createdPageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>צפה בעמוד</span>
+                        </a>
+                      )}
+                      {createdPageId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const pb = getCapability<PageBuilderContract>('page-builder');
+                            pb?.openPageBuilder?.(createdPageId);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-white/15 transition cursor-pointer"
+                        >
+                          <span>ערוך</span>
+                        </button>
+                      )}
+                      {createdPageId && (
+                        <button
+                          type="button"
+                          disabled={attachingToHome || Boolean(attachHomeResult?.updated)}
+                          onClick={() => void handleAttachCreatedPageToHome()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-60 text-cyan-100 font-black text-xs border border-cyan-400/45 transition cursor-pointer"
+                        >
+                          {attachingToHome ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Layers className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {attachHomeResult?.updated
+                              ? 'צורף לעמוד הבית ✓'
+                              : attachingToHome
+                                ? 'מצרף לעמוד הבית...'
+                                : 'צרף לעמוד הבית'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* 5-Page Monthly Quota + Attach Error + Koby Upsell Card (Yoni only) */}
+                    {action.toolType === 'landing_page' && worker.workerId === 'yony_branding' && (
+                      <div className="space-y-2.5 pt-1 border-t border-white/10">
+                        {attachHomeError && (
+                          <div className="rounded-xl bg-amber-500/15 border border-amber-400/40 px-3 py-2 text-[11px] text-amber-100 flex items-center justify-between gap-2 flex-wrap">
+                            <span>{attachHomeError}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const homeAct = enrichYonyQuickActions(worker).find(
+                                  (a) => a.toolType === 'yony_home_page_funnel'
+                                );
+                                if (homeAct) onSelectAction(homeAct);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[10px] cursor-pointer"
+                            >
+                              צור עמוד בית עכשיו
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="rounded-xl bg-slate-950/70 border border-cyan-400/30 px-3 py-2 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-cyan-200">
+                            מכסת עמודים חודשית של יוני:
+                          </span>
+                          <span
+                            className={`text-xs font-black font-mono ${
+                              monthlyPagesUsed >= YONY_MONTHLY_PAGE_LIMIT
+                                ? 'text-amber-300'
+                                : 'text-emerald-300'
+                            }`}
+                          >
+                            {monthlyPagesUsed} / {YONY_MONTHLY_PAGE_LIMIT} עמודים החודש
+                          </span>
+                        </div>
+                        {monthlyPagesUsed >= YONY_MONTHLY_PAGE_LIMIT && (
+                          <div className="rounded-xl bg-amber-500/15 border border-amber-400/40 px-3 py-2 text-[11px] text-amber-100 font-semibold">
+                            הגעת למכסה החודשית של {YONY_MONTHLY_PAGE_LIMIT} עמודים החודש. ניתן להמתין לחידוש החודשי או לשדרג חבילה.
+                          </div>
+                        )}
+
+                        {/* Koby Upsell Card */}
+                        <div className="rounded-xl bg-gradient-to-l from-slate-950/90 to-emerald-950/60 border border-emerald-400/35 p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-emerald-300">
+                              רוצה למנף את הלידים מהעמוד אוטומטית?
+                            </span>
+                            <span className="text-[10px] font-bold text-emerald-200/90 bg-emerald-500/15 px-2 py-0.5 rounded-full border border-emerald-400/30">
+                              התראות לידים לוואטסאפ שלך כבר פעילות!
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenCeremony({
+                                  kind: 'agent',
+                                  itemId: 'crm_agent',
+                                  titleHe: 'קובי — חיבור טפסים ואוטומציות וואטסאפ',
+                                  amountILS: 100,
+                                  highlightsHe: [
+                                    'חיבור טפסים ל-CRM ותגובה אוטומטית',
+                                    'אוטומציות וואטסאפ מתקדמות ללידים',
+                                  ],
+                                })
+                              }
+                              className="rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-emerald-400/35 p-2.5 text-right space-y-0.5 transition cursor-pointer"
+                            >
+                              <div className="text-xs font-black text-emerald-300">100 ₪/חודש</div>
+                              <div className="text-[11px] text-slate-200 font-semibold">
+                                חיבור טפסים ואוטומציות וואטסאפ
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenCeremony({
+                                  kind: 'agent',
+                                  itemId: 'crm_agent',
+                                  titleHe: 'קובי — מספר וואטסאפ אישי + בוט שירות לקוחות',
+                                  amountILS: 300,
+                                  highlightsHe: [
+                                    'מספר וואטסאפ עסקי אישי ייעודי',
+                                    'בוט שירות לקוחות וסגירת פגישות 24/7',
+                                  ],
+                                })
+                              }
+                              className="rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-amber-400/45 p-2.5 text-right space-y-0.5 transition cursor-pointer"
+                            >
+                              <div className="text-xs font-black text-amber-300">300 ₪/חודש</div>
+                              <div className="text-[11px] text-slate-200 font-semibold">
+                                מספר וואטסאפ אישי + בוט שירות לקוחות
+                              </div>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
                     )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
           )}
 
@@ -2780,7 +4068,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                       className="w-full text-right rounded-xl px-3.5 py-2.5 bg-slate-900/90 hover:bg-cyan-500/20 border border-cyan-400/35 hover:border-cyan-300 transition"
                     >
                       <div className="text-xs font-black text-white">
-                        {b.titleHe} • ₪{b.monthlyPriceILS}
+                        {b.titleHe} • <span dir="ltr" className="inline-block">{b.monthlyPriceILS} ₪</span>
                       </div>
                       {b.subtitleHe && (
                         <div className="text-[11px] text-slate-300 mt-0.5">{b.subtitleHe}</div>
@@ -2792,244 +4080,370 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
             </div>
           )}
 
-          {/* STAGE 2: SINGLE-QUESTION CAPSULE (STRICTLY ONE QUESTION PER STEP) */}
+          {/* STAGE 2: UNIFIED SINGLE-QUESTION MODULE (ROWS ONLY + LIGHT GLASS + INTEGRATED CAPSULE) */}
           {processStarted &&
             !runningAi &&
             !submittingLead &&
             !hasResult &&
             currentStepConfig && (
-              <div className="w-full rounded-2xl bg-[#071726]/[0.86] border border-cyan-300/30 shadow-[0_14px_35px_rgba(0,0,0,0.65)] px-4 py-3.5 space-y-3 text-right backdrop-blur-md">
-                {/* Minimal Top Row: Back arrow + Step Counter */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-cyan-300/90">
-                      שלב {currentStepConfig.stepNumber} מתוך {currentStepConfig.totalSteps}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleStepBack}
-                      title="חזרה לשלב הקודם"
-                      className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white transition"
-                    >
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+              <div className="w-full my-auto max-h-full rounded-2xl bg-[#071726]/[0.58] border border-cyan-300/30 shadow-[0_14px_38px_rgba(0,0,0,0.45)] text-right backdrop-blur-md flex flex-col overflow-hidden">
+                {/* Scrollable Question + Row Options Area */}
+                <div className="px-4 pt-3.5 pb-3 space-y-3 overflow-y-auto min-h-0 flex-1">
+                  {/* Minimal Top Row: Back arrow + Step Counter + Progress */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-cyan-200">
+                        שלב {currentStepConfig.stepNumber} מתוך {currentStepConfig.totalSteps}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleStepBack}
+                        title="חזרה לשלב הקודם"
+                        className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-100 hover:text-white transition cursor-pointer"
+                      >
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-l from-cyan-400 to-emerald-400 transition-all duration-300"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.round(
+                              (currentStepConfig.stepNumber /
+                                Math.max(1, currentStepConfig.totalSteps)) *
+                                100
+                            )
+                          )}%`,
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div className="w-full h-1 rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-l from-cyan-400 to-emerald-400 transition-all duration-300"
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.round((currentStepConfig.stepNumber / Math.max(1, currentStepConfig.totalSteps)) * 100)
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                </div>
 
-                {/* The Single Question */}
-                <div className="space-y-1">
-                  <h2 className="text-sm sm:text-base font-black text-white leading-snug">
-                    {currentStepConfig.questionHe}
-                  </h2>
-                  {currentStepConfig.subtitleHe && (
-                    <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed">
-                      {currentStepConfig.subtitleHe}
-                    </p>
+                  {/* The Single Question */}
+                  <div className="space-y-1">
+                    <h2 className="text-sm sm:text-base font-black text-white leading-snug drop-shadow-sm">
+                      {currentStepConfig.questionHe}
+                    </h2>
+                    {currentStepConfig.subtitleHe && (
+                      <p className="text-[11px] sm:text-xs text-slate-200/90 leading-relaxed">
+                        {currentStepConfig.subtitleHe}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Selectable Choice Rows (ALWAYS 1-column horizontal rows across all workers & processes) */}
+                  {currentStepConfig.options && currentStepConfig.options.length > 0 && (
+                    <div className="flex flex-col gap-2">
+                      {currentStepConfig.options.map((opt, optIdx) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => currentStepConfig.onSelectOption?.(opt.value)}
+                          className="group w-full rounded-xl px-3.5 py-2.5 bg-[#071726]/[0.48] hover:bg-cyan-500/20 border border-cyan-300/25 hover:border-cyan-300/75 text-white text-right transition-all cursor-pointer flex items-center justify-between gap-2.5"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <span className="w-6 h-6 rounded-lg bg-cyan-400/15 border border-cyan-300/35 text-cyan-200 text-[11px] font-black flex items-center justify-center shrink-0 group-hover:bg-cyan-400 group-hover:text-slate-950 transition-colors">
+                              {optIdx + 1}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs sm:text-[13px] font-extrabold leading-snug text-white group-hover:text-cyan-100">
+                                {opt.label}
+                              </div>
+                              {opt.subtitle && (
+                                <div className="text-[10px] sm:text-[11px] font-normal text-slate-200/80 mt-0.5 leading-snug">
+                                  {opt.subtitle}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <span className="text-cyan-300/75 group-hover:text-cyan-200 text-xs font-black shrink-0">
+                            ◀
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Smart Live Autocomplete Rows (Synced with Tenant DB & KosCloud — unified glass rows) */}
+                  {currentStepConfig.capsuleSuggestions &&
+                    currentStepConfig.capsuleSuggestions.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] font-black text-cyan-200/90 px-0.5">
+                          <span>
+                            {currentStepConfig.capsuleHeaderHe ||
+                              `הצעות מהמערכת (${filteredCapsuleSuggestions.length})`}
+                          </span>
+                          <span className="text-slate-300/80 font-semibold">בחר או סנן למטה</span>
+                        </div>
+                        <div className="flex flex-col gap-1.5 max-h-[28dvh] overflow-y-auto pl-0.5">
+                          {filteredCapsuleSuggestions.length > 0 ? (
+                            filteredCapsuleSuggestions.map((item) => {
+                              const badgeCls =
+                                item.badgeTone === 'emerald'
+                                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35'
+                                  : item.badgeTone === 'amber'
+                                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/35'
+                                    : item.badgeTone === 'purple'
+                                      ? 'bg-purple-500/20 text-purple-200 border-purple-400/35'
+                                      : 'bg-cyan-500/20 text-cyan-200 border-cyan-400/35';
+                              return (
+                                <button
+                                  key={`${item.kind || 's'}_${item.value}`}
+                                  type="button"
+                                  onClick={() => {
+                                    stopVoiceRecognition();
+                                    setCapsuleInput(item.value);
+                                    if (currentStepConfig.onSelectOption) {
+                                      currentStepConfig.onSelectOption(item.value);
+                                    } else if (currentStepConfig.onSubmitText) {
+                                      currentStepConfig.onSubmitText(item.value);
+                                    }
+                                  }}
+                                  className="group w-full rounded-xl px-3 py-2 bg-[#071726]/[0.48] hover:bg-cyan-500/20 border border-cyan-300/25 hover:border-cyan-300/75 text-right transition flex items-center justify-between gap-2.5 cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                    {item.thumbnailUrl && (
+                                      <img
+                                        src={item.thumbnailUrl}
+                                        alt={item.label}
+                                        onError={(e) => {
+                                          e.currentTarget.style.display = 'none';
+                                        }}
+                                        className="w-8 h-8 rounded-lg object-cover border border-white/15 shrink-0"
+                                      />
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-xs font-extrabold text-white group-hover:text-cyan-100 truncate">
+                                        {item.label}
+                                      </div>
+                                      {item.subtitle && (
+                                        <div
+                                          dir={item.subtitle.startsWith('/') ? 'ltr' : undefined}
+                                          className={`text-[10px] text-slate-300/85 truncate ${
+                                            item.subtitle.startsWith('/') ? 'text-right' : ''
+                                          }`}
+                                        >
+                                          {item.subtitle}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {item.badge && (
+                                      <span
+                                        className={`px-2 py-0.5 rounded-full text-[9px] font-black border ${badgeCls}`}
+                                      >
+                                        {item.badge}
+                                      </span>
+                                    )}
+                                    <span className="text-cyan-300/75 group-hover:text-cyan-200 text-[10px] font-black">
+                                      ◀
+                                    </span>
+                                  </div>
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <div className="rounded-xl px-3 py-2 bg-[#071726]/[0.45] border border-cyan-300/20 text-[11px] text-slate-200 text-right">
+                              אין התאמה קיימת — לחץ שלח כדי להשתמש ב-
+                              <span className="font-bold text-cyan-200">
+                                "{capsuleInput.trim()}"
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Optional Invoice Photo / PDF Scan via Gemini (for Expenses Tracker) */}
+                  {currentStepConfig.onUploadInvoiceFile && (
+                    <div className="space-y-1.5">
+                      <label className="w-full rounded-xl px-3 py-2.5 bg-amber-400/12 hover:bg-amber-400/20 border border-amber-300/45 text-center transition cursor-pointer flex items-center justify-center gap-2">
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf,.pdf"
+                          className="hidden"
+                          disabled={scanningInvoiceImage}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) currentStepConfig.onUploadInvoiceFile?.(file);
+                            e.target.value = '';
+                          }}
+                        />
+                        {scanningInvoiceImage ? (
+                          <>
+                            <Loader2 className="w-4 h-4 text-amber-300 animate-spin" />
+                            <span className="text-xs font-bold text-amber-200">
+                              שרית סורקת את החשבונית בג׳מיני...
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Upload className="w-4 h-4 text-amber-300" />
+                            <span className="text-xs font-bold text-amber-100">
+                              העלה חשבונית (PDF או תמונה) לסריקה חכמה
+                            </span>
+                          </>
+                        )}
+                      </label>
+                      {invoiceScanError && (
+                        <p className="text-[11px] text-rose-300 text-center">{invoiceScanError}</p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Check Image Upload + AI Extraction */}
+                  {currentStepConfig.inputMode === 'check_upload' && (
+                    <div className="space-y-2.5">
+                      <label className="w-full rounded-xl px-4 py-4 bg-[#071726]/[0.55] hover:bg-cyan-500/20 border-2 border-dashed border-cyan-300/45 hover:border-cyan-300 text-center transition cursor-pointer flex flex-col items-center justify-center gap-2">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          disabled={scanningCheckImage}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              currentStepConfig.onUploadCheckFile?.(file);
+                            }
+                            e.target.value = '';
+                          }}
+                        />
+                        {scanningCheckImage ? (
+                          <>
+                            <Loader2 className="w-6 h-6 text-cyan-300 animate-spin" />
+                            <span className="text-xs font-black text-cyan-200">
+                              שרית סורקת ומחלצת את פרטי הצ׳ק ב-AI...
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Upload className="w-6 h-6 text-cyan-300" />
+                            <span className="text-xs sm:text-sm font-black text-white">
+                              העלה / צלם תמונת צ׳ק לזיהוי אוטומטי ב-AI
+                            </span>
+                            <span className="text-[10px] text-slate-300">
+                              מספר צ׳ק, בנק, סניף, חשבון, סכום ותאריך ימולאו אוטומטית ויישמרו בלקוח
+                            </span>
+                          </>
+                        )}
+                      </label>
+                      {checkScanStatusHe && (
+                        <p className="text-[11px] font-bold text-emerald-300 text-center">
+                          {checkScanStatusHe}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Confirm / Summary View (for proposal/entry steps) */}
+                  {currentStepConfig.inputMode === 'confirm' && (
+                    <div className="space-y-2.5">
+                      {currentStepConfig.summaryPairs &&
+                        currentStepConfig.summaryPairs.length > 0 && (
+                          <div className="rounded-xl bg-[#071726]/[0.48] border border-cyan-300/20 p-2.5 space-y-1 text-[11px] max-h-28 overflow-y-auto">
+                            {currentStepConfig.summaryPairs.map((p, idx) => (
+                              <div key={idx} className="flex justify-between gap-2">
+                                <span className="text-slate-300 truncate max-w-[55%]">
+                                  {p.label}:
+                                </span>
+                                <span className="text-white font-bold text-left">{p.value}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      {currentStepConfig.showCheckReminder && (
+                        <label className="flex items-center gap-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 px-3 py-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(currentStepConfig.checkReminderChecked)}
+                            onChange={(e) =>
+                              currentStepConfig.onToggleCheckReminder?.(e.target.checked)
+                            }
+                            className="w-4 h-4 rounded border-amber-300 text-amber-400 focus:ring-amber-400 shrink-0"
+                          />
+                          <span className="text-[11px] sm:text-xs font-bold text-amber-100">
+                            הזכר לי על הפקדת הצ׳ק (שמירת תזכורת במערכת)
+                          </span>
+                        </label>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => currentStepConfig.onConfirm?.()}
+                        className="w-full py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs sm:text-sm transition cursor-pointer"
+                      >
+                        {currentStepConfig.ctaLabel || 'המשך'}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Optional Skip Link */}
+                  {currentStepConfig.optional && currentStepConfig.onSkip && (
+                    <div className="flex justify-end pt-0.5">
+                      <button
+                        type="button"
+                        onClick={currentStepConfig.onSkip}
+                        className="text-[11px] font-bold text-slate-200 hover:text-cyan-200 underline transition cursor-pointer"
+                      >
+                        {currentStepConfig.skipLabel || 'דלג'}
+                      </button>
+                    </div>
                   )}
                 </div>
 
-                {/* Selectable Choice Cards (כרטסיות לבחירה) */}
-                {currentStepConfig.options && currentStepConfig.options.length > 0 && (
-                  <div
-                    className={`grid gap-2 max-h-[38dvh] overflow-y-auto pl-0.5 ${
-                      currentStepConfig.options.length === 2 ||
-                      currentStepConfig.options.length === 4
-                        ? 'grid-cols-2'
-                        : 'grid-cols-1'
-                    }`}
-                  >
-                    {currentStepConfig.options.map((opt, optIdx) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => currentStepConfig.onSelectOption?.(opt.value)}
-                        className="group rounded-2xl px-3.5 py-3 bg-gradient-to-l from-slate-900/95 to-slate-950/90 hover:from-cyan-950/80 hover:to-slate-900/95 border border-cyan-400/30 hover:border-cyan-300/80 shadow-[0_6px_18px_rgba(0,0,0,0.35)] text-white text-right transition-all cursor-pointer flex items-center justify-between gap-2.5"
-                      >
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <span className="w-6 h-6 rounded-lg bg-cyan-500/15 border border-cyan-400/35 text-cyan-300 text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-cyan-400 group-hover:text-slate-950 transition-colors">
-                            {optIdx + 1}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="text-xs sm:text-[13px] font-black leading-snug text-white group-hover:text-cyan-100">
-                              {opt.label}
-                            </div>
-                            {opt.subtitle && (
-                              <div className="text-[10px] sm:text-[11px] font-normal text-slate-300/90 mt-0.5 leading-snug">
-                                {opt.subtitle}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        <span className="text-cyan-300/70 group-hover:text-cyan-200 text-xs font-black shrink-0">
-                          ◀
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {/* Confirm / Summary View (for proposal/entry steps) */}
-                {currentStepConfig.inputMode === 'confirm' && (
-                  <div className="space-y-2.5">
-                    {currentStepConfig.summaryPairs && currentStepConfig.summaryPairs.length > 0 && (
-                      <div className="rounded-xl bg-slate-950/75 border border-white/10 p-2.5 space-y-1 text-[11px] max-h-28 overflow-y-auto">
-                        {currentStepConfig.summaryPairs.map((p, idx) => (
-                          <div key={idx} className="flex justify-between gap-2">
-                            <span className="text-slate-400 truncate max-w-[55%]">{p.label}:</span>
-                            <span className="text-white font-bold text-left">{p.value}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => currentStepConfig.onConfirm?.()}
-                      className="w-full py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs sm:text-sm transition cursor-pointer"
-                    >
-                      {currentStepConfig.ctaLabel || 'המשך'}
-                    </button>
-                  </div>
-                )}
-
-                {/* Optional Skip Link */}
-                {currentStepConfig.optional && currentStepConfig.onSkip && (
-                  <div className="flex justify-end pt-0.5">
-                    <button
-                      type="button"
-                      onClick={currentStepConfig.onSkip}
-                      className="text-[11px] font-bold text-slate-300 hover:text-cyan-200 underline transition cursor-pointer"
-                    >
-                      {currentStepConfig.skipLabel || 'דלג'}
-                    </button>
-                  </div>
+                {/* Integrated Open Voice + Text Capsule (Shared Dumb Component) */}
+                {Boolean(currentStepConfig.onSubmitText) && (
+                  <WorkerVoiceTextCapsule
+                    value={capsuleInput}
+                    onChange={setCapsuleInput}
+                    onSubmit={handleCapsuleSubmit}
+                    isListening={isListening}
+                    onToggleListening={() => {
+                      if (isListening) {
+                        stopVoiceRecognition();
+                      } else {
+                        startVoiceRecognition();
+                      }
+                    }}
+                    inputType={currentStepConfig.inputMode === 'number' ? 'number' : 'text'}
+                    inputMode={currentStepConfig.inputMode === 'number' ? 'decimal' : 'text'}
+                    placeholderHe={currentStepConfig.placeholderHe || 'דבר או הקלד תשובה...'}
+                    optional={Boolean(currentStepConfig.optional)}
+                    inputRef={capsuleInputRef}
+                  />
                 )}
               </div>
             )}
+            </>
+          )}
         </div>
 
-        {/* BOTTOM GLOWING MIC + EXPANDABLE TEXT CAPSULE */}
-        {!saritSprintResult && (
-        <div className="relative z-20 px-4 pb-5 pt-1 flex flex-col items-center shrink-0">
-          {!processStarted ? (
-            /* Stage 1 Mic CTA */
+        {/* STAGE 1 BOTTOM PROPORTIONAL MIC CTA (Hidden in Intro Video mode) */}
+        {!processStarted && !saritSprintResult && !isIntroAction && (
+          <div className="relative z-20 px-4 pb-4 pt-1 flex flex-col items-center shrink-0">
             <button
               type="button"
               onClick={() => {
                 stopAudio();
                 setProcessStarted(true);
               }}
-              className="group flex flex-col items-center focus:outline-none cursor-pointer"
+              className="group inline-flex items-center gap-2.5 pl-5 pr-2 py-1.5 rounded-full bg-[#0a1826]/92 hover:bg-[#0e2236] border border-cyan-400/35 hover:border-cyan-300/70 text-[#58c4ea] shadow-[0_12px_28px_rgba(6,24,42,0.65)] transition-all cursor-pointer"
             >
-              <div className="relative z-10 w-[74px] h-[74px] -mb-3 rounded-full shadow-[0_12px_28px_rgba(6,24,42,0.65)] transition-transform duration-200 group-hover:scale-105">
+              <span className="w-9 h-9 rounded-full overflow-hidden shrink-0 bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
                 <img
                   src="/kosworkers/mic.png"
                   alt="התחלת תהליך"
-                  className="w-full h-full object-contain rounded-full"
+                  className="w-full h-full object-contain"
                 />
-              </div>
-              <div className="px-7 py-2 rounded-full bg-[#0e1a24]/95 border border-cyan-400/30 text-[#58c4ea] text-sm sm:text-base font-semibold shadow-2xl group-hover:border-cyan-300/70 transition">
+              </span>
+              <span className="text-xs sm:text-sm font-bold tracking-wide">
                 להתחלת התהליך לחץ כאן
-              </div>
+              </span>
             </button>
-          ) : !runningAi &&
-            !submittingLead &&
-            !hasResult &&
-            currentStepConfig &&
-            Boolean(currentStepConfig.onSubmitText) ? (
-            /* Stage 2 Mic that opens the Text Capsule for the active single question */
-            !voiceCapsuleOpen ? (
-              <button
-                type="button"
-                onClick={handleOpenMicCapsule}
-                className="group flex flex-col items-center focus:outline-none cursor-pointer"
-              >
-                <div className="relative z-10 w-[74px] h-[74px] -mb-3 rounded-full shadow-[0_12px_28px_rgba(6,24,42,0.65)] transition-transform duration-200 group-hover:scale-105">
-                  <img
-                    src="/kosworkers/mic.png"
-                    alt="פתח מיקרופון וכתיבה"
-                    className="w-full h-full object-contain rounded-full"
-                  />
-                </div>
-                <div className="px-7 py-2 rounded-full bg-[#0e1a24]/95 border border-cyan-400/30 text-[#58c4ea] text-xs sm:text-sm font-semibold shadow-2xl group-hover:border-cyan-300/70 transition">
-                  לחץ לדבר או להקליד תשובה
-                </div>
-              </button>
-            ) : (
-              <form
-                onSubmit={handleCapsuleSubmit}
-                className="w-full max-w-[400px] rounded-2xl bg-[#0b1824]/95 border border-cyan-400/45 backdrop-blur-xl px-3 py-2 shadow-2xl flex items-center gap-2"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isListening) {
-                      stopVoiceRecognition();
-                    } else {
-                      startVoiceRecognition();
-                    }
-                  }}
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
-                    isListening
-                      ? 'bg-cyan-500/25 ring-2 ring-cyan-400 animate-pulse'
-                      : 'bg-slate-800 hover:bg-slate-700'
-                  }`}
-                  title={isListening ? 'עצור הקלטה' : 'הפעל מיקרופון'}
-                >
-                  <img
-                    src="/kosworkers/mic-nobg.png"
-                    alt="מיקרופון פעיל"
-                    className="w-6 h-6 object-contain"
-                  />
-                </button>
-                <input
-                  ref={capsuleInputRef}
-                  type={currentStepConfig.inputMode === 'number' ? 'number' : 'text'}
-                  inputMode={currentStepConfig.inputMode === 'number' ? 'decimal' : 'text'}
-                  value={capsuleInput}
-                  onChange={(e) => setCapsuleInput(e.target.value)}
-                  placeholder={
-                    isListening
-                      ? 'מקשיב לך בעברית...'
-                      : currentStepConfig.placeholderHe || 'דבר או הקלד תשובה...'
-                  }
-                  className="flex-1 bg-transparent border-0 focus:outline-none text-sm text-white placeholder:text-slate-400 min-w-0 select-text"
-                />
-                <button
-                  type="submit"
-                  disabled={!capsuleInput.trim() && !currentStepConfig.optional}
-                  className="p-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 transition disabled:opacity-40 shrink-0 cursor-pointer"
-                  title="המשך"
-                >
-                  <Send className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopVoiceRecognition();
-                    setVoiceCapsuleOpen(false);
-                  }}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-white shrink-0 cursor-pointer"
-                  title="סגור"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </form>
-            )
-          ) : (
-            <div className="h-2" />
-          )}
-        </div>
+          </div>
         )}
       </div>
     </section>

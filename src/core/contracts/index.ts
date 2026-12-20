@@ -555,6 +555,11 @@ export interface TenantRecord {
   grantableModules?: string[];
   maxSubTenants?: number;
   useMasterKesherBilling?: boolean;
+  nickname?: string;
+  companyName?: string;
+  gender?: 'male' | 'female';
+  onboardingMode?: 'yony_intro_login' | string;
+  freeGrantMonthlyILS?: number;
 }
 
 export interface SubdomainTenantContactContract {
@@ -2466,6 +2471,12 @@ export type WorkerAgentKey =
   | 'product_agent'
   | 'projects_agent';
 
+export type WorkerPersonaStyle =
+  | 'executive_brass'
+  | 'modern_tech'
+  | 'warm_studio'
+  | 'minimal_editorial';
+
 export interface WorkerThemeDTO {
   primaryHex: string;
   secondaryHex: string;
@@ -2475,6 +2486,9 @@ export interface WorkerThemeDTO {
   textOnAccentHex: string;
   glowRgba: string;
   scrimCss: string;
+  personaStyle?: WorkerPersonaStyle;
+  voicePitch?: number;
+  voiceRate?: number;
 }
 
 export interface WorkerQuickActionDTO {

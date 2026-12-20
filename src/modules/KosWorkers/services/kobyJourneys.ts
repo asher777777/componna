@@ -4,15 +4,41 @@ export interface KobyTenantPageSummary {
   slug?: string;
 }
 
+export interface KobyTenantMediaSummary {
+  id: string;
+  name: string;
+  type: string;
+  url: string;
+  thumbnailUrl?: string;
+}
+
+export interface KobyTenantGroupSummary {
+  id: string;
+  name: string;
+  count?: number;
+}
+
 export interface KobyTenantAssets {
   dnaCompanyName: string;
   dnaNiche: string;
   dnaServices: string[];
   dnaAudiences: string[];
   pages: KobyTenantPageSummary[];
-  crmGroupNames?: string[];
+  crmGroups: KobyTenantGroupSummary[];
+  mediaItems: KobyTenantMediaSummary[];
+  existingTriggers: string[];
   crmGroupsCount: number;
   formsCount: number;
+}
+
+export interface CapsuleSuggestionItem {
+  value: string;
+  label: string;
+  subtitle?: string;
+  badge?: string;
+  badgeTone?: 'cyan' | 'emerald' | 'amber' | 'purple';
+  thumbnailUrl?: string;
+  kind?: 'page' | 'service' | 'group' | 'media' | 'trigger' | 'audience' | 'general';
 }
 
 export interface KobyJourneyOption {
@@ -30,6 +56,9 @@ export interface KobyJourneyStepDefinition {
   inputMode: 'choice_or_text' | 'text';
   placeholderHe: string;
   options?: KobyJourneyOption[];
+  capsuleSuggestions?: CapsuleSuggestionItem[];
+  capsuleHeaderHe?: string;
+  autoOpenCapsule?: boolean;
   optional?: boolean;
   skipLabel?: string;
   isFinal?: boolean;
@@ -42,6 +71,7 @@ export interface KobyJourneyAnswers {
   waLinkedAsset?: string;
   waBotStyle?: string;
   waEndOutcome?: string;
+  waMediaUrl?: string;
   waTrigger?: string;
   waCustomNiche?: string;
 
@@ -56,42 +86,116 @@ export interface KobyJourneyAnswers {
   communityType?: string;
   communityGoal?: string;
   communityContentStyle?: string;
+  communityMediaUrl?: string;
   communityCadence?: string;
 }
 
-function buildLinkedAssetOptions(assets: KobyTenantAssets): KobyJourneyOption[] {
-  const opts: KobyJourneyOption[] = [];
+function buildLinkedAssetSuggestions(assets: KobyTenantAssets): CapsuleSuggestionItem[] {
+  const items: CapsuleSuggestionItem[] = [];
 
-  for (const page of assets.pages.slice(0, 12)) {
+  for (const page of assets.pages.slice(0, 15)) {
     if (!page.title) continue;
-    opts.push({
+    items.push({
       value: `עמוד: ${page.title}${page.slug ? ` (/${page.slug})` : ''}`,
       label: page.title,
-      subtitle: page.slug ? `עמוד באתר · /${page.slug}` : 'עמוד נחיתה קיים',
+      subtitle: page.slug ? `/${page.slug}` : 'עמוד באתר',
+      badge: 'עמוד',
+      badgeTone: 'cyan',
+      kind: 'page',
     });
   }
 
-  for (const srv of assets.dnaServices.slice(0, 4)) {
+  for (const srv of assets.dnaServices.slice(0, 6)) {
     if (!srv) continue;
-    if (opts.some((o) => o.label.includes(srv))) continue;
-    opts.push({
+    if (items.some((o) => o.label === srv)) continue;
+    items.push({
       value: `שירות: ${srv}`,
       label: srv,
-      subtitle: 'שירות מתוך ה-DNA של העסק',
+      subtitle: 'מתוך ה-Brand DNA שלך',
+      badge: 'DNA',
+      badgeTone: 'emerald',
+      kind: 'service',
     });
   }
 
-  opts.push({
+  items.push({
     value: 'כללי לכל העסק',
     label: 'כללי — לכל העסק',
     subtitle: 'ללא חיבור לעמוד בודד',
+    badge: 'כללי',
+    badgeTone: 'purple',
+    kind: 'general',
   });
 
-  return opts;
+  return items;
+}
+
+function buildKosCloudMediaSuggestions(assets: KobyTenantAssets): CapsuleSuggestionItem[] {
+  return assets.mediaItems.slice(0, 12).map((m) => {
+    const typeHe =
+      m.type === 'video'
+        ? 'וידאו'
+        : m.type === 'pdf' || m.type === 'document'
+          ? 'PDF'
+          : m.type === 'audio'
+            ? 'אודיו'
+            : 'תמונה';
+    return {
+      value: `${m.name} (${m.url})`,
+      label: m.name,
+      subtitle: 'קובץ מתוך KosCloud',
+      badge: typeHe,
+      badgeTone: m.type === 'video' ? 'purple' : m.type === 'pdf' ? 'amber' : 'cyan',
+      thumbnailUrl: m.thumbnailUrl || (m.type === 'image' ? m.url : undefined),
+      kind: 'media',
+    };
+  });
+}
+
+function buildCrmGroupSuggestions(assets: KobyTenantAssets): CapsuleSuggestionItem[] {
+  return assets.crmGroups.slice(0, 12).map((g) => ({
+    value: `קבוצת CRM: ${g.name}`,
+    label: g.name,
+    subtitle: typeof g.count === 'number' ? `${g.count} אנשי קשר בקבוצה` : 'קבוצת CRM קיימת',
+    badge: 'CRM',
+    badgeTone: 'emerald',
+    kind: 'group',
+  }));
+}
+
+function buildTriggerSuggestions(assets: KobyTenantAssets): CapsuleSuggestionItem[] {
+  const existingSet = new Set(assets.existingTriggers.map((k) => k.trim().toLowerCase()));
+  const items: CapsuleSuggestionItem[] = [];
+
+  for (const kw of ['פרטים', 'מחירון', 'תור', 'VIP', 'הצעה']) {
+    const isTaken = existingSet.has(kw.toLowerCase());
+    items.push({
+      value: kw,
+      label: kw,
+      subtitle: isTaken ? 'מילת טריגר פעילה כרגע (בחירה תשדרג אותה)' : 'מילת טריגר פנויה ומומלצת',
+      badge: isTaken ? 'תפוס' : 'פנוי',
+      badgeTone: isTaken ? 'amber' : 'emerald',
+      kind: 'trigger',
+    });
+  }
+
+  for (const kw of assets.existingTriggers.slice(0, 6)) {
+    if (!kw || items.some((i) => i.label.toLowerCase() === kw.toLowerCase())) continue;
+    items.push({
+      value: kw,
+      label: kw,
+      subtitle: 'טריגר קיים במשרד שלך (שדרוג)',
+      badge: 'קיים',
+      badgeTone: 'amber',
+      kind: 'trigger',
+    });
+  }
+
+  return items;
 }
 
 // =============================================================================
-// 1. WHATSAPP AUTOMATION JOURNEY (6 Focused Steps)
+// 1. WHATSAPP AUTOMATION JOURNEY (Smart Capsule Autocomplete + Guided Steps)
 // =============================================================================
 
 export function getKobyWhatsappStep(
@@ -100,6 +204,9 @@ export function getKobyWhatsappStep(
 ): KobyJourneyStepDefinition {
   const hasDna = Boolean(assets.dnaCompanyName || assets.dnaNiche);
   const dnaTag = assets.dnaCompanyName ? `מחובר ל-DNA של ${assets.dnaCompanyName}` : undefined;
+  const linkedSuggestions = buildLinkedAssetSuggestions(assets);
+  const mediaSuggestions = buildKosCloudMediaSuggestions(assets);
+  const triggerSuggestions = buildTriggerSuggestions(assets);
 
   const steps: Array<Omit<KobyJourneyStepDefinition, 'stepNumber' | 'totalSteps'>> = [
     {
@@ -151,13 +258,12 @@ export function getKobyWhatsappStep(
     {
       id: 'waLinkedAsset',
       questionHe: 'לאיזה עמוד, שירות או מוצר לחבר את האוטומציה?',
-      subtitleHe:
-        assets.pages.length > 0
-          ? 'זיהיתי עמודים ושירותים קיימים במשרד שלך — בחר או אמור שם עמוד'
-          : 'אפשר לבחור מהשירותים שלך או להקליד שם עמוד ספציפי',
-      inputMode: 'choice_or_text',
-      placeholderHe: 'למשל: עמוד נחיתה למבצע / שם שירות...',
-      options: buildLinkedAssetOptions(assets),
+      subtitleHe: 'בחר ישירות מתוך הרשימה בקפסולה למטה או הקלד לחיפוש',
+      inputMode: 'text',
+      placeholderHe: 'חפש עמוד באתר, שירות מה-DNA או כתוב חופשי...',
+      capsuleSuggestions: linkedSuggestions,
+      capsuleHeaderHe: `הנכסים והעמודים שלך (${linkedSuggestions.length})`,
+      autoOpenCapsule: true,
     },
     {
       id: 'waBotStyle',
@@ -200,6 +306,22 @@ export function getKobyWhatsappStep(
         { value: 'הצטרפות לקהילה או קבוצת VIP', label: 'כניסה לקהילה / קבוצת VIP' },
       ],
     },
+    ...(mediaSuggestions.length > 0
+      ? [
+          {
+            id: 'waMediaUrl',
+            questionHe: 'לצרף תמונה, סרטון או קובץ מ-KosCloud להודעת הפתיחה?',
+            subtitleHe: 'בחר קובץ מהענן שלך בקפסולה למטה או לחץ דלג להודעת טקסט בלבד',
+            inputMode: 'text' as const,
+            placeholderHe: 'חפש קובץ ב-KosCloud...',
+            capsuleSuggestions: mediaSuggestions,
+            capsuleHeaderHe: `קבצים ומדיה מ-KosCloud (${mediaSuggestions.length})`,
+            autoOpenCapsule: true,
+            optional: true,
+            skipLabel: 'דלג — הודעת טקסט בלבד',
+          },
+        ]
+      : []),
     ...(!hasDna
       ? [
           {
@@ -215,9 +337,12 @@ export function getKobyWhatsappStep(
     {
       id: 'waTrigger',
       questionHe: 'איזו מילת טריגר תפעיל את האוטומציה?',
-      subtitleHe: dnaTag ? `${dnaTag} · אפשר גם לדלג וקובי יבחר מילה מדויקת` : 'למשל: פרטים, מחירון, VIP, תור',
+      subtitleHe: 'בחר מילה פנויה בקפסולה או הקלד מילה חדשה',
       inputMode: 'text',
       placeholderHe: 'למשל: פרטים / מחירון / VIP / תור...',
+      capsuleSuggestions: triggerSuggestions,
+      capsuleHeaderHe: 'מילות טריגר (סטטוס פנוי / תפוס)',
+      autoOpenCapsule: true,
       optional: true,
       skipLabel: 'דלג והפק אוטומציה עכשיו',
       isFinal: true,
@@ -242,6 +367,7 @@ export function buildKobyWhatsappUserMessage(
     `חיבור לעמוד / שירות: ${answers.waLinkedAsset || 'כללי לכל העסק'}`,
     `אופי הבוט והשאלות: ${answers.waBotStyle || 'תפריט כפתורים מהיר'}`,
     `יעד בסוף השיחה: ${answers.waEndOutcome || 'תיאום שיחה או השארת פרטים'}`,
+    answers.waMediaUrl ? `קובץ מדיה מצורף מ-KosCloud: ${answers.waMediaUrl}` : '',
     assets.dnaCompanyName ? `שם העסק (Brand DNA): ${assets.dnaCompanyName}` : '',
     answers.waCustomNiche || assets.dnaNiche
       ? `תחום העסק: ${answers.waCustomNiche || assets.dnaNiche}`
@@ -253,7 +379,7 @@ export function buildKobyWhatsappUserMessage(
 }
 
 // =============================================================================
-// 2. CRM PIPELINE JOURNEY (5 Focused Steps + Quick Test Lead Branch)
+// 2. CRM PIPELINE JOURNEY (Smart Capsule Autocomplete + Live CRM Groups & Pages)
 // =============================================================================
 
 export function getKobyCrmStep(
@@ -301,6 +427,7 @@ export function getKobyCrmStep(
         questionHe: 'מה השם המלא של הליד?',
         inputMode: 'text',
         placeholderHe: 'לדוגמה: דניאל כהן',
+        autoOpenCapsule: true,
       };
     }
     return {
@@ -310,43 +437,57 @@ export function getKobyCrmStep(
       questionHe: 'מה מספר הטלפון של הליד?',
       inputMode: 'text',
       placeholderHe: 'לדוגמה: 050-0000000',
+      autoOpenCapsule: true,
       isFinal: true,
     };
   }
 
   const isExisting = answers.crmTrack === 'existing_clients';
+  const groupSuggestions = buildCrmGroupSuggestions(assets);
+  const linkedSuggestions = buildLinkedAssetSuggestions(assets);
+
   const pipelineSteps: Array<Omit<KobyJourneyStepDefinition, 'stepNumber' | 'totalSteps'>> = [
-    {
-      id: 'crmSource',
-      questionHe: isExisting
-        ? 'מאיזו קבוצה או נקודת מגע מגיעים הלקוחות הקיימים?'
-        : 'מאיפה מגיעים רוב הלידים למשפך הזה?',
-      inputMode: 'choice_or_text',
-      placeholderHe: 'או כתוב / אמור מקור אחר...',
-      options: isExisting
-        ? [
-            { value: 'לקוחות שרכשו בחצי השנה האחרונה', label: 'לקוחות שרכשו לאחרונה' },
-            { value: 'לקוחות ישנים שרוצים להחזיר לפעילות', label: 'לקוחות ותיקים / רדומים' },
-            { value: 'מנויים לפני חידוש או שדרוג', label: 'לפני חידוש / שדרוג חבילה' },
-            { value: 'קבוצת VIP / קהילת לקוחות', label: 'קבוצת VIP / קהילה' },
-          ]
-        : [
-            { value: 'דף נחיתה או האתר שלנו', label: 'דף נחיתה / אתר' },
-            { value: 'וואטסאפ ורשתות חברתיות', label: 'וואטסאפ ורשתות חברתיות' },
-            { value: 'קמפיין ממומן (פייסבוק / גוגל / טיקטוק)', label: 'קמפיין ממומן' },
-            { value: 'הפניות ושיחות נכנסות', label: 'הפניות ושיחות נכנסות' },
-          ],
-    },
+    isExisting && groupSuggestions.length > 0
+      ? {
+          id: 'crmSource',
+          questionHe: 'לאיזו קבוצת לקוחות קיימת נכוון את המשפך?',
+          subtitleHe: 'בחר קבוצה מה-CRM שלך בקפסולה למטה או הקלד לחיפוש',
+          inputMode: 'text',
+          placeholderHe: 'חפש קבוצת CRM או תאר קהל לקוחות...',
+          capsuleSuggestions: groupSuggestions,
+          capsuleHeaderHe: `הקבוצות שלך ב-CRM (${groupSuggestions.length})`,
+          autoOpenCapsule: true,
+        }
+      : {
+          id: 'crmSource',
+          questionHe: isExisting
+            ? 'מאיזו נקודת מגע מגיעים הלקוחות הקיימים?'
+            : 'מאיפה מגיעים רוב הלידים למשפך הזה?',
+          inputMode: 'choice_or_text',
+          placeholderHe: 'או כתוב / אמור מקור אחר...',
+          options: isExisting
+            ? [
+                { value: 'לקוחות שרכשו בחצי השנה האחרונה', label: 'לקוחות שרכשו לאחרונה' },
+                { value: 'לקוחות ישנים שרוצים להחזיר לפעילות', label: 'לקוחות ותיקים / רדומים' },
+                { value: 'מנויים לפני חידוש או שדרוג', label: 'לפני חידוש / שדרוג חבילה' },
+                { value: 'קבוצת VIP / קהילת לקוחות', label: 'קבוצת VIP / קהילה' },
+              ]
+            : [
+                { value: 'דף נחיתה או האתר שלנו', label: 'דף נחיתה / אתר' },
+                { value: 'וואטסאפ ורשתות חברתיות', label: 'וואטסאפ ורשתות חברתיות' },
+                { value: 'קמפיין ממומן (פייסבוק / גוגל / טיקטוק)', label: 'קמפיין ממומן' },
+                { value: 'הפניות ושיחות נכנסות', label: 'הפניות ושיחות נכנסות' },
+              ],
+        },
     {
       id: 'crmLinkedAsset',
       questionHe: 'לאיזה עמוד, מוצר או שירות לחבר את המשפך?',
-      subtitleHe:
-        assets.pages.length > 0
-          ? 'בחר עמוד או שירות קיים שלך, או אמור במיקרופון'
-          : undefined,
-      inputMode: 'choice_or_text',
-      placeholderHe: 'למשל: שירות מסוים או עמוד נחיתה...',
-      options: buildLinkedAssetOptions(assets),
+      subtitleHe: 'בחר מהרשימה בקפסולה למטה או הקלד לחיפוש וסינון',
+      inputMode: 'text',
+      placeholderHe: 'חפש עמוד באתר, שירות מה-DNA או כתוב חופשי...',
+      capsuleSuggestions: linkedSuggestions,
+      capsuleHeaderHe: `העמודים והשירותים שלך (${linkedSuggestions.length})`,
+      autoOpenCapsule: true,
     },
     {
       id: 'crmFieldsPref',
@@ -407,7 +548,7 @@ export function buildKobyCrmUserMessage(
         ? 'שימור ומכירה חוזרת ללקוחות קיימים'
         : 'קליטה והמרה של לידים חדשים'
     }`,
-    `מקור הכניסה: ${answers.crmSource || 'דף נחיתה ווואטסאפ'}`,
+    `מקור הכניסה / קבוצה: ${answers.crmSource || 'דף נחיתה ווואטסאפ'}`,
     `עמוד / שירות מחובר: ${answers.crmLinkedAsset || 'כללי לכל העסק'}`,
     `העדפת שדות בטופס: ${answers.crmFieldsPref || 'שם, טלפון + תחום עניין'}`,
     `תגובה אוטומטית ומעקב: ${answers.crmFollowUpGoal || 'הודעת וואטסאפ מיידית + תיוג ב-CRM'}`,
@@ -419,7 +560,7 @@ export function buildKobyCrmUserMessage(
 }
 
 // =============================================================================
-// 3. COMMUNITY HUB JOURNEY (4 Focused Steps)
+// 3. COMMUNITY HUB JOURNEY (Smart Capsule Autocomplete + Live Groups & KosCloud)
 // =============================================================================
 
 export function getKobyCommunityStep(
@@ -427,14 +568,22 @@ export function getKobyCommunityStep(
   assets: KobyTenantAssets
 ): KobyJourneyStepDefinition {
   const dnaTag = assets.dnaCompanyName ? `מחובר ל-DNA של ${assets.dnaCompanyName}` : undefined;
+  const groupSuggestions = buildCrmGroupSuggestions(assets);
+  const mediaSuggestions = buildKosCloudMediaSuggestions(assets);
 
   const steps: Array<Omit<KobyJourneyStepDefinition, 'stepNumber' | 'totalSteps'>> = [
     {
       id: 'communityType',
-      questionHe: 'איזו קהילה או קבוצת לקוחות נקים?',
-      subtitleHe: dnaTag,
+      questionHe: 'איזו קהילה או קבוצת לקוחות נקים / נפעיל?',
+      subtitleHe:
+        groupSuggestions.length > 0
+          ? 'אפשר לבחור קבוצה קיימת מה-CRM בקפסולה או להקים קהילה חדשה'
+          : dnaTag,
       inputMode: 'choice_or_text',
-      placeholderHe: 'או כתוב / אמור שם ונושא לקהילה...',
+      placeholderHe: 'חפש קבוצה קיימת או כתוב שם קהילה חדשה...',
+      capsuleSuggestions: groupSuggestions.length > 0 ? groupSuggestions : undefined,
+      capsuleHeaderHe:
+        groupSuggestions.length > 0 ? `קבוצות קיימות ב-CRM (${groupSuggestions.length})` : undefined,
       options: [
         {
           value: 'מועדון לקוחות VIP (לקוחות קיימים)',
@@ -482,6 +631,22 @@ export function getKobyCommunityStep(
         { value: 'שילוב מאוזן של 80% ערך + 20% הצעת מכירה', label: 'שילוב ערך + הצעות מכירה' },
       ],
     },
+    ...(mediaSuggestions.length > 0
+      ? [
+          {
+            id: 'communityMediaUrl',
+            questionHe: 'לצרף תמונה או סרטון מ-KosCloud לשידור הפתיחה?',
+            subtitleHe: 'בחר קובץ מהענן בקפסולה למטה או דלג לשידור טקסט בלבד',
+            inputMode: 'text' as const,
+            placeholderHe: 'חפש תמונה או סרטון ב-KosCloud...',
+            capsuleSuggestions: mediaSuggestions,
+            capsuleHeaderHe: `קבצים ומדיה מ-KosCloud (${mediaSuggestions.length})`,
+            autoOpenCapsule: true,
+            optional: true,
+            skipLabel: 'דלג — שידור טקסט בלבד',
+          },
+        ]
+      : []),
     {
       id: 'communityCadence',
       questionHe: 'באיזו תדירות תרצה לשדר הודעות לקהילה?',
@@ -513,9 +678,10 @@ export function buildKobyCommunityUserMessage(
   return [
     `שם העסק: ${assets.dnaCompanyName || 'העסק שלי'}`,
     assets.dnaNiche ? `תחום ו-DNA: ${assets.dnaNiche}` : '',
-    `סוג הקהילה: ${answers.communityType || 'קהילת לקוחות VIP'}`,
+    `סוג הקהילה / קבוצה: ${answers.communityType || 'קהילת לקוחות VIP'}`,
     `יעד עסקי מרכזי: ${answers.communityGoal || 'שימור ומכירות חוזרות'}`,
     `סגנון התוכן והשידורים: ${answers.communityContentStyle || 'שילוב ערך והצעות בלעדיות'}`,
+    answers.communityMediaUrl ? `קובץ מדיה מצורף מ-KosCloud: ${answers.communityMediaUrl}` : '',
     `תדירות שידור מועדפת: ${answers.communityCadence || 'פעם בשבוע'}`,
   ]
     .filter(Boolean)

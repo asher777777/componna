@@ -64,6 +64,60 @@ function formatHeDateTime(iso: string): string {
   }
 }
 
+async function fetchMasterKosunLogoPng(
+  db: admin.firestore.Firestore
+): Promise<Buffer | null> {
+  try {
+    const [masterSnap, brandMainSnap, brandSettingsSnap] = await Promise.all([
+      db.doc('tenants/_master').get(),
+      db.doc('tenants/_master/mod_brand_dna/main').get(),
+      db.doc('tenants/_master/settings/brand_dna').get(),
+    ]);
+
+    const candidates = [
+      brandMainSnap.exists ? brandMainSnap.data() : null,
+      brandSettingsSnap.exists ? brandSettingsSnap.data() : null,
+      masterSnap.exists ? masterSnap.data() : null,
+    ];
+
+    let logoUrl = '';
+    for (const docData of candidates) {
+      if (!docData) continue;
+      const candidate =
+        docData?.identity?.logoUrl ||
+        docData?.brandLogoUrl ||
+        docData?.logoUrl ||
+        '';
+      if (typeof candidate === 'string' && /^https?:\/\//i.test(candidate.trim())) {
+        logoUrl = candidate.trim();
+        break;
+      }
+    }
+
+    if (!logoUrl) return null;
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4000);
+    try {
+      const res = await fetch(logoUrl, { signal: controller.signal });
+      if (!res.ok) return null;
+      const arrBuf = await res.arrayBuffer();
+      const rawBuf = Buffer.from(arrBuf);
+      if (!rawBuf.length) return null;
+
+      return await sharp(rawBuf)
+        .resize(160, 160, { fit: 'inside', withoutEnlargement: true })
+        .png()
+        .toBuffer();
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  } catch (err) {
+    console.warn('[contractPdfService] Master KOSUN logo fetch skipped:', err);
+    return null;
+  }
+}
+
 function buildPage1Svg(data: {
   contractId: string;
   startedAtFormatted: string;
@@ -77,6 +131,7 @@ function buildPage1Svg(data: {
   transactionId: string;
   purchasedItemsHe: string[];
   highlightsHe: string[];
+  hasMasterLogo?: boolean;
 }): string {
   const itemsSvg = data.purchasedItemsHe.slice(0, 8).map((item, idx) => {
     const y = 620 + idx * 44;
@@ -94,43 +149,50 @@ function buildPage1Svg(data: {
     `;
   }).join('\n');
 
+  const titleX = data.hasMasterLogo ? 1045 : 1165;
+
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1754" viewBox="0 0 1240 1754">
-    <rect width="1240" height="1754" fill="#ffffff"/>
-    <!-- Official KOSUN Top Letterhead -->
-    <rect x="0" y="0" width="1240" height="190" fill="#0b1120"/>
-    <rect x="0" y="186" width="1240" height="6" fill="#d97706"/>
-    <text x="1165" y="78" font-family="Arial, sans-serif" font-size="42" font-weight="bold" fill="#fbbf24" text-anchor="start" direction="rtl">KOSUN · משרדים דיגיטליים ונכסים מניבים</text>
-    <text x="1165" y="122" font-family="Arial, sans-serif" font-size="22" fill="#cbd5e1" text-anchor="start" direction="rtl">אישור עסקה, כתב הקצאת נכס דיגיטלי והסכם שכירות משרד רשמי</text>
-    <text x="75" y="78" font-family="Arial, sans-serif" font-size="20" fill="#94a3b8" text-anchor="start">Contract ID: ${escapeXml(data.contractId)}</text>
-    <text x="75" y="114" font-family="Arial, sans-serif" font-size="19" fill="#94a3b8" text-anchor="start">Date: ${escapeXml(data.startedAtFormatted)}</text>
+    <rect width="1240" height="1754" fill="#f8fafc"/>
+    <!-- Executive KOSUN Top Letterhead -->
+    <rect x="0" y="0" width="1240" height="205" fill="#07111f"/>
+    <rect x="0" y="200" width="1240" height="6" fill="#f59e0b"/>
+    ${data.hasMasterLogo ? '<rect x="1030" y="34" width="136" height="136" rx="22" fill="#0f172a" stroke="#f59e0b" stroke-width="2.5"/>' : ''}
+    <text x="${titleX}" y="82" font-family="Arial, sans-serif" font-size="38" font-weight="bold" fill="#fbbf24" text-anchor="start" direction="rtl">KOSUN · משרדים דיגיטליים ונכסים מניבים</text>
+    <text x="${titleX}" y="124" font-family="Arial, sans-serif" font-size="21" fill="#e2e8f0" text-anchor="start" direction="rtl">הסכם שכירות משרד דיגיטלי, כתב הקצאה ואישור תנאי שימוש</text>
+    <rect x="75" y="42" width="290" height="118" rx="14" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+    <text x="95" y="78" font-family="Arial, sans-serif" font-size="18" font-weight="bold" fill="#38bdf8" text-anchor="start">Contract: ${escapeXml(data.contractId)}</text>
+    <text x="95" y="110" font-family="Arial, sans-serif" font-size="17" fill="#cbd5e1" text-anchor="start">Issued: ${escapeXml(data.startedAtFormatted)}</text>
+    <text x="95" y="140" font-family="Arial, sans-serif" font-size="16" fill="#fbbf24" text-anchor="start">Status: ACTIVE · VERIFIED</text>
 
-    <!-- Deal Summary Box -->
-    <rect x="75" y="235" width="1090" height="275" rx="16" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2"/>
-    <text x="1135" y="285" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#0f172a" text-anchor="start" direction="rtl">פרטי השוכר והמשרד הדיגיטלי</text>
-    <line x1="95" y1="305" x2="1145" y2="305" stroke="#e2e8f0" stroke-width="2"/>
+    <!-- Bento Grid: Tenant & Deal Details -->
+    <rect x="640" y="240" width="525" height="270" rx="18" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="640" y="240" width="525" height="52" rx="18" fill="#0f172a"/>
+    <text x="1135" y="274" font-family="Arial, sans-serif" font-size="23" font-weight="bold" fill="#fbbf24" text-anchor="start" direction="rtl">פרטי השוכר והמשרד</text>
+    <text x="1135" y="334" font-family="Arial, sans-serif" font-size="21" fill="#0f172a" font-weight="bold" text-anchor="start" direction="rtl">בעל המשרד: ${escapeXml(data.clientName)}</text>
+    <text x="1135" y="376" font-family="Arial, sans-serif" font-size="20" fill="#334155" text-anchor="start" direction="rtl">וואטסאפ מאומת: ${escapeXml(data.ownerPhone || 'לא הוזן')}</text>
+    <text x="1135" y="418" font-family="Arial, sans-serif" font-size="20" fill="#0369a1" font-weight="bold" text-anchor="start" direction="rtl">כתובת: https://${escapeXml(data.fullDomain)}</text>
+    <text x="1135" y="460" font-family="Arial, sans-serif" font-size="19" fill="#475569" text-anchor="start" direction="rtl">תוכנית: ${escapeXml(data.purchaseTitleHe.slice(0, 42))}</text>
 
-    <text x="1135" y="348" font-family="Arial, sans-serif" font-size="22" fill="#334155" text-anchor="start" direction="rtl">שם מלא / בעל המשרד: ${escapeXml(data.clientName)}</text>
-    <text x="1135" y="388" font-family="Arial, sans-serif" font-size="22" fill="#334155" text-anchor="start" direction="rtl">טלפון וואטסאפ מאומת: ${escapeXml(data.ownerPhone || 'לא הוזן')}</text>
-    <text x="1135" y="428" font-family="Arial, sans-serif" font-size="22" fill="#0369a1" font-weight="bold" text-anchor="start" direction="rtl">כתובת המשרד: https://${escapeXml(data.fullDomain)}</text>
-    <text x="1135" y="468" font-family="Arial, sans-serif" font-size="22" fill="#334155" text-anchor="start" direction="rtl">מהות הרכישה: ${escapeXml(data.purchaseTitleHe)} | סכום: ₪${escapeXml(String(data.amountILS))}</text>
-
-    <text x="105" y="348" font-family="Arial, sans-serif" font-size="20" fill="#475569" text-anchor="start">Start: ${escapeXml(data.startedAtFormatted)}</text>
-    <text x="105" y="388" font-family="Arial, sans-serif" font-size="20" fill="#475569" text-anchor="start">Next Renewal: ${escapeXml(data.nextBillingFormatted)}</text>
-    <text x="105" y="428" font-family="Arial, sans-serif" font-size="20" fill="#475569" text-anchor="start">Payment: ${escapeXml(data.paymentMethodHe)}</text>
-    <text x="105" y="468" font-family="Arial, sans-serif" font-size="18" fill="#64748b" text-anchor="start">Ref: ${escapeXml(data.transactionId)}</text>
+    <rect x="75" y="240" width="535" height="270" rx="18" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="75" y="240" width="535" height="52" rx="18" fill="#0f172a"/>
+    <text x="580" y="274" font-family="Arial, sans-serif" font-size="23" font-weight="bold" fill="#38bdf8" text-anchor="start" direction="rtl">סיכום חיוב ותנאי ניסיון</text>
+    <text x="580" y="334" font-family="Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f172a" text-anchor="start" direction="rtl">חיוב נוכחי: ₪${escapeXml(String(data.amountILS))}</text>
+    <text x="580" y="376" font-family="Arial, sans-serif" font-size="20" fill="#334155" text-anchor="start" direction="rtl">אמצעי: ${escapeXml(data.paymentMethodHe)}</text>
+    <text x="580" y="418" font-family="Arial, sans-serif" font-size="19" fill="#334155" text-anchor="start" direction="rtl">תחילה: ${escapeXml(data.startedAtFormatted)}</text>
+    <text x="580" y="460" font-family="Arial, sans-serif" font-size="19" fill="#92400e" font-weight="bold" text-anchor="start" direction="rtl">חידוש הבא: ${escapeXml(data.nextBillingFormatted)}</text>
 
     <!-- Purchased Items -->
-    <text x="1165" y="565" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#0f172a" text-anchor="start" direction="rtl">פירוט הנכסים והעובדים שהוקצו למשרד</text>
+    <text x="1165" y="565" font-family="Arial, sans-serif" font-size="26" font-weight="bold" fill="#0f172a" text-anchor="start" direction="rtl">פירוט הנכסים והעובדים שהוקצו למשרד</text>
     ${itemsSvg}
 
     <!-- Highlights Box -->
-    <rect x="75" y="${highlightsStartY}" width="1090" height="310" rx="16" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
-    <text x="1135" y="${highlightsStartY + 42}" font-family="Arial, sans-serif" font-size="25" font-weight="bold" fill="#92400e" text-anchor="start" direction="rtl">המעלות והיתרונות המובטחים של המשרד שלך</text>
+    <rect x="75" y="${highlightsStartY}" width="1090" height="310" rx="18" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+    <text x="1135" y="${highlightsStartY + 44}" font-family="Arial, sans-serif" font-size="24" font-weight="bold" fill="#92400e" text-anchor="start" direction="rtl">המעלות והיתרונות המובטחים של המשרד שלך</text>
     ${highlightsSvg}
 
     <!-- Footer -->
-    <line x1="75" y1="1660" x2="1165" y2="1660" stroke="#e2e8f0" stroke-width="2"/>
-    <text x="1165" y="1700" font-family="Arial, sans-serif" font-size="18" fill="#64748b" text-anchor="start" direction="rtl">KOSUN Digital Offices · כל אינטרקציה היא נכס · עמוד 1 מתוך 2</text>
+    <line x1="75" y1="1660" x2="1165" y2="1660" stroke="#cbd5e1" stroke-width="2"/>
+    <text x="1165" y="1700" font-family="Arial, sans-serif" font-size="18" fill="#475569" text-anchor="start" direction="rtl">KOSUN Digital Offices · כל אינטרקציה היא נכס · עמוד 1 מתוך 2</text>
   </svg>`;
 }
 
@@ -150,8 +212,8 @@ function buildPage2Svg(data: {
     `;
   }).join('\n');
 
-  const policyY = 740;
-  const sigY = 1230;
+  const policyY = 710;
+  const sigY = 1220;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1754" viewBox="0 0 1240 1754">
     <rect width="1240" height="1754" fill="#ffffff"/>
@@ -164,20 +226,25 @@ function buildPage2Svg(data: {
     ${keywordsSvg}
 
     <!-- Refund & Complaint Rules -->
-    <rect x="75" y="${policyY}" width="1090" height="410" rx="16" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
-    <text x="1135" y="${policyY + 46}" font-family="Arial, sans-serif" font-size="25" font-weight="bold" fill="#0f172a" text-anchor="start" direction="rtl">חוקי החזר כספי, ביטול עסקה והגשת תלונה</text>
-    <line x1="95" y1="${policyY + 64}" x2="1145" y2="${policyY + 64}" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="75" y="${policyY}" width="1090" height="475" rx="16" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+    <text x="1135" y="${policyY + 42}" font-family="Arial, sans-serif" font-size="24" font-weight="bold" fill="#0f172a" text-anchor="start" direction="rtl">חוקי החזר כספי, תנאי ניסיון, איסור מינוס והגשת תלונה</text>
+    <line x1="95" y1="${policyY + 58}" x2="1145" y2="${policyY + 58}" stroke="#cbd5e1" stroke-width="2"/>
 
-    <text x="1135" y="${policyY + 110}" font-family="Arial, sans-serif" font-size="21" font-weight="bold" fill="#1e293b" text-anchor="start" direction="rtl">1. שקיפות והיעדר מינוס:</text>
-    <text x="1135" y="${policyY + 144}" font-family="Arial, sans-serif" font-size="20" fill="#334155" text-anchor="start" direction="rtl">המשרד פועל ללא התחייבות מתמשכת וללא אפשרות לצבירת חוב (מינוס). בהגעה ל-0 יתרה המשרד מוקפא אוטומטית.</text>
+    <text x="1135" y="${policyY + 95}" font-family="Arial, sans-serif" font-size="20" font-weight="bold" fill="#1e293b" text-anchor="start" direction="rtl">1. תקופת ניסיון חינם והמשך מנוי:</text>
+    <text x="1135" y="${policyY + 125}" font-family="Arial, sans-serif" font-size="19" fill="#334155" text-anchor="start" direction="rtl">החודש הראשון ניתן במסגרת מענק הקמה של 200 ₪ חינם. בתום חודש הניסיון (30 ימים),</text>
+    <text x="1135" y="${policyY + 152}" font-family="Arial, sans-serif" font-size="19" fill="#334155" text-anchor="start" direction="rtl">המשך פעילות המשרד והעובדים יחייב הזנת פרטי אשראי תקפים.</text>
 
-    <text x="1135" y="${policyY + 196}" font-family="Arial, sans-serif" font-size="21" font-weight="bold" fill="#1e293b" text-anchor="start" direction="rtl">2. בקשת החזר כספי:</text>
-    <text x="1135" y="${policyY + 230}" font-family="Arial, sans-serif" font-size="20" fill="#334155" text-anchor="start" direction="rtl">ניתן לבקש החזר כספי על יתרת ארנק שנרכשה בכרטיס אשראי ולא נוצלה, בתוך 14 ימים ממועד הטעינה,</text>
-    <text x="1135" y="${policyY + 262}" font-family="Arial, sans-serif" font-size="20" fill="#334155" text-anchor="start" direction="rtl">בניכוי עמלת סליקה (2%) ושווי שימוש/עובדים שכבר סופקו בפועל. מענקי מתנה (100 מטבעות) אינם ניתנים לפדיון מזומן.</text>
+    <text x="1135" y="${policyY + 192}" font-family="Arial, sans-serif" font-size="20" font-weight="bold" fill="#1e293b" text-anchor="start" direction="rtl">2. שקיפות מלאה וללא מינוס:</text>
+    <text x="1135" y="${policyY + 222}" font-family="Arial, sans-serif" font-size="19" fill="#334155" text-anchor="start" direction="rtl">המערכת פועלת בשיטת יתרה מראש בלבד — אין אצלנו מינוס או צבירת חובות,</text>
+    <text x="1135" y="${policyY + 249}" font-family="Arial, sans-serif" font-size="19" fill="#334155" text-anchor="start" direction="rtl">ובהגעה ל-0 יתרה המשרד מוקפא אוטומטית.</text>
 
-    <text x="1135" y="${policyY + 314}" font-family="Arial, sans-serif" font-size="21" font-weight="bold" fill="#1e293b" text-anchor="start" direction="rtl">3. הגשת תלונה או ערעור:</text>
-    <text x="1135" y="${policyY + 348}" font-family="Arial, sans-serif" font-size="20" fill="#334155" text-anchor="start" direction="rtl">בכל תקלה או תלונה יש לשלוח בוואטסאפ את המילה &quot;תלונה&quot; או לפנות דרך כפתור התמיכה במשרד הניהול.</text>
-    <text x="1135" y="${policyY + 380}" font-family="Arial, sans-serif" font-size="20" fill="#334155" text-anchor="start" direction="rtl">כל פנייה נרשמת כנכס שירות מתועד ומקבלת מענה אנושי תוך 24 שעות עסקים.</text>
+    <text x="1135" y="${policyY + 289}" font-family="Arial, sans-serif" font-size="20" font-weight="bold" fill="#1e293b" text-anchor="start" direction="rtl">3. בקשת החזר כספי:</text>
+    <text x="1135" y="${policyY + 319}" font-family="Arial, sans-serif" font-size="19" fill="#334155" text-anchor="start" direction="rtl">ניתן לבקש החזר כספי על יתרת ארנק שנרכשה בכרטיס אשראי ולא נוצלה, בתוך 14 ימים ממועד הטעינה,</text>
+    <text x="1135" y="${policyY + 346}" font-family="Arial, sans-serif" font-size="19" fill="#334155" text-anchor="start" direction="rtl">בניכוי עמלת סליקה (2%) ושווי שימוש/עובדים שכבר סופקו בפועל. מענקי מתנה אינם ניתנים לפדיון מזומן.</text>
+
+    <text x="1135" y="${policyY + 386}" font-family="Arial, sans-serif" font-size="20" font-weight="bold" fill="#1e293b" text-anchor="start" direction="rtl">4. הגשת תלונה או ערעור:</text>
+    <text x="1135" y="${policyY + 416}" font-family="Arial, sans-serif" font-size="19" fill="#334155" text-anchor="start" direction="rtl">בכל תקלה או תלונה יש לשלוח בוואטסאפ את המילה &quot;תלונה&quot; או לפנות דרך כפתור התמיכה במשרד הניהול.</text>
+    <text x="1135" y="${policyY + 443}" font-family="Arial, sans-serif" font-size="19" fill="#334155" text-anchor="start" direction="rtl">כל פנייה נרשמת כנכס שירות מתועד ומקבלת מענה אנושי תוך 24 שעות עסקים.</text>
 
     <!-- Dual Signatures Block -->
     <rect x="75" y="${sigY}" width="510" height="330" rx="14" fill="#ffffff" stroke="#0f172a" stroke-width="2"/>
@@ -218,6 +285,7 @@ export async function generateAndDeliverContractPdf(
   const startedAtFormatted = formatHeDateTime(nowIso);
   const nextBillingFormatted = formatHeDateTime(nextIso);
   const keywords = getAvailableWhatsAppKeywords(input.hiredAgentIds);
+  const masterLogoPng = await fetchMasterKosunLogoPng(input.db);
 
   const page1Svg = buildPage1Svg({
     contractId,
@@ -232,6 +300,7 @@ export async function generateAndDeliverContractPdf(
     transactionId: input.transactionId || contractId,
     purchasedItemsHe: input.purchasedItemsHe,
     highlightsHe: input.highlightsHe,
+    hasMasterLogo: Boolean(masterLogoPng),
   });
 
   const page2Svg = buildPage2Svg({
@@ -257,6 +326,22 @@ export async function generateAndDeliverContractPdf(
 
   const page1 = pdfDoc.addPage([A4_W, A4_H]);
   page1.drawImage(p1Img, { x: 0, y: 0, width: A4_W, height: A4_H });
+
+  if (masterLogoPng) {
+    try {
+      const logoImg = await pdfDoc.embedPng(masterLogoPng);
+      const dims = logoImg.scaleToFit(56, 56);
+      // Top-right of Page 1 letterhead (dark header height ~91pt from top)
+      page1.drawImage(logoImg, {
+        x: A4_W - 28 - dims.width,
+        y: A4_H - 45 - dims.height / 2,
+        width: dims.width,
+        height: dims.height,
+      });
+    } catch (logoEmbedErr) {
+      console.warn('[contractPdfService] Failed to embed master KOSUN logo:', logoEmbedErr);
+    }
+  }
 
   const page2 = pdfDoc.addPage([A4_W, A4_H]);
   page2.drawImage(p2Img, { x: 0, y: 0, width: A4_W, height: A4_H });
@@ -330,6 +415,55 @@ export async function generateAndDeliverContractPdf(
       nextBillingAtIso: nextIso,
       createdAtMs: Date.now(),
     });
+
+  // Save signed PDF to Tenant's KosCloud
+  try {
+    const foldersCol = input.db
+      .collection('tenants')
+      .doc(input.tenantId)
+      .collection('sdo_media_folders');
+    const existingFolders = await foldersCol
+      .where('name', '==', 'חוזים ומסמכים משפטיים')
+      .limit(1)
+      .get();
+
+    let folderId: string;
+    const nowTs = Date.now();
+    if (!existingFolders.empty) {
+      folderId = existingFolders.docs[0].id;
+    } else {
+      const folderRef = foldersCol.doc();
+      folderId = folderRef.id;
+      await folderRef.set({
+        id: folderId,
+        name: 'חוזים ומסמכים משפטיים',
+        parentId: null,
+        createdAt: nowTs,
+        updatedAt: nowTs,
+      });
+    }
+
+    const mediaItemId = `contract_${contractId}`;
+    await input.db
+      .collection('tenants')
+      .doc(input.tenantId)
+      .collection('sdo_media_items')
+      .doc(mediaItemId)
+      .set({
+        id: mediaItemId,
+        name: `הסכם שירות חתום — ${contractId}.pdf`,
+        url: pdfUrl,
+        mimeType: 'application/pdf',
+        type: 'document',
+        size: pdfBuffer.length,
+        folderId,
+        tags: ['הסכם', 'חוזה', 'KOSUN'],
+        createdAt: nowTs,
+        updatedAt: nowTs,
+      });
+  } catch (cloudErr) {
+    console.warn('[contractPdfService] Failed to save contract to KosCloud:', cloudErr);
+  }
 
   // Deliver to WhatsApp if chatId is known
   let whatsappSent = false;

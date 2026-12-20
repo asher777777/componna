@@ -6,6 +6,7 @@ import {
 } from '../../types/sectionConfigs';
 import { PageBuilderColorPicker } from '../../ui/PageBuilderColorPicker';
 import { PageBuilderImageUpload } from '../../ui/PageBuilderImageUpload';
+import { DynamicFeedQueryPanel } from '../../ui/DynamicFeedQueryPanel';
 import { RichContentWysiwygEditor } from '../richContent/RichContentWysiwygEditor';
 import { useHostCapabilities } from '../../../../core/bridge/HostCapabilitiesContext';
 import { BrandDnaContract, AiTextAssistantContract } from '../../../../core/contracts';
@@ -559,6 +560,69 @@ export const ArticlesListingEditor: React.FC<ArticlesListingEditorProps> = ({
                   title="הגדרת כמות הפוסטים או המאמרים שיוצגו בליסטינג"
                 />
               </div>
+            </div>
+
+            {/* Layout Mode & KOSWEB Multi-Slug Filter */}
+            <div className="pt-2 border-t border-white/10 space-y-2.5">
+              <div className="grid grid-cols-4 gap-1.5">
+                {[
+                  { id: 'grid', label: 'גריד' },
+                  { id: 'bento', label: 'בנטו מוביל' },
+                  { id: 'carousel', label: 'קרוסלה' },
+                  { id: 'list', label: 'מגזין' },
+                ].map((lm) => (
+                  <button
+                    key={lm.id}
+                    type="button"
+                    onClick={() => handleUpdate({ layoutMode: lm.id as any })}
+                    className={clsx(
+                      'py-1.5 rounded-lg border text-[11px] cursor-pointer transition',
+                      (config.layoutMode || 'grid') === lm.id
+                        ? 'border-sky-500 bg-sky-500/20 text-white font-bold'
+                        : 'border-white/10 bg-white/5 text-zinc-400 hover:text-white'
+                    )}
+                  >
+                    {lm.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-[11px] text-zinc-300">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={config.pinManualItems ?? true}
+                    onChange={(e) => handleUpdate({ pinManualItems: e.target.checked })}
+                  />
+                  <span>נעץ כרטיסים ידניים בראש</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={config.showMeta ?? true}
+                    onChange={(e) => handleUpdate({ showMeta: e.target.checked })}
+                  />
+                  <span>הצג תאריך וזמן קריאה</span>
+                </label>
+              </div>
+
+              <DynamicFeedQueryPanel
+                value={{
+                  selectedCategories: config.selectedCategories,
+                  sortBy: (config.sortBy as any) || 'date-desc',
+                  maxItems: config.maxItems || 12,
+                  visibilityRule: config.visibilityRule || 'always',
+                }}
+                onChange={(patch) =>
+                  handleUpdate({
+                    selectedCategories: patch.selectedCategories ?? config.selectedCategories,
+                    sortBy: (patch.sortBy as any) ?? config.sortBy,
+                    maxItems: patch.maxItems ?? config.maxItems,
+                    visibilityRule: patch.visibilityRule ?? config.visibilityRule,
+                  })
+                }
+                showMaxItems={false}
+              />
             </div>
           </div>
         )}

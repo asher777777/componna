@@ -137,7 +137,11 @@ export const SectionDesignLibraryModal: React.FC<SectionDesignLibraryModalProps>
   };
 
   const handleApply = (template: PublicSectionDesignTemplate) => {
-    const updated = applySectionDesignTemplate(currentSectionConfig, template.designConfig);
+    const updated = applySectionDesignTemplate(
+      currentSectionConfig,
+      template.designConfig,
+      template.stylePreset
+    );
     // Explicitly update stylePreset tag
     updated.stylePreset = template.stylePreset;
     onApplyDesign(updated);

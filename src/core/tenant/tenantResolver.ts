@@ -9,8 +9,17 @@
 export const ROOT_TENANT_ID = '_master';
 
 export const RESERVED_TENANT_SUBDOMAINS = [
-  'www', 'app', 'api', 'admin', 'system', 'sys', 'mail', 'mall', 'hub', 'dashboard', 'control', 'auth', 'login', 'store', 'shop', 'default', 'master'
+  'www', 'app', 'api', 'admin', 'system', 'sys', 'mail', 'mall', 'hub', 'dashboard', 'control', 'auth', 'login', 'store', 'shop', 'default', 'master', 'so'
 ];
+
+/**
+ * Checks whether the current hostname is the dedicated Yoni onboarding host (so.kosun.pro)
+ */
+export function isSoOnboardingHost(hostname: string): boolean {
+  if (!hostname) return false;
+  const h = hostname.toLowerCase().trim();
+  return h === 'so.kosun.pro' || h.startsWith('so.');
+}
 
 /** Standard provisioned modules enabled by default for subdomain tenants */
 export const DEFAULT_SUBDOMAIN_MODULES: string[] = [

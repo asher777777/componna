@@ -5,11 +5,14 @@ import {
   EventImageMaskShape,
   EventListingStylePreset,
 } from '../../types/sectionConfigs';
+import { getCategoryFromPage } from '../../types/pageBuilder.types';
 import { useHostCapabilities } from '../../../../core/bridge/HostCapabilitiesContext';
 import { BrandDnaContract } from '../../../../core/contracts';
+import { useSystemConnection } from '../../../../core/connection/SystemConnectionContext';
 import { resolveLiveBrandDna } from '../../services/brandSectionHydrator';
 import { pageBuilderFirestore } from '../../services/pageBuilderFirestore';
 import { resolveCurrentTenantId, ROOT_TENANT_ID } from '../../../../core/tenant/tenantResolver';
+import { shouldHideEmptySection } from '../../services/koswebDynamicFeedService';
 import {
   Calendar,
   Clock,
@@ -27,6 +30,7 @@ import { clsx } from 'clsx';
 
 export const EventsListingSection: React.FC<{ config: EventsListingSectionConfig }> = ({ config }) => {
   const { getCapability } = useHostCapabilities();
+  const { db } = useSystemConnection();
   const rawBrandDna = getCapability<BrandDnaContract>('brand-dna')?.getBrandDna() || null;
   const brandDna = resolveLiveBrandDna(rawBrandDna);
 
@@ -76,44 +80,57 @@ export const EventsListingSection: React.FC<{ config: EventsListingSectionConfig
   const [searchQuery, setSearchQuery] = useState('');
   const [resolvedItems, setResolvedItems] = useState<EventListingItem[]>(items && items.length > 0 ? items : []);
   const [loading, setLoading] = useState(false);
+  const [feedLoaded, setFeedLoaded] = useState(false);
+
+  const selectedCatsKey = (config.selectedCategories || []).join(',');
 
   // Dynamic loading of pages (From all page types, or selected specific pages, or auto-filter)
   useEffect(() => {
     if (source === 'manual') {
       if (items && items.length > 0) setResolvedItems(items);
+      setFeedLoaded(true);
       return;
     }
 
     let isMounted = true;
     const fetchEventPages = async () => {
       setLoading(true);
+      setFeedLoaded(false);
       try {
         const tenantId = resolveCurrentTenantId() || ROOT_TENANT_ID;
-        const allPages = await pageBuilderFirestore.getAllPages(null, tenantId);
+        const allPages = await pageBuilderFirestore.getAllPages(db || null, tenantId);
+        const nowMs = Date.now();
         
-        // Filter pages based on mode: selectedPageIds, category, or all pages
+        // Filter pages based on mode: selectedPageIds, selectedCategories / filterCategory, or auto
         const targetPages = (allPages || []).filter((p) => {
-          if (!p.published && !p.isHomePage) return false;
+          if (p.published === false) return false;
+          if (p.isHomePage || (p.slug || '').toLowerCase() === 'home' || p.isArchivePage) return false;
           
           // Specific selected pages mode
           if (source === 'selected-pages' && selectedPageIds && selectedPageIds.length > 0) {
             return selectedPageIds.includes(p.pageId);
           }
 
-          // Category filter if specified and not 'all'
-          if (filterCategory && filterCategory !== 'all') {
-            const cat = p.pageCategory || '';
-            const hasEventSection = p.sections && Object.values(p.sections).some((s: any) => s?.type === 'eventRsvp' || s?.type === 'eventsListing');
-            if (filterCategory === 'event') return cat === 'event' || hasEventSection;
-            return cat === filterCategory;
+          const resolvedCat = getCategoryFromPage(p) || 'general';
+          const hasEventSection = p.sections && Object.values(p.sections).some((s: any) => s?.type === 'eventRsvp' || s?.type === 'eventsListing');
+
+          // Multi-slug category filter (preferred)
+          if (config.selectedCategories && config.selectedCategories.length > 0) {
+            if (config.selectedCategories.includes('event') && hasEventSection) return true;
+            return config.selectedCategories.includes(resolvedCat);
           }
 
-          // In auto-pages / all: include all pages, prioritizing those with event or rich content
+          // Legacy single category filter
+          if (filterCategory && filterCategory !== 'all') {
+            if (filterCategory === 'event') return resolvedCat === 'event' || hasEventSection;
+            return resolvedCat === filterCategory;
+          }
+
           return true;
         });
 
-        if (targetPages.length > 0 && isMounted) {
-          const mapped: EventListingItem[] = targetPages.map((p, idx) => {
+        if (isMounted) {
+          let mapped: EventListingItem[] = targetPages.map((p, idx) => {
             const sections = p.sections ? Object.values(p.sections) : [];
             const eventRsvpSec: any = sections.find((s: any) => s?.type === 'eventRsvp');
             const heroSec: any = sections.find((s: any) => s?.type === 'hero');
@@ -147,6 +164,11 @@ export const EventsListingSection: React.FC<{ config: EventsListingSectionConfig
             // Extract Title & Subtitle: Strictly from SEO settings first, with fallback to pageTitle
             const itemTitle = p.seoSettings?.title || p.pageTitle || eventRsvpSec?.eventTitle || 'עמוד תוכן';
             const itemSubtitle = p.seoSettings?.description || eventRsvpSec?.subtitle || heroSec?.subtitle || '';
+            const resolvedCat = getCategoryFromPage(p) || 'general';
+            const canonicalUrl =
+              p.publishedUrl ||
+              p.shortUrl ||
+              (p.slug ? (p.slug.startsWith('/') ? p.slug : `/${p.slug}`) : `/p/${p.pageId}`);
 
             return {
               id: p.pageId || `page-${idx}`,
@@ -154,25 +176,59 @@ export const EventsListingSection: React.FC<{ config: EventsListingSectionConfig
               subtitle: itemSubtitle,
               excerpt: eventRsvpSec?.description || '',
               imageUrl: photo,
-              badge: eventRsvpSec?.badge || (p.pageCategory === 'course' ? 'מחזור חדש' : p.pageCategory === 'event' ? 'אירוע קרוב' : ''),
+              badge: eventRsvpSec?.badge || (resolvedCat === 'course' ? 'מחזור חדש' : resolvedCat === 'event' ? 'אירוע קרוב' : ''),
               dayAndTime: dayTime || undefined,
               locationFormat: locFormat || undefined,
               startDateText: eventRsvpSec?.eventDate || undefined,
               sessionsCount: eventRsvpSec ? 'מפגשים מרוכזים' : undefined,
-              linkUrl: p.publishedUrl || p.publicUrl || `/${p.slug}`,
+              linkUrl: canonicalUrl,
               ctaText: defaultCtaText,
               actionType: 'link',
             };
           });
 
-          setResolvedItems(mapped);
-        } else if (items && items.length > 0 && isMounted) {
-          setResolvedItems(items);
+          if (config.hidePastEvents) {
+            mapped = mapped.filter((m) => {
+              if (!m.startDateText) return true;
+              const evMs = Date.parse(m.startDateText);
+              return Number.isNaN(evMs) || evMs >= nowMs - 86_400_000;
+            });
+          }
+
+          if (config.sortBy === 'title-asc') {
+            mapped.sort((a, b) => a.title.localeCompare(b.title, 'he'));
+          } else if (config.sortBy === 'title-desc') {
+            mapped.sort((a, b) => b.title.localeCompare(a.title, 'he'));
+          } else if (config.sortBy === 'event-upcoming') {
+            mapped.sort((a, b) => {
+              const aMs = a.startDateText ? Date.parse(a.startDateText) : Number.MAX_SAFE_INTEGER;
+              const bMs = b.startDateText ? Date.parse(b.startDateText) : Number.MAX_SAFE_INTEGER;
+              return (Number.isNaN(aMs) ? Number.MAX_SAFE_INTEGER : aMs) - (Number.isNaN(bMs) ? Number.MAX_SAFE_INTEGER : bMs);
+            });
+          }
+
+          const limit = config.maxItems || config.collectionLimit;
+          if (limit && limit > 0) {
+            mapped = mapped.slice(0, limit);
+          }
+
+          if (mapped.length > 0) {
+            setResolvedItems(mapped);
+          } else if (config.visibilityRule === 'when-has-items') {
+            setResolvedItems([]);
+          } else if (items && items.length > 0) {
+            setResolvedItems(items);
+          } else {
+            setResolvedItems([]);
+          }
         }
       } catch (err) {
         console.warn('EventsListingSection: could not fetch dynamic pages', err);
       } finally {
-        if (isMounted) setLoading(false);
+        if (isMounted) {
+          setLoading(false);
+          setFeedLoaded(true);
+        }
       }
     };
 
@@ -180,14 +236,14 @@ export const EventsListingSection: React.FC<{ config: EventsListingSectionConfig
     return () => {
       isMounted = false;
     };
-  }, [source, selectedPageIds, filterCategory, defaultCtaText]);
+  }, [source, selectedPageIds, filterCategory, selectedCatsKey, config.sortBy, config.maxItems, config.collectionLimit, config.hidePastEvents, config.visibilityRule, defaultCtaText, db]);
 
-  // If items prop directly passed in manual mode or updated by editor
+  // If items prop directly passed in manual mode
   useEffect(() => {
-    if (items && items.length > 0) {
+    if (source === 'manual' && items && items.length > 0) {
       setResolvedItems(items);
     }
-  }, [items]);
+  }, [source, items]);
 
   // 6 Visual Styles Presets
   const getPresetStyles = (preset: EventListingStylePreset) => {
@@ -300,6 +356,10 @@ export const EventsListingSection: React.FC<{ config: EventsListingSectionConfig
       item.dayAndTime?.toLowerCase().includes(q)
     );
   });
+
+  if (source !== 'manual' && feedLoaded && shouldHideEmptySection(config.visibilityRule, resolvedItems.length)) {
+    return null;
+  }
 
   return (
     <section

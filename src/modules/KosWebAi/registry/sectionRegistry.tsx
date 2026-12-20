@@ -15,6 +15,7 @@ import { CampaignTiersSection } from '../sections/campaign/CampaignTiersSection'
 import { CampaignDonorsSection } from '../sections/campaign/CampaignDonorsSection';
 import { LiveDonationAlertSection } from '../sections/liveDonationAlert/LiveDonationAlertSection';
 import { VideoGallerySection } from '../sections/videoGallery/VideoGallerySection';
+import { VideoBannerSection } from '../sections/videoBanner/VideoBannerSection';
 import { ImageListingSection } from '../sections/imageListing/ImageListingSection';
 import { FaqSection } from '../sections/faq/FaqSection';
 import { TimerSection } from '../sections/timer/TimerSection';
@@ -66,6 +67,7 @@ import { CampaignTiersEditor } from '../sections/campaign/CampaignTiersEditor';
 import { CampaignDonorsEditor } from '../sections/campaign/CampaignDonorsEditor';
 import { LiveDonationAlertEditor } from '../sections/liveDonationAlert/LiveDonationAlertEditor';
 import { VideoGalleryEditor } from '../sections/videoGallery/VideoGalleryEditor';
+import { VideoBannerEditor } from '../sections/videoBanner/VideoBannerEditor';
 import { ImageListingEditor } from '../sections/imageListing/ImageListingEditor';
 import { FaqSectionEditor } from '../sections/faq/FaqSectionEditor';
 import { TimerEditor } from '../sections/timer/TimerEditor';
@@ -579,6 +581,37 @@ export const SECTION_REGISTRY: Record<SectionType, SectionDefinition> = {
       desktopHeight: '480px',
       backgroundColor: 'transparent',
       images: [],
+    },
+  },
+
+  videoBanner: {
+    type: 'videoBanner',
+    name: 'באנר תמונות ונגן וידאו (BOKO)',
+    category: 'media',
+    description: 'באנר תמונות מתחלף (21:9 / 16:9) המריץ וידאו אחד במודאל קולנועי עם 6 סגנונות מותג',
+    icon: Video,
+    viewComponent: VideoBannerSection as any,
+    editorComponent: VideoBannerEditor as any,
+    defaultConfig: {
+      type: 'videoBanner',
+      visible: true,
+      anchorId: 'videoBanner',
+      stylePreset: 'standard',
+      layout: 'standard',
+      videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      images: [
+        {
+          url: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1600&q=80',
+          title: 'באנר וידאו ראשי',
+        },
+      ],
+      aspectRatio: '21:9',
+      autoPlaySeconds: 5,
+      overlayOpacity: 35,
+      showTitleOverlay: true,
+      buttonShape: 'auto',
+      useBrandColors: true,
+      backgroundColor: 'transparent',
     },
   },
 

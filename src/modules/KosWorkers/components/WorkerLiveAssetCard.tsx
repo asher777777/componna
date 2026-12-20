@@ -5,9 +5,11 @@ import {
   CheckCircle2,
   Copy,
   CreditCard,
+  Download,
   ExternalLink,
   Eye,
   FileCheck2,
+  HardDrive,
   Lightbulb,
   MessageCircle,
   Palette,
@@ -23,6 +25,7 @@ export interface WorkerLiveAssetCardProps {
   result: WorkerLiveExecutionResult;
   displayRoute?: string;
   displayPageTitleHe?: string;
+  ownerPhone?: string;
   onReset: () => void;
   onActivateInOffice?: () => void;
 }
@@ -31,6 +34,7 @@ export const WorkerLiveAssetCard: React.FC<WorkerLiveAssetCardProps> = ({
   result,
   displayRoute,
   displayPageTitleHe,
+  ownerPhone,
   onReset,
   onActivateInOffice,
 }) => {
@@ -55,92 +59,82 @@ export const WorkerLiveAssetCard: React.FC<WorkerLiveAssetCardProps> = ({
   return (
     <div
       dir="rtl"
-      className={`rounded-2xl p-5 space-y-4 shadow-[0_20px_55px_rgba(0,0,0,0.65)] backdrop-blur-md border ${
-        isExecuted
-          ? 'bg-[#06221e]/95 border-emerald-400/55'
-          : 'bg-[#09154A]/95 border-amber-400/50'
-      }`}
+      className="rounded-2xl p-3.5 space-y-2.5 shadow-[0_20px_55px_rgba(0,0,0,0.75)] backdrop-blur-xl border bg-[#060f1c]/95 border-amber-300/35 max-h-[48dvh] overflow-y-auto"
     >
-      {/* Header & Mode Badge */}
-      <div className="space-y-2.5">
-        <div className="flex items-start justify-between gap-2 flex-wrap">
+      {/* Compact Branded Header */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
           {isExecuted ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-xs font-black">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-[11px] font-extrabold">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-              <span>✅ נכסים חיים נוצרו ופעילים במשרד שלך</span>
+              <span>נשמר במשרד</span>
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-black">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/40 text-amber-200 text-[11px] font-extrabold">
               <Eye className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>👁️ תצוגה מקדימה — הנכסים מוכנים להפעלה במשרד שלך</span>
+              <span>תצוגה מקדימה</span>
             </span>
           )}
 
           <button
             type="button"
             onClick={onReset}
-            className="inline-flex items-center gap-1 text-[11px] font-bold text-cyan-200 hover:text-white underline cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-300 hover:text-white cursor-pointer shrink-0"
           >
             <RotateCcw className="w-3 h-3" />
-            <span>שיחה חדשה</span>
+            <span>פעולה חדשה</span>
           </button>
         </div>
 
         {result.summaryHe && (
-          <p className="text-xs sm:text-sm text-slate-100 leading-relaxed font-medium">
+          <p className="text-xs text-slate-200 leading-snug line-clamp-2">
             {result.summaryHe}
           </p>
         )}
 
         {result.warningHe && (
-          <div className="rounded-xl bg-amber-500/15 border border-amber-400/40 px-3 py-2 flex items-start gap-2 text-[11px] text-amber-100">
+          <div className="rounded-xl bg-amber-500/15 border border-amber-400/40 px-2.5 py-1.5 flex items-start gap-2 text-[11px] text-amber-100">
             <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
             <span>{result.warningHe}</span>
           </div>
         )}
       </div>
 
-      {/* Created Assets Checklist */}
+      {/* Compact Created Assets Row */}
       {result.createdAssets.length > 0 && (
-        <div className="rounded-xl bg-slate-950/70 border border-emerald-400/30 p-3.5 space-y-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-black text-emerald-300">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>נכסים שנשמרו במערכת ({result.createdAssets.length}):</span>
-          </div>
-          <ul className="space-y-1.5">
-            {result.createdAssets.map((asset) => (
-              <li
-                key={`${asset.kind}_${asset.id}`}
-                className="flex items-start justify-between gap-2 rounded-lg bg-slate-900/80 border border-white/10 px-3 py-2"
-              >
-                <div className="flex items-start gap-2 min-w-0">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-extrabold text-white truncate">
-                      {asset.labelHe}
-                    </div>
-                    {asset.detailHe && (
-                      <div className="text-[11px] text-slate-300/90 mt-0.5 leading-snug">
-                        {asset.detailHe}
-                      </div>
-                    )}
+        <ul className="space-y-1.5">
+          {result.createdAssets.map((asset) => (
+            <li
+              key={`${asset.kind}_${asset.id}`}
+              className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.04] border border-white/10 px-3 py-2"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white truncate">
+                    {asset.labelHe}
                   </div>
+                  {asset.detailHe && (
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {asset.detailHe}
+                    </div>
+                  )}
                 </div>
-                {asset.liveUrl && (
-                  <a
-                    href={asset.liveUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title="פתח נכס חי"
-                    className="p-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-300 transition shrink-0"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
+              </div>
+              {asset.liveUrl && (
+                <a
+                  href={asset.liveUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="פתח נכס חי"
+                  className="p-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/30 border border-amber-300/35 text-amber-200 transition shrink-0"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
 
       {/* SARIT 1: PAYMENT REQUEST */}
@@ -267,36 +261,55 @@ export const WorkerLiveAssetCard: React.FC<WorkerLiveAssetCardProps> = ({
                 </div>
               )}
 
-              <div className="flex justify-end pt-0.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleCopy(
-                      'receipt_summary',
-                      [
-                        `${result.docTypeHe || 'קבלה'} ${result.docNumber ? `#${result.docNumber}` : ''}`.trim(),
-                        result.clientNameHe ? `לקוח: ${result.clientNameHe}` : '',
-                        typeof result.amountILS === 'number' ? `סכום: ₪${result.amountILS}` : '',
-                        result.receiptSummaryHe || '',
-                      ]
-                        .filter(Boolean)
-                        .join('\n')
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-400/35 text-[11px] font-bold text-cyan-200 transition cursor-pointer"
-                >
-                  {copiedKey === 'receipt_summary' ? (
+              <div className="flex flex-wrap justify-end gap-2 pt-0.5">
+                {(() => {
+                  const receiptText = [
+                    `${result.docTypeHe || 'קבלה'} ${result.docNumber ? `#${result.docNumber}` : ''}`.trim(),
+                    result.clientNameHe ? `לקוח: ${result.clientNameHe}` : '',
+                    typeof result.amountILS === 'number' ? `סכום: ₪${result.amountILS}` : '',
+                    result.receiptSummaryHe || '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n');
+                  const ownerDigits = String(ownerPhone || '')
+                    .replace(/\D/g, '')
+                    .replace(/^0/, '972');
+                  const waUrl = ownerDigits
+                    ? `https://wa.me/${ownerDigits}?text=${encodeURIComponent(receiptText)}`
+                    : `https://wa.me/?text=${encodeURIComponent(receiptText)}`;
+                  return (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>פרטי המסמך הועתקו!</span>
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-[11px] font-bold text-emerald-200 transition"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>
+                          {ownerPhone ? 'שלח קבלה לוואטסאפ של בעל הטננט' : 'שלח קבלה לוואטסאפ'}
+                        </span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy('receipt_summary', receiptText)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-400/35 text-[11px] font-bold text-cyan-200 transition cursor-pointer"
+                      >
+                        {copiedKey === 'receipt_summary' ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>פרטי המסמך הועתקו!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>העתק סיכום מסמך</span>
+                          </>
+                        )}
+                      </button>
                     </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>העתק סיכום מסמך</span>
-                    </>
-                  )}
-                </button>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -442,6 +455,71 @@ export const WorkerLiveAssetCard: React.FC<WorkerLiveAssetCardProps> = ({
               </div>
             )}
           </div>
+
+          {/* Triple Brand Book (.doc & .json) */}
+          {result.tripleBrandBook && (
+            <div className="rounded-xl bg-slate-950/80 border border-emerald-400/35 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-emerald-300">
+                  <FileCheck2 className="w-3.5 h-3.5" />
+                  <span>ספר המותג המשולש (נשמר ב-KosCloud)</span>
+                </span>
+                {result.tripleBrandBook.isOfflineFallback && (
+                  <span className="text-[10px] font-bold text-amber-300">תצוגה מקומית</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <a
+                  href={result.tripleBrandBook.docFileUrl}
+                  download={`BrandBook_${result.brandNameHe || 'brand'}.doc`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="py-2 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-100 font-bold text-xs inline-flex items-center justify-center gap-1.5 transition"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>הורד ספר מותג (.doc)</span>
+                </a>
+                <a
+                  href={result.tripleBrandBook.jsonFileUrl}
+                  download={`BrandBook_${result.brandNameHe || 'brand'}.json`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="py-2 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/45 text-cyan-100 font-bold text-xs inline-flex items-center justify-center gap-1.5 transition"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>הורד DNA (.json)</span>
+                </a>
+              </div>
+            </div>
+          )}
+
+          {/* 1GB KosCloud Quota Status */}
+          {result.cloudQuotaStatus && (
+            <div className="rounded-xl bg-slate-950/75 border border-cyan-400/30 p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 font-black text-cyan-200">
+                  <HardDrive className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>נפח KosCloud חכם (1GB)</span>
+                </span>
+                <span dir="ltr" className="font-mono font-bold text-slate-200">
+                  {result.cloudQuotaStatus.usedMB} / {result.cloudQuotaStatus.quotaMB} MB ({result.cloudQuotaStatus.usedPct}%)
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden border border-white/10">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    result.cloudQuotaStatus.usedPct >= 85
+                      ? 'bg-amber-400'
+                      : 'bg-gradient-to-l from-cyan-400 to-emerald-400'
+                  }`}
+                  style={{ width: `${Math.min(100, Math.max(2, result.cloudQuotaStatus.usedPct))}%` }}
+                />
+              </div>
+              <div className="text-[10px] text-slate-400">
+                נותרו {result.cloudQuotaStatus.remainingMB} MB פנויים בתיקיות המותג של יוני
+              </div>
+            </div>
+          )}
 
           <a
             href={brandStudioRoute}

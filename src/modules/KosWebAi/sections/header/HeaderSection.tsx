@@ -3,7 +3,7 @@ import { HeaderSectionConfig } from '../../types/sectionConfigs';
 import { useBrandDna } from '../../../KosBranding/hooks/useBrandDna';
 import { useTenantScope, ROOT_TENANT_ID } from '../../../../core/tenant';
 import { useSystemConnection } from '../../../../core/connection/SystemConnectionContext';
-import { PageBuilderConfig } from '../../types/pageBuilder.types';
+import { PageBuilderConfig, GlobalPageSettings } from '../../types/pageBuilder.types';
 import { AuthModal } from '../../../../components/Auth/AuthModal';
 import { subscribeToAuth, logoutUser, AuthState } from '../../../../services/firebaseAuth';
 import { TenantAuthService } from '../../../KosTenantProvisioner/services/tenantAuthService';
@@ -23,7 +23,14 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 
-export const HeaderSection: React.FC<{ config: HeaderSectionConfig }> = ({ config }) => {
+const TEMPLATE_LOGO_TEXTS = new Set([
+  'קושאן',
+  'סוכנות דפי נחיתה פרו',
+  'KosTogether',
+  'קוסטוגדר',
+]);
+
+export const HeaderSection: React.FC<{ config: HeaderSectionConfig; globalSettings?: GlobalPageSettings }> = ({ config, globalSettings }) => {
   const brandContext = useBrandDna();
   const { tenantId } = useTenantScope();
   const { db, firebaseApp } = useSystemConnection();
@@ -193,20 +200,30 @@ export const HeaderSection: React.FC<{ config: HeaderSectionConfig }> = ({ confi
     safeContextDna?.identity?.companyName ||
     '';
 
+  const sanitizedRawCompanyName =
+    !isMasterTenant && TEMPLATE_LOGO_TEXTS.has(rawCompanyName.trim()) ? '' : rawCompanyName.trim();
+
+  const rawGlobalCompanyName = (globalSettings?.companyName || '').trim();
+  const sanitizedGlobalCompanyName =
+    !isMasterTenant && TEMPLATE_LOGO_TEXTS.has(rawGlobalCompanyName) ? '' : rawGlobalCompanyName;
+
   const brandCompanyName =
-    (!isMasterTenant && rawCompanyName === 'קושאן' ? '' : rawCompanyName) ||
+    sanitizedRawCompanyName ||
+    sanitizedGlobalCompanyName ||
     (isMasterTenant ? 'KosTogether' : tenantId || '');
 
   const rawSlogan =
     activeDna?.identity?.slogan ||
     safeContextDna?.identity?.slogan ||
+    globalSettings?.slogan ||
     '';
 
   const brandSlogan =
     (!isMasterTenant && rawSlogan === 'כל אדם זה נכס' ? '' : rawSlogan) ||
     (isMasterTenant ? 'כל אדם זה נכס' : '');
 
-  const sanitizedLogoText = !isMasterTenant && logoText === 'קושאן' ? '' : logoText;
+  const trimmedLogoText = (logoText || '').trim();
+  const sanitizedLogoText = !isMasterTenant && TEMPLATE_LOGO_TEXTS.has(trimmedLogoText) ? '' : trimmedLogoText;
   const effectiveTitle = sanitizedLogoText || brandCompanyName;
   const effectiveSlogan = brandSlogan;
 
@@ -509,13 +526,17 @@ export const HeaderSection: React.FC<{ config: HeaderSectionConfig }> = ({ confi
                           type="button"
                           onClick={() => {
                             setMobileMenuOpen(false);
-                            window.dispatchEvent(new CustomEvent('kosun:open-tenant-settings'));
+                            if (typeof window !== 'undefined') {
+                              (window as any).__kosun_suppress_universal_dock = false;
+                              window.dispatchEvent(new CustomEvent('kosun_suppress_dock_state', { detail: { suppressed: false } }));
+                              window.dispatchEvent(new CustomEvent('kosun:reveal-editor-dock'));
+                            }
                           }}
                           className="w-full flex items-center justify-center gap-2 p-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 text-xs font-bold transition shadow-xs cursor-pointer"
-                          title="הגדרות חשבון, מפתחות שירותים, תשלומים, רכיבים פעילים ושדרוגים"
+                          title="גלה את תפריט העורך הצף"
                         >
-                          <Settings className="w-4 h-4" />
-                          <span>הגדרות, מפתחות וחשבון</span>
+                          <Sparkles className="w-4 h-4 text-amber-500 animate-pulse" />
+                          <span>גלה תפריט עורך</span>
                         </button>
                         <button
                           type="button"

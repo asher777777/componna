@@ -1,4 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { getFirestore } from 'firebase/firestore';
+import { useSearchParams } from 'react-router-dom';
 import {
   Briefcase,
   Building2,
@@ -32,12 +34,14 @@ import type {
 export interface KosWorkersHubViewProps {
   initialOfficeScope?: 'main_office' | 'worker_office';
   initialWorkerId?: string;
+  initialViewMode?: 'office_entry' | 'management';
   onSwitchToClassicView?: () => void;
 }
 
 const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
   initialOfficeScope,
   initialWorkerId,
+  initialViewMode,
   onSwitchToClassicView,
 }) => {
   const {
@@ -51,28 +55,66 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
     refreshOverview,
   } = useKosWorkersContext();
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlWorkerId = searchParams.get('worker');
+
   const [activeTab, setActiveTab] = useState<'workers' | 'bundles' | 'contracts'>('workers');
-  const [viewMode, setViewMode] = useState<'office_entry' | 'management'>('office_entry');
-  const [officeScope, setOfficeScope] = useState<'main_office' | 'worker_office'>(
-    initialOfficeScope || (initialWorkerId ? 'worker_office' : 'main_office')
-  );
+  const [viewMode, setViewMode] = useState<'office_entry' | 'management'>(() => {
+    if (urlWorkerId || initialWorkerId) return 'office_entry';
+    return initialViewMode || 'office_entry';
+  });
+  const [officeScope, setOfficeScope] = useState<'main_office' | 'worker_office'>(() => {
+    if (urlWorkerId) return 'worker_office';
+    return initialOfficeScope || (initialWorkerId ? 'worker_office' : 'main_office');
+  });
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(initialWorkerId || null);
+  const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(
+    () => urlWorkerId || initialWorkerId || null
+  );
+
+  const updateWorkerInUrl = useCallback(
+    (workerId: string | null) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (workerId) {
+            next.set('worker', workerId);
+          } else {
+            next.delete('worker');
+          }
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
 
   useEffect(() => {
-    if (initialOfficeScope) setOfficeScope(initialOfficeScope);
-  }, [initialOfficeScope]);
+    if (urlWorkerId) {
+      setSelectedWorkerId(urlWorkerId);
+      setOfficeScope('worker_office');
+    }
+  }, [urlWorkerId]);
 
   useEffect(() => {
-    if (initialWorkerId) {
+    if (initialOfficeScope && !urlWorkerId) setOfficeScope(initialOfficeScope);
+  }, [initialOfficeScope, urlWorkerId]);
+
+  useEffect(() => {
+    if (initialWorkerId && !urlWorkerId) {
       setSelectedWorkerId(initialWorkerId);
       if (!initialOfficeScope) setOfficeScope('worker_office');
     }
-  }, [initialWorkerId, initialOfficeScope]);
+  }, [initialWorkerId, initialOfficeScope, urlWorkerId]);
   const [activeAction, setActiveAction] = useState<WorkerQuickActionDTO | null>(null);
   const [ceremonySelection, setCeremonySelection] = useState<DealCeremonySelection | null>(null);
   const [showFolderUploader, setShowFolderUploader] = useState(false);
   const { firebaseApp } = useSystemConnection();
+  const firestoreDb = useMemo(
+    () => (firebaseApp ? getFirestore(firebaseApp) : undefined),
+    [firebaseApp]
+  );
   const [authState, setAuthState] = useState<AuthState | null>(null);
   const [simulatedMode, setSimulatedMode] = useState<WorkerViewerMode | null>(null);
 
@@ -179,7 +221,15 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
     setSelectedWorkerId(target.workerId);
     setOfficeScope('worker_office');
     setViewMode('office_entry');
+    updateWorkerInUrl(target.workerId);
   };
+
+  const handleBackToMainOffice = useCallback(() => {
+    setActiveAction(null);
+    setOfficeScope('main_office');
+    setSelectedWorkerId(null);
+    updateWorkerInUrl(null);
+  }, [updateWorkerInUrl]);
 
   if (viewMode === 'office_entry' && workersLoading && !activeWorkerRoom) {
     return (
@@ -207,10 +257,7 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
             onSelectTenant={(tid) => setInspectedTenantId(tid)}
             onSelectAction={(act) => setActiveAction(act)}
             onBackToVideo={() => setActiveAction(null)}
-            onBackToMainOffice={() => {
-              setActiveAction(null);
-              setOfficeScope('main_office');
-            }}
+            onBackToMainOffice={handleBackToMainOffice}
             onOpenCeremony={(sel) => setCeremonySelection(sel)}
             onSwitchWorkerByAgentId={handleSwitchWorkerByAgentId}
             onOpenManagement={
@@ -225,8 +272,16 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
         ) : (
           <WorkerStageCanvas
             officeScope={officeScope}
-            mainOfficeEntryLoopUrl={tenantId === '_master' ? '/kosworkers/entry_loop.mp4' : undefined}
-            mainOfficeVideoUrl={tenantId === '_master' ? '/kosworkers/welcome.mp4' : undefined}
+            tenantId={tenantId}
+            db={firestoreDb}
+            overview={overview}
+            profileKey={authState?.uid || 'guest_local'}
+            mainOfficeEntryLoopUrl={
+              tenantId === '_master' || tenantId === 'so' ? '/kosworkers/entry_loop.mp4' : undefined
+            }
+            mainOfficeVideoUrl={
+              tenantId === '_master' || tenantId === 'so' ? '/kosworkers/welcome.mp4' : undefined
+            }
             mainOfficeTitle={
               tenantId !== '_master'
                 ? overview?.clientName
@@ -249,8 +304,9 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
             onSelectOfficeWorker={(wid) => {
               setSelectedWorkerId(wid);
               setOfficeScope('worker_office');
+              updateWorkerInUrl(wid);
             }}
-            onBackToMainOffice={() => setOfficeScope('main_office')}
+            onBackToMainOffice={handleBackToMainOffice}
             isHired={
               hired?.status === 'active' || activeWorkerRoom.commercial.agentId === 'office_base'
             }
@@ -272,7 +328,7 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
             onSwitchToClassicView={canAccessManagement ? onSwitchToClassicView : undefined}
             onExecuteQuickAction={(act) => setActiveAction(act)}
             onOpenHireCeremony={() => handleHireWorker(activeWorkerRoom)}
-            onAskQuestion={(q) => {
+            onAskQuestion={(q, personalizedContext) => {
               const knowledgeContext = Object.values(activeWorkerRoom.knowledgeCollections || {})
                 .flat()
                 .slice(0, 6)
@@ -286,7 +342,10 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
                   activeWorkerRoom.systemPrompts.corePersonaPrompt,
                   activeWorkerRoom.systemPrompts.userQaPrompt,
                   activeWorkerRoom.systemPrompts.handoffPrompt,
-                ].join('\n'),
+                  personalizedContext || '',
+                ]
+                  .filter(Boolean)
+                  .join('\n'),
                 userMessage: q,
                 knowledgeContext: knowledgeContext || undefined,
               });

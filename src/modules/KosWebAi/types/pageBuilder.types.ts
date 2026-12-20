@@ -33,6 +33,7 @@ export type SectionType =
   | 'kosvidio'
   | 'kosvidioGallery'
   | 'videoEngagement'
+  | 'videoBanner'
   | 'tiktokHero'
   | 'dynamicListing'
   | 'dynamicCategories'

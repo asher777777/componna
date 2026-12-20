@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Lock, Globe, KeyRound, ArrowRight, ShieldCheck, AlertCircle, RefreshCw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Lock, ArrowRight, ShieldCheck, AlertCircle, RefreshCw } from 'lucide-react';
+import { doc, getDoc } from 'firebase/firestore';
 import { TenantRecord } from '../contracts';
 import { TenantAuthService } from '../../modules/KosTenantProvisioner/services/tenantAuthService';
 import { useSystemConnection } from '../connection/SystemConnectionContext';
@@ -21,6 +22,31 @@ export const TenantAdminLoginView: React.FC<TenantAdminLoginViewProps> = ({
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [introVideoUrl, setIntroVideoUrl] = useState<string | null>(null);
+
+  const isYonyIntroLogin = tenantRecord.onboardingMode === 'yony_intro_login';
+
+  useEffect(() => {
+    if (!isYonyIntroLogin || !db) return;
+    let cancelled = false;
+    getDoc(doc(db, 'tenants', '_public', 'workers', 'yony_branding'))
+      .then((snap) => {
+        if (cancelled || !snap.exists()) return;
+        const data = snap.data() as {
+          segments?: Array<{ segmentId?: string; sceneRole?: string; videoUrl?: string }>;
+        };
+        const segIntro =
+          data?.segments?.find((s) => s.segmentId === 'seg_intro' || s.sceneRole === 'intro') ||
+          data?.segments?.find((s) => Boolean(s.videoUrl));
+        if (segIntro?.videoUrl) {
+          setIntroVideoUrl(segIntro.videoUrl);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isYonyIntroLogin, db]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,6 +75,13 @@ export const TenantAdminLoginView: React.FC<TenantAdminLoginViewProps> = ({
           window.location.href = url.toString();
           return;
         }
+        if (isYonyIntroLogin) {
+          const url = new URL(window.location.href);
+          url.pathname = '/workers';
+          url.search = '';
+          window.location.href = url.toString();
+          return;
+        }
         const targetPath = (currentPath && currentPath !== '/' && !isPublicContentPath(currentPath)) ? currentPath : '/brand-dna';
         const url = new URL(window.location.href);
         url.pathname = targetPath;
@@ -65,7 +98,23 @@ export const TenantAdminLoginView: React.FC<TenantAdminLoginViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4 font-sans relative selection:bg-indigo-500 selection:text-white" dir="rtl">
+    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4 font-sans relative overflow-hidden selection:bg-indigo-500 selection:text-white" dir="rtl">
+      {/* Yoni Intro Video Full-Screen Background */}
+      {isYonyIntroLogin && introVideoUrl && (
+        <>
+          <video
+            src={introVideoUrl}
+            autoPlay
+            muted
+            loop
+            playsInline
+            onError={() => setIntroVideoUrl(null)}
+            className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none"
+          />
+          <div className="absolute inset-0 bg-slate-950/65 backdrop-blur-[2px] z-0 pointer-events-none" />
+        </>
+      )}
+
       {/* Background Glow */}
       <div className="absolute top-1/4 -translate-y-1/2 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 w-80 h-80 bg-purple-600/15 rounded-full blur-3xl pointer-events-none" />
@@ -150,16 +199,18 @@ export const TenantAdminLoginView: React.FC<TenantAdminLoginViewProps> = ({
             </button>
           </form>
 
-          <div className="pt-2 border-t border-slate-800/80 text-center">
-            <button
-              type="button"
-              onClick={onBackToPublic}
-              className="text-xs text-slate-400 hover:text-slate-200 transition inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>חזרה לאתר הציבורי של {tenantRecord.clientName}</span>
-            </button>
-          </div>
+          {!isYonyIntroLogin && (
+            <div className="pt-2 border-t border-slate-800/80 text-center">
+              <button
+                type="button"
+                onClick={onBackToPublic}
+                className="text-xs text-slate-400 hover:text-slate-200 transition inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowRight className="w-3.5 h-3.5" />
+                <span>חזרה לאתר הציבורי של {tenantRecord.clientName}</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Security Footer Note */}

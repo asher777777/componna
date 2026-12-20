@@ -14,6 +14,7 @@ export * from './blueprints/pageBlueprints';
 export * from './registry/sectionRegistry';
 export * from './generators';
 export * from './services/pageBuilderFirestore';
+export * from './services/yonyHomePageGenerator';
 
 // Main Components
 export * from './PageBuilder';

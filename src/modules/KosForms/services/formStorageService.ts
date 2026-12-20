@@ -75,6 +75,26 @@ export function subscribeSmartForms(
 }
 
 /**
+ * Increment live form view counter immediately when a visitor opens the form.
+ */
+export async function recordSmartFormView(
+  formId: string,
+  customFirestore?: Firestore,
+  collectionName: string = DEFAULT_FORMS_COLLECTION
+): Promise<void> {
+  const targetDb = customFirestore || db;
+  if (!targetDb || !formId) return;
+  try {
+    await updateDoc(doc(targetDb, collectionName, formId), {
+      viewsCount: increment(1),
+      lastViewedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.warn(`[recordSmartFormView] Skipped for ${formId}:`, err);
+  }
+}
+
+/**
  * Fetch single form definition by ID
  */
 export async function getSmartFormById(
@@ -89,7 +109,78 @@ export async function getSmartFormById(
     const docRef = doc(targetDb, collectionName, formId);
     const docSnap = await getDoc(docRef);
     if (docSnap.exists()) {
-      return { id: docSnap.id, ...docSnap.data() } as SmartFormDefinition;
+      const data = docSnap.data() as any;
+      if (!Array.isArray(data.steps) && Array.isArray(data.fields)) {
+        const steps = data.fields.map((f: any, idx: number) => {
+          const rawType = String(f?.type || 'text').toLowerCase();
+          const fieldType =
+            rawType === 'tel'
+              ? 'phone'
+              : rawType === 'select'
+                ? 'single_choice'
+                : rawType === 'checkbox'
+                  ? 'multi_choice'
+                  : rawType;
+          const labelLower = String(f?.label || '').toLowerCase();
+          const mappingKey =
+            rawType === 'tel' || labelLower.includes('טלפון') || labelLower.includes('נייד')
+              ? 'conta_phone'
+              : rawType === 'email' || labelLower.includes('אימייל') || labelLower.includes('מייל')
+                ? 'email'
+                : labelLower.includes('שם')
+                  ? 'conta_name'
+                  : f?.name || `field_${idx + 1}`;
+          return {
+            id: String(f?.id || `step_${idx + 1}`),
+            order: idx,
+            title: String(f?.label || `שדה ${idx + 1}`),
+            fieldType,
+            iconName: rawType === 'tel' ? 'Phone' : rawType === 'email' ? 'Mail' : 'User',
+            placeholder: String(f?.placeholder || f?.label || '').trim(),
+            required: Boolean(f?.required),
+            mappingKey,
+            options: Array.isArray(f?.options)
+              ? f.options.map((opt: any, oIdx: number) =>
+                  typeof opt === 'string'
+                    ? { id: `opt_${oIdx + 1}`, label: opt, value: opt }
+                    : opt
+                )
+              : undefined,
+          };
+        });
+        return {
+          id: docSnap.id,
+          title: data.title || 'טופס לידים',
+          slug: data.slug || docSnap.id,
+          description: data.description || '',
+          tone: data.tone || 'innovative_tech',
+          steps,
+          theme: data.theme || {
+            primaryColor: '#0f172a',
+            accentColor: '#06b6d4',
+            backgroundColor: '#020617',
+            textColor: '#f8fafc',
+            cardBackground: '#0f172a',
+            borderRadius: 'xl',
+            showProgressBar: true,
+            showStepNumbers: true,
+            luxuryBorder: true,
+            buttonStyle: 'gradient',
+            displayMode: 'standard_card',
+          },
+          completion: data.completion || {
+            title: 'הפרטים נקלטו בהצלחה!',
+            subtitle: data.autoReplyHe || 'תודה שפנית אלינו, נחזור אליך בהקדם.',
+            iconName: 'CheckCircle2',
+            showRedirectButton: false,
+          },
+          createdAt: data.createdAt || new Date().toISOString(),
+          updatedAt: data.updatedAt || new Date().toISOString(),
+          status: data.status === 'active' ? 'published' : data.status || 'published',
+          isCrmSyncEnabled: data.isCrmSyncEnabled ?? true,
+        } as SmartFormDefinition;
+      }
+      return { id: docSnap.id, ...data } as SmartFormDefinition;
     }
     return null;
   } catch (error) {

@@ -108,8 +108,8 @@ const YONY_KNOWLEDGE_COLLECTIONS = {
       id: 'bdna_hq_images_and_copy',
       titleHe: 'יצירת תמונות אווירה איכותיות וקופי מותאם מותג',
       contentHe:
-        'הסטודיו של יוני מפיק עד 20 תמונות איכותיות ועד 80 פעולות תוכן ועיצוב בחודש, מותאמות במדויק לפלטת הצבעים ולטון הדיבור של המותג, ושומר אותן בספריית המדיה של המשרד (+2GB אחסון).',
-      tags: ['תמונות איכותיות', 'קופי', 'ספריית מדיה', '2GB'],
+        'הסטודיו של יוני מפיק עד 5 עמודים בחודש, ספר מותג ותמונות אווירה איכותיות המותאמות במדויק לפלטת הצבעים ולטון הדיבור של המותג, ושומר אותן באחסון KosCloud מנוהל (+1GB אחסון KosCloud).',
+      tags: ['תמונות איכותיות', 'קופי', 'ספר מותג', 'KosCloud', '1GB'],
     },
   ],
   market_intelligence: [
@@ -163,8 +163,8 @@ const YONY_KNOWLEDGE_COLLECTIONS = {
       id: 'faq_yony_pricing_bundles',
       titleHe: 'תמחור יוני וחבילות המשרד',
       contentHe:
-        'גיוס יוני כעובד בודד עולה 178 ש"ח לחודש וכולל עד 80 פעולות תוכן ועיצוב, 20 תמונות איכותיות ו-+2GB אחסון מדיה. יוני כבר כלול בחבילות Starter (249 ש"ח), Growth (379 ש"ח), Pro (649 ש"ח) ו-All-In (949 ש"ח) — ללא התחייבות מתמשכת.',
-      tags: ['מחיר', '178', 'Starter', 'Growth', 'Pro', 'All-In'],
+        'גיוס יוני כעובד בודד עולה 199 ש"ח לחודש וכולל עד 5 עמודים בחודש, ספר מותג ו-+1GB אחסון KosCloud. יוני כבר כלול בחבילות Starter (249 ש"ח), Growth (379 ש"ח), Pro (649 ש"ח) ו-All-In (949 ש"ח) — ללא התחייבות מתמשכת.',
+      tags: ['מחיר', '199', '5 עמודים', '1GB', 'KosCloud', 'Starter', 'Growth', 'Pro', 'All-In'],
     },
     {
       id: 'faq_yony_vs_freelancers',
@@ -258,6 +258,14 @@ async function main() {
   ];
 
   const patchPayload = {
+    commercial: {
+      agentId: 'branding_agent',
+      monthlyPriceILS: 199,
+      monthlyPageLimit: 5,
+      includedActionsLabelHe: 'עד 5 עמודים בחודש + ספר מותג + 1GB אחסון KosCloud',
+      storageBonusGB: 1,
+      includedInBundles: ['starter', 'growth', 'pro', 'all_in'],
+    },
     quickServerActions: YONY_QUICK_SERVER_ACTIONS,
     knowledgeCollections: YONY_KNOWLEDGE_COLLECTIONS,
     interAgentHandoffs: YONY_INTER_AGENT_HANDOFFS,

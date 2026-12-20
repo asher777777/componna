@@ -7,6 +7,7 @@ import {
 import { PageBuilderColorPicker } from '../../ui/PageBuilderColorPicker';
 import { PageBuilderImageUpload } from '../../ui/PageBuilderImageUpload';
 import { RichContentWysiwygEditor } from '../richContent/RichContentWysiwygEditor';
+import { PAGE_CATEGORIES, PageCategory } from '../../types/pageBuilder.types';
 import { useHostCapabilities } from '../../../../core/bridge/HostCapabilitiesContext';
 import { BrandDnaContract, AiTextAssistantContract, TenantStylePreset } from '../../../../core/contracts';
 import { resolveLiveBrandDna } from '../../services/brandSectionHydrator';
@@ -620,6 +621,87 @@ export const DynamicCategoriesEditor: React.FC<DynamicCategoriesEditorProps> = (
 
         {openMainAccordion === 'categories' && (
           <div className="p-3.5 border-t border-white/10 space-y-3 bg-black/40">
+            {/* Dynamic Auto-Slug Mode Controls */}
+            <div className="p-3 rounded-xl border border-amber-500/20 bg-amber-500/5 space-y-2.5">
+              <span className="text-[11px] font-bold text-amber-300 block">מצב טעינת קטגוריות:</span>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: 'auto_active_slugs', label: 'דינמי אוטומטי (לפי סלגים פעילים)' },
+                  { id: 'manual', label: 'כרטיסים ידניים בלבד' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => handleUpdate({ sourceMode: m.id as any })}
+                    className={clsx(
+                      'p-2 rounded-xl border text-[11px] transition cursor-pointer text-right',
+                      (config.sourceMode || (config.categories?.length ? 'manual' : 'auto_active_slugs')) === m.id
+                        ? 'border-amber-500 bg-amber-500/20 text-white font-bold'
+                        : 'border-white/10 bg-white/5 text-zinc-400 hover:bg-white/10'
+                    )}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {(config.sourceMode === 'auto_active_slugs' || (!config.sourceMode && !config.categories?.length)) && (
+                <div className="space-y-2 pt-2 border-t border-white/10">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['info_content', 'service_product', 'event', 'course', 'youtube_post', 'community', 'fundraising', 'checkout', 'general'] as PageCategory[]).map((catKey) => {
+                      const spec = PAGE_CATEGORIES[catKey];
+                      const selected = (config.selectedCategories || []).includes(catKey);
+                      return (
+                        <button
+                          key={catKey}
+                          type="button"
+                          onClick={() => {
+                            const cur = config.selectedCategories || [];
+                            const next = selected ? cur.filter((c) => c !== catKey) : [...cur, catKey];
+                            handleUpdate({ selectedCategories: next });
+                          }}
+                          className={clsx(
+                            'px-2 py-1 rounded-lg border text-[10px] cursor-pointer transition',
+                            selected
+                              ? 'border-amber-500 bg-amber-500/25 text-white font-bold'
+                              : 'border-white/10 bg-white/5 text-zinc-400 hover:text-white'
+                          )}
+                        >
+                          /{spec.slugPrefixLower} · {spec.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] text-zinc-300">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.hideEmptyCategories ?? true}
+                        onChange={(e) => handleUpdate({ hideEmptyCategories: e.target.checked })}
+                      />
+                      <span>הסתר סלגים ריקים</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.showItemCounts ?? true}
+                        onChange={(e) => handleUpdate({ showItemCounts: e.target.checked })}
+                      />
+                      <span>הצג מונה פריטים חי</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer col-span-2">
+                      <input
+                        type="checkbox"
+                        checked={(config.visibilityRule || 'always') === 'when-has-items'}
+                        onChange={(e) => handleUpdate({ visibilityRule: e.target.checked ? 'when-has-items' : 'always' })}
+                      />
+                      <span>הסתר אזור אוטומטית אם אין קטגוריות פעילות</span>
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="space-y-3">
               {(config.categories || []).map((cat, idx) => (
                 <div

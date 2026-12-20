@@ -1,3 +1,10 @@
+import type { Firestore } from 'firebase/firestore';
+import type { BrandDna } from '../../../core/contracts';
+import {
+  generateAndSaveTripleBrandBook,
+  getYonyCloudQuotaStatus,
+  type YonyCloudQuotaStatus,
+} from '../../KosCloudStore/services/yonyBrandCloudService';
 import {
   askWorkerStructuredPlan,
   executeWorkerActionOnServer,
@@ -46,6 +53,12 @@ export interface WorkerLiveExecutionResult {
   toneOfVoiceHe?: string;
   keyMessagesHe?: string[];
   brandDnaRoute?: string;
+  tripleBrandBook?: {
+    docFileUrl: string;
+    jsonFileUrl: string;
+    isOfflineFallback: boolean;
+  };
+  cloudQuotaStatus?: YonyCloudQuotaStatus;
   competitorsHe?: Array<{ name: string; strength: string; gap: string }>;
   differentiatorsHe?: string[];
   recommendedOffersHe?: string[];
@@ -92,6 +105,36 @@ interface PaymentRequestPlanSchema {
   paymentMessageHe?: string;
 }
 
+function appendPaymentUrlParams(
+  rawUrl: string,
+  params: {
+    amountILS: number;
+    serviceTitleHe: string;
+    clientNameHe?: string;
+    phone?: string;
+    email?: string;
+    contactId?: string;
+    communityName?: string;
+  }
+): string {
+  try {
+    const url = new URL(rawUrl);
+    url.searchParams.set('amount', String(params.amountILS));
+    if (params.serviceTitleHe) url.searchParams.set('service', params.serviceTitleHe);
+    if (params.clientNameHe) url.searchParams.set('clientName', params.clientNameHe);
+    if (params.phone) url.searchParams.set('phone', params.phone);
+    if (params.email) url.searchParams.set('email', params.email);
+    if (params.contactId) url.searchParams.set('contactId', params.contactId);
+    if (params.communityName) {
+      url.searchParams.set('community', params.communityName);
+      url.searchParams.set('personalized', '1');
+    }
+    return url.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 export async function executePaymentRequestAction(params: {
   tenantId: string;
   isGuest: boolean;
@@ -99,6 +142,10 @@ export async function executePaymentRequestAction(params: {
   serviceTitle: string;
   amountILS: number;
   clientName?: string;
+  contactId?: string;
+  phone?: string;
+  email?: string;
+  communityName?: string;
   knowledgeContext?: string;
 }): Promise<WorkerLiveExecutionResult> {
   const workerId = String(params.worker?.workerId || 'sarit_accounting').trim() || 'sarit_accounting';
@@ -106,6 +153,10 @@ export async function executePaymentRequestAction(params: {
   const serviceTitleClean = String(params.serviceTitle || '').trim() || 'שירות מקצועי';
   const amountILS = sanitizePositiveAmount(params.amountILS, 250);
   const clientNameHe = String(params.clientName || '').trim();
+  const communityName = String(params.communityName || '').trim();
+  const phone = String(params.phone || '').trim();
+  const email = String(params.email || '').trim();
+  const contactId = String(params.contactId || '').trim();
 
   const schemaPrompt = `${resolveWorkerSystemPrompt(params.worker, DEFAULT_SARIT_PROMPT)}
 
@@ -145,22 +196,45 @@ export async function executePaymentRequestAction(params: {
     String(plan.paymentMessageHe || '').trim() ||
     `שלום${clientNameHe ? ` ${clientNameHe}` : ''}, מצורף קישור מאובטח להסדרת התשלום עבור "${serviceTitleHe}" בסך ₪${amountILS}. תודה רבה!`;
 
-  const previewPaymentUrl = `https://kosun.pro/?formId=sarit_pay_preview`;
-  const previewWhatsappUrl = `https://wa.me/?text=${encodeURIComponent(`${paymentMessageHe}\n${previewPaymentUrl}`)}`;
+  const urlParamPayload = {
+    amountILS,
+    serviceTitleHe,
+    clientNameHe: clientNameHe || undefined,
+    phone: phone || undefined,
+    email: email || undefined,
+    contactId: contactId || undefined,
+    communityName: communityName || undefined,
+  };
+
+  const previewPaymentUrl = appendPaymentUrlParams(
+    'https://kosun.pro/?formId=sarit_pay_preview',
+    urlParamPayload
+  );
+  const targetPhoneDigits = phone.replace(/\D/g, '').replace(/^0/, '972');
+  const buildWaUrl = (payUrl: string) =>
+    targetPhoneDigits
+      ? `https://wa.me/${targetPhoneDigits}?text=${encodeURIComponent(`${paymentMessageHe}\n${payUrl}`)}`
+      : `https://wa.me/?text=${encodeURIComponent(`${paymentMessageHe}\n${payUrl}`)}`;
+  const previewWhatsappUrl = buildWaUrl(previewPaymentUrl);
+
+  const communityNoteHe = communityName
+    ? ` (קישור עם פרמטרים מותאמים לקהילת "${communityName}" — הוסיפי &clientName={{שם}}&phone={{טלפון}} בשליחה המרוכזת כדי שכל חבר יקבל את פרטיו בעמוד)`
+    : '';
 
   if (guest) {
     return {
       actionType: 'payment_request',
       mode: 'preview',
       summaryHe:
-        String(plan.summaryHe || '').trim() ||
-        `הכנתי טיוטת דרישת תשלום עבור "${serviceTitleHe}" בסך ₪${amountILS}${clientNameHe ? ` ללקוח/ה ${clientNameHe}` : ''}.`,
+        (String(plan.summaryHe || '').trim() ||
+          `הכנתי טיוטת דרישת תשלום עבור "${serviceTitleHe}" בסך ₪${amountILS}${clientNameHe ? ` ללקוח/ה ${clientNameHe}` : ''}.`) +
+        communityNoteHe,
       createdAssets: [],
       paymentUrl: previewPaymentUrl,
       whatsappShareUrl: previewWhatsappUrl,
       amountILS,
       serviceTitleHe,
-      clientNameHe: clientNameHe || undefined,
+      clientNameHe: clientNameHe || communityName || undefined,
       paymentMessageHe,
       warningHe:
         'מצב תצוגה מקדימה בלבד (אורח): טופס התשלום ודרישת התשלום טרם נשמרו ב-Firestore. התחבר למשרד שלך כדי להפיק קישור גבייה אמיתי.',
@@ -175,22 +249,33 @@ export async function executePaymentRequestAction(params: {
       serviceTitleHe,
       amountILS,
       clientNameHe,
+      phone,
+      email,
+      contactId,
+      communityName,
       paymentMessageHe,
     },
   });
+
+  const livePaymentUrl = appendPaymentUrlParams(
+    serverRes.paymentUrl || previewPaymentUrl,
+    urlParamPayload
+  );
+  const liveWhatsappUrl = buildWaUrl(livePaymentUrl);
 
   return {
     actionType: 'payment_request',
     mode: 'executed',
     summaryHe:
-      String(plan.summaryHe || '').trim() ||
-      `טופס תשלום פעיל ודרישת תשלום בסך ₪${amountILS} עבור "${serviceTitleHe}" נוצרו ונשמרו במערכת!`,
+      (String(plan.summaryHe || '').trim() ||
+        `טופס תשלום פעיל ודרישת תשלום בסך ₪${amountILS} עבור "${serviceTitleHe}" נוצרו ונשמרו במערכת!`) +
+      communityNoteHe,
     createdAssets: Array.isArray(serverRes.createdAssets) ? serverRes.createdAssets : [],
-    paymentUrl: serverRes.paymentUrl || previewPaymentUrl,
-    whatsappShareUrl: serverRes.whatsappShareUrl || previewWhatsappUrl,
+    paymentUrl: livePaymentUrl,
+    whatsappShareUrl: liveWhatsappUrl,
     amountILS,
     serviceTitleHe,
-    clientNameHe: clientNameHe || undefined,
+    clientNameHe: clientNameHe || communityName || undefined,
     paymentMessageHe,
   };
 }
@@ -340,6 +425,12 @@ export async function executeExpensesTrackerAction(params: {
   expenseText: string;
   amountILS?: number;
   supplierName?: string;
+  isPaid?: boolean;
+  paymentMethod?: string;
+  cardLast4?: string;
+  bankAccountNumber?: string;
+  invoiceFileUrl?: string;
+  invoiceDate?: string;
   knowledgeContext?: string;
 }): Promise<WorkerLiveExecutionResult> {
   const workerId = String(params.worker?.workerId || 'sarit_accounting').trim() || 'sarit_accounting';
@@ -408,6 +499,12 @@ export async function executeExpensesTrackerAction(params: {
             categoryHe: String(item?.categoryHe || 'הוצאות תפעול').trim() || 'הוצאות תפעול',
             amountILS: amt,
             notesHe: String(item?.notesHe || expenseText).trim(),
+            ...(params.isPaid !== undefined ? { isPaid: params.isPaid } : {}),
+            ...(params.paymentMethod ? { paymentMethod: params.paymentMethod } : {}),
+            ...(params.cardLast4 ? { cardLast4: params.cardLast4 } : {}),
+            ...(params.bankAccountNumber ? { bankAccountNumber: params.bankAccountNumber } : {}),
+            ...(params.invoiceFileUrl ? { invoiceFileUrl: params.invoiceFileUrl } : {}),
+            ...(params.invoiceDate ? { invoiceDate: params.invoiceDate } : {}),
           };
         })
       : [
@@ -416,6 +513,12 @@ export async function executeExpensesTrackerAction(params: {
             categoryHe: 'הוצאות תפעול',
             amountILS: explicitAmount ?? 0,
             notesHe: expenseText || 'הוצאה עסקית שנרשמה דרך שרית',
+            ...(params.isPaid !== undefined ? { isPaid: params.isPaid } : {}),
+            ...(params.paymentMethod ? { paymentMethod: params.paymentMethod } : {}),
+            ...(params.cardLast4 ? { cardLast4: params.cardLast4 } : {}),
+            ...(params.bankAccountNumber ? { bankAccountNumber: params.bankAccountNumber } : {}),
+            ...(params.invoiceFileUrl ? { invoiceFileUrl: params.invoiceFileUrl } : {}),
+            ...(params.invoiceDate ? { invoiceDate: params.invoiceDate } : {}),
           },
         ];
 
@@ -500,6 +603,8 @@ export async function executeVisualBrandAction(params: {
   businessName: string;
   businessStyle: string;
   knowledgeContext?: string;
+  db?: Firestore | null;
+  existingBrandDna?: BrandDna | null;
 }): Promise<WorkerLiveExecutionResult> {
   const workerId = String(params.worker?.workerId || 'yony_branding').trim() || 'yony_branding';
   const guest = isGuestMode(params.tenantId, params.isGuest);
@@ -567,13 +672,114 @@ export async function executeVisualBrandAction(params: {
           'פתרון מדויק שחוסך זמן ומבדל את העסק מול כל מתחרה.',
         ];
 
+  const baseDna = params.existingBrandDna;
+  const brandDnaForTripleBook: BrandDna = {
+    identity: {
+      ...(baseDna?.identity || {
+        companyName: brandNameHe,
+        organizationType: 'חברה',
+        organizationPurpose: businessStyle,
+        memberCount: '1-10',
+        slogan: taglineHe,
+        companyVision: keyMessagesHe.join(' · '),
+        shortVision: keyMessagesHe[0] || taglineHe,
+      }),
+      companyName: brandNameHe,
+      slogan: taglineHe,
+      shortVision: keyMessagesHe[0] || baseDna?.identity?.shortVision || taglineHe,
+    },
+    voice: {
+      ...(baseDna?.voice || {
+        personality: {
+          formality: 65,
+          warmth: 75,
+          luxury: 70,
+          energy: 80,
+        },
+        genderAddressing: 'neutral',
+        sectorCompliance: 'general',
+        powerWords: keyMessagesHe,
+        forbiddenWords: [],
+        shabbatObservant: true,
+      }),
+      powerWords:
+        baseDna?.voice?.powerWords && baseDna.voice.powerWords.length > 0
+          ? baseDna.voice.powerWords
+          : keyMessagesHe,
+    },
+    audience: baseDna?.audience || {
+      mainUvp: taglineHe,
+      targetAudiences: ['בעלי עסקים ולקוחות פוטנציאליים'],
+      personas: [],
+      commonObjections: [],
+    },
+    designTokens: {
+      ...(baseDna?.designTokens || {
+        primaryColor: palette.primaryHex,
+        secondaryColor: palette.secondaryHex,
+        backgroundColor: '#0f172a',
+        textColor: '#f8fafc',
+        textColorH1: '#ffffff',
+        textColorH2: '#e2e8f0',
+        buttonBgColor: palette.accentHex,
+        buttonTextColor: '#0f172a',
+        fontFamily: 'Heebo',
+        borderRadius: 'lg',
+        buttonStyle: 'gradient',
+      }),
+      primaryColor: palette.primaryHex,
+      secondaryColor: palette.secondaryHex,
+      buttonBgColor: palette.accentHex,
+    },
+    trust: baseDna?.trust || {
+      legalEntityId: '',
+      contactPhone: '',
+      contactEmail: '',
+      officeAddress: '',
+      refundPolicySummary: '',
+      securityBadgeText: '',
+    },
+    brandSummaryParagraph:
+      baseDna?.brandSummaryParagraph || `${brandNameHe} — ${taglineHe} (${toneOfVoiceHe})`,
+    updatedAt: new Date().toISOString(),
+  };
+
+  let tripleBrandBook: WorkerLiveExecutionResult['tripleBrandBook'];
+  let cloudQuotaStatus: YonyCloudQuotaStatus | undefined;
+  let tripleBookWarning: string | undefined;
+
+  try {
+    const tripleRes = await generateAndSaveTripleBrandBook({
+      db: guest ? null : params.db ?? null,
+      tenantId: guest ? '_master' : params.tenantId,
+      brandDna: brandDnaForTripleBook,
+    });
+    tripleBrandBook = {
+      docFileUrl: tripleRes.docFileUrl,
+      jsonFileUrl: tripleRes.jsonFileUrl,
+      isOfflineFallback: Boolean(tripleRes.isOfflineFallback),
+    };
+    cloudQuotaStatus = tripleRes.quotaStatus;
+  } catch (err: any) {
+    console.warn('[workerLiveActionExecutor] Triple brand book generation warning:', err);
+    tripleBookWarning = err?.message ? String(err.message) : undefined;
+    try {
+      cloudQuotaStatus = await getYonyCloudQuotaStatus(
+        guest ? null : params.db ?? null,
+        guest ? '_master' : params.tenantId
+      );
+    } catch {
+      // Ignore quota fallback errors
+    }
+  }
+
   if (guest) {
     return {
       actionType: 'visual_upgrade',
       mode: 'preview',
       summaryHe:
         String(plan.summaryHe || '').trim() ||
-        `בניתי תצוגה מקדימה ל-Brand DNA של ${brandNameHe} עם פלטת צבעים, סלוגן ומסרי ליבה.`,
+        `בניתי תצוגה מקדימה ל-Brand DNA של ${brandNameHe} עם פלטת צבעים, סלוגן, מסרי ליבה וספר מותג להורדה.`,
       createdAssets: [],
       brandNameHe,
       taglineHe,
@@ -581,6 +787,8 @@ export async function executeVisualBrandAction(params: {
       toneOfVoiceHe,
       keyMessagesHe,
       brandDnaRoute: '/brand-dna',
+      tripleBrandBook,
+      cloudQuotaStatus,
       warningHe:
         'מצב תצוגה מקדימה בלבד (אורח): ספר המותג (Brand DNA) טרם נשמר ב-Firestore. התחבר למשרד שלך כדי לשמור ולהחיל את המיתוג במערכת.',
     };
@@ -604,7 +812,7 @@ export async function executeVisualBrandAction(params: {
     mode: 'executed',
     summaryHe:
       String(plan.summaryHe || '').trim() ||
-      `ספר המותג (Brand DNA) של ${brandNameHe} נשמר בהצלחה במערכת ומוכן לשימוש בכל הנכסים!`,
+      `ספר המותג (Brand DNA) של ${brandNameHe} נשמר בהצלחה במערכת ובכספת KosCloud!`,
     createdAssets: Array.isArray(serverRes.createdAssets) ? serverRes.createdAssets : [],
     brandNameHe,
     taglineHe,
@@ -612,6 +820,9 @@ export async function executeVisualBrandAction(params: {
     toneOfVoiceHe,
     keyMessagesHe,
     brandDnaRoute: serverRes.brandDnaRoute || '/brand-dna',
+    tripleBrandBook,
+    cloudQuotaStatus,
+    warningHe: tripleBookWarning,
   };
 }
 

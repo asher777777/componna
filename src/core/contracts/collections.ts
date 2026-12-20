@@ -117,6 +117,7 @@ export const SYSTEM_COLLECTIONS = {
   // 16. KosWorkers ("העובדים הדיגיטליים" - Digital Employees & Conversations)
   WORKERS: 'tenants/_public/workers',
   WORKER_CONVERSATIONS: 'tenants/_master/worker_conversations',
+  WORKER_USER_PROFILES: 'tenants/_master/worker_user_profiles',
 } as const;
 
 export type SystemCollectionKey = keyof typeof SYSTEM_COLLECTIONS;

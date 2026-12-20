@@ -1,5 +1,6 @@
 import { SectionType } from '../types/pageBuilder.types';
 import { TenantStylePreset } from '../../../core/contracts';
+import { applyStylePresetToSection } from '../services/brandSectionHydrator';
 
 /**
  * Public Section Design Template
@@ -28,26 +29,69 @@ export interface PublicSectionDesignTemplate {
  * Common content fields that must NOT be saved into a public reusable design template
  */
 export const CONTENT_FIELDS_TO_STRIP: string[] = [
+  'id',
+  'anchorId',
   'title',
   'subtitle',
   'description',
   'descriptionHtml',
   'badge',
+  'badgeText',
   'heading',
   'body',
   'excerpt',
   'phone',
   'email',
   'whatsapp',
+  'whatsApp',
   'address',
   'companyName',
   'businessName',
   'legalName',
   'contactName',
+  'logoText',
+  'logoUrl',
+  'customLogoUrl',
+  'imageUrl',
+  'heroImageUrl',
+  'backgroundImageUrl',
+  'videoUrl',
+  'youtubeUrl',
+  'announcementBadge',
+  'ctaText',
+  'ctaUrl',
+  'ctaButtonText',
+  'ctaButtonUrl',
+  'ctaPrimaryText',
+  'ctaPrimaryUrl',
+  'ctaSecondaryText',
+  'ctaSecondaryUrl',
+  'submitText',
+  'namePlaceholder',
+  'phonePlaceholder',
+  'emailPlaceholder',
+  'messagePlaceholder',
+  'htmlContent',
+  'customHtml',
+  'faqs',
+  'testimonials',
+  'tiers',
+  'plans',
+  'stats',
+  'features',
+  'cards',
+  'slides',
+  'gallery',
+  'images',
+  'videos',
   'seoTitle',
   'seoDescription',
   'searchPlaceholder',
   'singlePageId', // do not lock to specific page
+  'targetDate',
+  'endDate',
+  'eventDate',
+  'eventLocation',
 ];
 
 /**
@@ -68,6 +112,17 @@ export function extractSectionDesign(
     (cloned.layout && ['feminine', 'masculine', 'spiritual', 'sharp', 'analytical', 'standard'].includes(cloned.layout)
       ? cloned.layout
       : 'standard');
+
+  const currentPreset =
+    cloned.stylePreset ||
+    (cloned.layout && ['feminine', 'masculine', 'spiritual', 'sharp', 'analytical', 'standard'].includes(cloned.layout)
+      ? cloned.layout
+      : 'standard');
+
+  // If the user explicitly chose a different stylePreset when saving, sync layout/shapes to that preset
+  if (targetPreset && targetPreset !== currentPreset) {
+    applyStylePresetToSection(cloned, targetPreset);
+  }
 
   cloned.stylePreset = effPreset;
 
@@ -121,14 +176,29 @@ export function extractSectionDesign(
  */
 export function applySectionDesignTemplate(
   existingSection: Record<string, any>,
-  templateDesign: Record<string, any>
+  templateDesign: Record<string, any>,
+  fallbackStylePreset?: TenantStylePreset
 ): Record<string, any> {
   if (!templateDesign) return existingSection;
-  const merged = { ...existingSection };
+  let merged = { ...existingSection };
+
+  const targetPreset = (templateDesign.stylePreset || fallbackStylePreset) as TenantStylePreset | undefined;
+  if (targetPreset) {
+    merged = applyStylePresetToSection(merged, targetPreset);
+  }
 
   // Copy design properties from template
   for (const [key, val] of Object.entries(templateDesign)) {
     if (CONTENT_FIELDS_TO_STRIP.includes(key)) continue;
+    // Prevent stale 'standard'/'current' layout from overwriting an explicit non-standard preset
+    if (
+      key === 'layout' &&
+      (val === 'standard' || val === 'current') &&
+      targetPreset &&
+      targetPreset !== 'standard'
+    ) {
+      continue;
+    }
     // Don't overwrite existing items with empty template items
     if (key === 'items' && Array.isArray(merged.items) && merged.items.length > 0) continue;
     if (key === 'categories' && Array.isArray(merged.categories) && merged.categories.length > 0) continue;

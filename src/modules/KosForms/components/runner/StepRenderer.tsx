@@ -23,6 +23,7 @@ export interface StepRendererProps {
   theme?: FormThemeSettings;
   validationError?: string | null;
   allAnswers?: Record<string, any>;
+  autoFocus?: boolean;
 }
 
 export const StepRenderer: React.FC<StepRendererProps> = ({
@@ -34,6 +35,7 @@ export const StepRenderer: React.FC<StepRendererProps> = ({
   theme,
   validationError,
   allAnswers,
+  autoFocus = false,
 }) => {
   const { apiKeys, purchasedModules } = useSystemConnection();
   const { tenantId } = useTenantScope();
@@ -94,7 +96,7 @@ export const StepRenderer: React.FC<StepRendererProps> = ({
             {/* Subdomain Input */}
             <input
               type="text"
-              autoFocus
+              autoFocus={autoFocus}
               value={value || ''}
               onChange={(e) => {
                 const transliterated = transliterateHebrewToSlug(e.target.value);
@@ -157,7 +159,7 @@ export const StepRenderer: React.FC<StepRendererProps> = ({
             <input
               type="email"
               dir="ltr"
-              autoFocus
+              autoFocus={autoFocus}
               value={value || ''}
               onChange={(e) => {
                 const cleaned = cleanEmailSpeech(e.target.value);
@@ -218,7 +220,7 @@ export const StepRenderer: React.FC<StepRendererProps> = ({
                   ? 'ltr'
                   : 'rtl'
               }
-              autoFocus
+              autoFocus={autoFocus}
               value={value || ''}
               onChange={(e) => onChange(e.target.value)}
               placeholder={step.placeholder || (step.fieldType === 'phone' ? '050-1234567' : 'הקלד כאן...')}
@@ -283,7 +285,7 @@ export const StepRenderer: React.FC<StepRendererProps> = ({
                   type="number"
                   min={0}
                   dir="ltr"
-                  autoFocus
+                  autoFocus={autoFocus}
                   value={displayVal}
                   onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))}
                   placeholder={step.placeholder || '0'}
@@ -327,7 +329,7 @@ export const StepRenderer: React.FC<StepRendererProps> = ({
         return (
           <div className="relative w-full max-w-xl">
             <textarea
-              autoFocus
+              autoFocus={autoFocus}
               rows={4}
               value={value || ''}
               onChange={(e) => onChange(e.target.value)}
@@ -556,7 +558,7 @@ export const StepRenderer: React.FC<StepRendererProps> = ({
           <div className="w-full max-w-md">
             <input
               type="date"
-              autoFocus
+              autoFocus={autoFocus}
               value={value || ''}
               onChange={(e) => onChange(e.target.value)}
               className={`w-full px-5 py-4 text-lg transition-all outline-none focus-visible:outline-2 focus-visible:outline-offset-2 shadow-sm ${styleTokens.inputClass}`}
@@ -569,7 +571,7 @@ export const StepRenderer: React.FC<StepRendererProps> = ({
           <div className="w-full max-w-md">
             <input
               type="time"
-              autoFocus
+              autoFocus={autoFocus}
               value={value || ''}
               onChange={(e) => onChange(e.target.value)}
               className={`w-full px-5 py-4 text-lg transition-all outline-none focus-visible:outline-2 focus-visible:outline-offset-2 shadow-sm ${styleTokens.inputClass}`}
@@ -793,7 +795,7 @@ export const StepRenderer: React.FC<StepRendererProps> = ({
           <div className="relative w-full max-w-xl">
             <input
               type="text"
-              autoFocus
+              autoFocus={autoFocus}
               value={value || ''}
               onChange={(e) => onChange(e.target.value)}
               placeholder={step.placeholder || 'הקלד כאן...'}

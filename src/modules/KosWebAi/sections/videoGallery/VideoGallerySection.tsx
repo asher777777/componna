@@ -369,48 +369,164 @@ export const VideoGallerySection: React.FC<{ config: VideoGallerySectionConfig }
   };
 
   // ============================================================================
-  // 0. פריסת באנר קמפיין רחב (Legacy 21:9 Rotating Banner + Play Modal)
+  // 0. פריסת באנר קמפיין רחב (21:9 Rotating Banner + Play Modal) — מותאם ל-6 הסגנונות
   // ============================================================================
   if (bannerImages.length > 0) {
     const currentBanner = bannerImages[bannerIndex % bannerImages.length];
+    const bannerTheme = (() => {
+      switch (normalizedLayout) {
+        case 'feminine':
+          return {
+            sectionBg: 'bg-gradient-to-br from-[#fff5f7] via-rose-50/70 to-amber-50/50 dark:from-[#1f0d16] dark:via-[#2b101d] dark:to-[#180a12]',
+            frame: 'rounded-[2.5rem] border-4 border-rose-300/80 shadow-[0_20px_60px_-15px_rgba(244,63,94,0.45)]',
+            overlay: 'bg-gradient-to-t from-rose-950/60 via-rose-900/20 to-transparent',
+            playBtn: 'bg-rose-500/90 border-2 border-rose-200 text-white hover:bg-rose-500 shadow-rose-500/40',
+            playIcon: 'fill-white',
+            dotActive: 'bg-rose-400',
+            titleClass: 'text-rose-950 dark:text-rose-100 font-semibold',
+            subtitleClass: 'text-rose-600 dark:text-rose-300',
+          };
+        case 'masculine':
+          return {
+            sectionBg: 'bg-gradient-to-b from-zinc-950 via-slate-900 to-zinc-950',
+            frame: 'rounded-xl border-2 border-amber-500/80 shadow-[0_20px_60px_-15px_rgba(245,158,11,0.3)]',
+            overlay: 'bg-gradient-to-t from-black/75 via-black/30 to-transparent',
+            playBtn: 'bg-black/80 border-2 border-amber-400 text-amber-400 hover:bg-black/95 shadow-amber-500/30',
+            playIcon: 'fill-amber-400',
+            dotActive: 'bg-amber-400',
+            titleClass: 'text-white font-black tracking-tight',
+            subtitleClass: 'text-amber-400 font-bold',
+          };
+        case 'spiritual':
+          return {
+            sectionBg: 'bg-gradient-to-br from-[#f4fbf8] via-emerald-50/60 to-amber-50/40 dark:from-[#071a16] dark:via-[#0b2520] dark:to-[#061411]',
+            frame: 'rounded-[2rem] border-2 border-emerald-400/60 shadow-[0_20px_60px_-15px_rgba(16,185,129,0.35)]',
+            overlay: 'bg-gradient-to-t from-emerald-950/55 via-emerald-900/20 to-transparent',
+            playBtn: 'bg-emerald-800/85 border-2 border-emerald-200 text-emerald-100 hover:bg-emerald-700 shadow-emerald-500/30',
+            playIcon: 'fill-emerald-100',
+            dotActive: 'bg-emerald-400',
+            titleClass: 'text-emerald-950 dark:text-emerald-50 font-semibold',
+            subtitleClass: 'text-emerald-700 dark:text-emerald-300',
+          };
+        case 'sharp':
+          return {
+            sectionBg: 'bg-slate-950',
+            frame: 'rounded-none border-2 border-cyan-400 shadow-[0_0_35px_rgba(6,182,212,0.4)]',
+            overlay: 'bg-gradient-to-t from-slate-950/75 via-slate-950/25 to-transparent',
+            playBtn: 'bg-black/90 border-2 border-cyan-400 text-cyan-300 hover:bg-cyan-950 shadow-cyan-500/40',
+            playIcon: 'fill-cyan-300',
+            dotActive: 'bg-cyan-400',
+            titleClass: 'text-white font-black uppercase tracking-wider',
+            subtitleClass: 'text-cyan-400 font-mono',
+          };
+        case 'analytical':
+          return {
+            sectionBg: 'bg-slate-50 dark:bg-slate-950',
+            frame: 'rounded-lg border-2 border-emerald-500/60 shadow-xl shadow-emerald-500/10',
+            overlay: 'bg-gradient-to-t from-slate-950/65 via-slate-900/20 to-transparent',
+            playBtn: 'bg-slate-950/90 border-2 border-emerald-400 text-emerald-300 hover:bg-slate-900 shadow-emerald-500/25',
+            playIcon: 'fill-emerald-300',
+            dotActive: 'bg-emerald-400',
+            titleClass: 'text-slate-900 dark:text-white font-bold',
+            subtitleClass: 'text-emerald-600 dark:text-emerald-400 font-mono',
+          };
+        default:
+          return {
+            sectionBg: 'bg-transparent',
+            frame: 'rounded-3xl border-2 border-indigo-400/50 shadow-2xl shadow-indigo-500/20',
+            overlay: 'bg-black/25',
+            playBtn: 'bg-indigo-600/85 border-2 border-white/80 text-white hover:bg-indigo-500',
+            playIcon: 'fill-white',
+            dotActive: 'bg-indigo-400',
+            titleClass: 'text-slate-900 dark:text-white font-extrabold',
+            subtitleClass: 'text-indigo-600 dark:text-indigo-400',
+          };
+      }
+    })();
+
+    const effectivePlayShape =
+      buttonShape === 'sharp' || (buttonShape === 'auto' && normalizedLayout === 'sharp')
+        ? 'rounded-none'
+        : buttonShape === 'rounded' || buttonShape === 'chiseled'
+          ? 'rounded-2xl'
+          : 'rounded-full';
+
     return (
       <>
         <section
           id={anchorId || 'videoGallery'}
-          className="relative w-full aspect-[21/9] min-h-[220px] max-h-[540px] overflow-hidden bg-slate-900 select-none"
+          style={{
+            backgroundColor: backgroundColor && backgroundColor !== 'transparent' ? backgroundColor : undefined,
+          }}
+          className={clsx(
+            'w-full select-none transition-all duration-300',
+            !backgroundColor || backgroundColor === 'transparent' ? bannerTheme.sectionBg : '',
+            normalizedLayout === 'sharp' ? 'p-0' : 'px-3 sm:px-6 py-6 sm:py-8'
+          )}
         >
-          <img
-            src={currentBanner.url}
-            alt={currentBanner.title || title || 'וידאו קמפיין'}
-            className="w-full h-full object-cover transition-opacity duration-700"
-          />
-          <div className="absolute inset-0 bg-black/25 flex items-center justify-center">
-            {videoUrl && (
-              <button
-                type="button"
-                onClick={() => setIsBannerModalOpen(true)}
-                aria-label="הפעל סרטון"
-                className="w-16 h-16 md:w-24 md:h-24 rounded-full bg-black/55 border-2 border-amber-400 text-amber-400 hover:scale-110 hover:bg-black/75 transition-all flex items-center justify-center shadow-2xl cursor-pointer"
-              >
-                <Play className="w-7 h-7 md:w-10 md:h-10 fill-amber-400 ml-1" />
-              </button>
-            )}
-          </div>
-          {bannerImages.length > 1 && (
-            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5">
-              {bannerImages.map((_, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => setBannerIndex(i)}
-                  className={clsx(
-                    'h-2 rounded-full transition-all cursor-pointer',
-                    i === bannerIndex % bannerImages.length ? 'w-6 bg-amber-400' : 'w-2 bg-white/60'
-                  )}
-                />
-              ))}
+          {(title || subtitle) && normalizedLayout !== 'standard' && (
+            <div className="max-w-7xl mx-auto text-center mb-4 space-y-1">
+              {subtitle && (
+                <p
+                  className={clsx('text-xs sm:text-sm', bannerTheme.subtitleClass)}
+                  style={subtitleColor ? { color: subtitleColor } : undefined}
+                >
+                  {subtitle}
+                </p>
+              )}
+              {title && (
+                <h2
+                  className={clsx('text-xl sm:text-3xl', bannerTheme.titleClass)}
+                  style={titleColor ? { color: titleColor } : undefined}
+                >
+                  {title}
+                </h2>
+              )}
             </div>
           )}
+          <div
+            className={clsx(
+              'relative w-full max-w-7xl mx-auto aspect-[21/9] min-h-[220px] max-h-[540px] overflow-hidden bg-slate-900 transition-all duration-300',
+              bannerTheme.frame
+            )}
+          >
+            <img
+              src={currentBanner.url}
+              alt={currentBanner.title || title || 'וידאו קמפיין'}
+              className="w-full h-full object-cover transition-opacity duration-700"
+            />
+            <div className={clsx('absolute inset-0 flex items-center justify-center', bannerTheme.overlay)}>
+              {videoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setIsBannerModalOpen(true)}
+                  aria-label="הפעל סרטון"
+                  className={clsx(
+                    'w-16 h-16 md:w-24 md:h-24 hover:scale-110 transition-all flex items-center justify-center shadow-2xl cursor-pointer',
+                    effectivePlayShape,
+                    bannerTheme.playBtn
+                  )}
+                >
+                  <Play className={clsx('w-7 h-7 md:w-10 md:h-10 ml-1', bannerTheme.playIcon)} />
+                </button>
+              )}
+            </div>
+            {bannerImages.length > 1 && (
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5">
+                {bannerImages.map((_, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setBannerIndex(i)}
+                    className={clsx(
+                      'h-2 rounded-full transition-all cursor-pointer',
+                      i === bannerIndex % bannerImages.length ? `w-6 ${bannerTheme.dotActive}` : 'w-2 bg-white/60'
+                    )}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </section>
 
         {isBannerModalOpen && videoUrl && (

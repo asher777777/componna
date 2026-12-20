@@ -662,7 +662,12 @@ export const PageSettingsDrawer: React.FC<PageSettingsDrawerProps> = ({
         const whatsappChanged = formDataGlobal.contactWhatsApp !== initialGlobalData.contactWhatsApp;
         const emailChanged = formDataGlobal.contactEmail !== initialGlobalData.contactEmail;
         const addressChanged = formDataGlobal.address !== initialGlobalData.address;
+        const companyNameChanged = formDataGlobal.companyName !== initialGlobalData.companyName;
 
+        const isTemplateLogoText = (v?: string) => {
+          const norm = (v || '').trim();
+          return !norm || norm === 'קושאן' || norm === 'סוכנות דפי נחיתה פרו' || norm === 'KosTogether' || norm === 'קוסטוגדר';
+        };
         const isTemplatePhone = (v?: string) => !v || v === '03-1234567' || v === '050-0000000' || v === '052-6968008';
         const isTemplateWhatsapp = (v?: string) => !v || v === '0501234567' || v === '0526968008' || v === '972545947701';
         const isTemplateEmail = (v?: string) => {
@@ -696,6 +701,25 @@ export const PageSettingsDrawer: React.FC<PageSettingsDrawerProps> = ({
             }
             if (formDataGlobal.address && (addressChanged || isTemplateAddress(sec.address))) {
               updatedSec.address = formDataGlobal.address;
+              secDirty = true;
+            }
+            if (secDirty) {
+              nextSections[secId] = updatedSec;
+              sectionsModified = true;
+            }
+          } else if (sec.type === 'header') {
+            const updatedSec = { ...sec };
+            let secDirty = false;
+            if (formDataGlobal.companyName && (companyNameChanged || isTemplateLogoText(sec.logoText))) {
+              updatedSec.logoText = formDataGlobal.companyName;
+              secDirty = true;
+            }
+            if (formDataGlobal.contactPhone && (phoneChanged || isTemplatePhone(sec.phone))) {
+              updatedSec.phone = formDataGlobal.contactPhone;
+              secDirty = true;
+            }
+            if (formDataGlobal.contactWhatsApp && (whatsappChanged || isTemplateWhatsapp(sec.whatsApp))) {
+              updatedSec.whatsApp = formDataGlobal.contactWhatsApp;
               secDirty = true;
             }
             if (secDirty) {

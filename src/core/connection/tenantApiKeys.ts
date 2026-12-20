@@ -147,6 +147,7 @@ const ROUTE_TO_MODULE: Array<[string, string]> = [
   ['/branding', 'kosbranding'],
   ['/kosbranding', 'kosbranding'],
   ['/kesher-payments', 'kesher-payments-hub'],
+  ['/kospay', 'kesher-payments-hub'],
   ['/whatsapp-hub', 'koswhatsup'],
   ['/crm-groups', 'kostogether'],
   ['/campaigns-hub', 'ambassador-campaigns-hub'],

@@ -516,7 +516,9 @@ export const pageBuilderFirestore = {
     const eff = resolveEffectiveTenant(tenantId);
     const brand = resolveLiveBrandDna(null, eff);
     const blueprints = getPageBlueprints();
-    const homepageBp = blueprints.find((b) => b.id === 'ecosystem-homepage');
+    const homepageBp =
+      blueprints.find((b) => b.id === 'root-hierarchical-dynamic-home') ||
+      blueprints.find((b) => b.id === 'ecosystem-homepage');
 
     if (homepageBp) {
       const clonedConfig: PageBuilderConfig = JSON.parse(JSON.stringify(homepageBp.config));

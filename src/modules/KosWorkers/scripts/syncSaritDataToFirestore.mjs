@@ -49,7 +49,7 @@ const SARIT_QUICK_SERVER_ACTIONS = [
     bgHex: 'rgba(15, 23, 42, 0.72)',
     targetSegmentId: 'seg_expenses_suppliers',
     functionCallName: 'sarit_track_expenses',
-    toolType: 'expense_tracker',
+    toolType: 'expenses_tracker',
     promptHint: 'קליטת קבלות הוצאה, סיווג לפי קטגוריה, מעקב תשלומים לספקים והכנת ריכוז לרואה החשבון.',
     whatsappCommand: 'רשום הוצאה',
   },

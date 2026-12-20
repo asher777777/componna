@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Firestore } from 'firebase/firestore';
 import { SmartFormDefinition, FormThemeSettings } from '../../types';
-import { getSmartFormById } from '../../services/formStorageService';
+import { getSmartFormById, recordSmartFormView } from '../../services/formStorageService';
 import { useFormRunnerState } from '../../hooks/useFormRunnerState';
 import { StepRenderer } from './StepRenderer';
 import { ProgressBar } from './ProgressBar';
@@ -68,6 +68,9 @@ export const SmartFormRunner: React.FC<SmartFormRunnerProps> = ({
         .then((f) => {
           if (f) {
             setLoadedForm(f);
+            if (!previewMode) {
+              recordSmartFormView(f.id, customFirestore, effectiveCollectionName);
+            }
           } else {
             const fallbackTpl = SMART_FORM_TEMPLATES.find((t) => t.id === formId) || SMART_FORM_TEMPLATES[0];
             setLoadedForm(fallbackTpl || null);
@@ -357,6 +360,7 @@ const SmartFormRunnerInner: React.FC<InnerProps> = ({
             theme={theme}
             validationError={validationError}
             allAnswers={answers}
+            autoFocus={!isFirstStep}
           />
         </div>
 

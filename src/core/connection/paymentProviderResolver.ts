@@ -16,15 +16,14 @@ export function resolveActivePaymentProvider(
   const hasKesherModule =
     normalizedModules.includes('kospay') || normalizedModules.includes('kesher-payments-hub');
 
+  // Explicit provider setting takes precedence when supported by keys or module entitlement
+  if (apiKeys?.paymentProvider === 'kesher') return 'kesher';
+  if (apiKeys?.paymentProvider === 'nedarim' && (Boolean(apiKeys?.nedarimMosadId) || hasNedarimModule)) {
+    return 'nedarim';
+  }
+
   if (hasNedarimModule && !hasKesherModule) return 'nedarim';
   if (hasKesherModule && !hasNedarimModule) return 'kesher';
-
-  const hasExplicitKeys = Boolean(
-    apiKeys?.nedarimMosadId || apiKeys?.kesherUserName || apiKeys?.kesherApiKey
-  );
-
-  if (apiKeys?.paymentProvider === 'nedarim') return 'nedarim';
-  if (hasExplicitKeys && apiKeys?.paymentProvider === 'kesher') return 'kesher';
 
   if (Boolean(apiKeys?.nedarimMosadId) && !apiKeys?.kesherUserName) return 'nedarim';
 

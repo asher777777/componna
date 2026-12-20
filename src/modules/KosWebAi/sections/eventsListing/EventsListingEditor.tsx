@@ -9,6 +9,7 @@ import {
 import { PageBuilderColorPicker } from '../../ui/PageBuilderColorPicker';
 import { PageBuilderImageUpload } from '../../ui/PageBuilderImageUpload';
 import { RichContentWysiwygEditor } from '../richContent/RichContentWysiwygEditor';
+import { DynamicFeedQueryPanel } from '../../ui/DynamicFeedQueryPanel';
 import { useHostCapabilities } from '../../../../core/bridge/HostCapabilitiesContext';
 import { BrandDnaContract, AiTextAssistantContract } from '../../../../core/contracts';
 import { resolveLiveBrandDna } from '../../services/brandSectionHydrator';
@@ -683,6 +684,37 @@ export const EventsListingEditor: React.FC<EventsListingEditorProps> = ({
                   </button>
                 ))}
               </div>
+
+              {/* Dynamic Slug Query Panel for Auto-Pages */}
+              {(config.source || 'auto-pages') === 'auto-pages' && (
+                <div className="mt-2.5 pt-2.5 border-t border-white/10 space-y-2">
+                  <DynamicFeedQueryPanel
+                    value={{
+                      selectedCategories: config.selectedCategories || ['event', 'course'],
+                      sortBy: config.sortBy || 'event-upcoming',
+                      maxItems: config.maxItems || config.collectionLimit || 6,
+                      visibilityRule: config.visibilityRule || 'always',
+                    }}
+                    onChange={(patch) =>
+                      handleUpdate({
+                        selectedCategories: patch.selectedCategories ?? config.selectedCategories,
+                        sortBy: patch.sortBy ?? config.sortBy,
+                        maxItems: patch.maxItems ?? config.maxItems,
+                        visibilityRule: patch.visibilityRule ?? config.visibilityRule,
+                      })
+                    }
+                    showEventSortOption
+                  />
+                  <label className="flex items-center gap-2 cursor-pointer text-[11px] text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={config.hidePastEvents ?? false}
+                      onChange={(e) => handleUpdate({ hidePastEvents: e.target.checked })}
+                    />
+                    <span>הסתר אוטומטית אירועים שתאריכם עבר</span>
+                  </label>
+                </div>
+              )}
 
               {/* Dynamic Pages Multi-Select Dropdown if source === 'selected-pages' */}
               {config.source === 'selected-pages' && (

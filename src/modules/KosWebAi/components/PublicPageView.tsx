@@ -17,7 +17,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { SYSTEM_COLLECTIONS } from '../../../core/contracts/collections';
 import { createDynamicSectionConfig, resolveLiveBrandDna } from '../services/brandSectionHydrator';
 import { buildPageConfigFromVideo } from '../generators/videoPageBuilder';
-import { isArchiveSlug, resolveOrGenerateArchivePage, sanitizeArchivePageWithBrandDna } from '../generators/archivePageGenerator';
+import { isArchiveSlug, resolveOrGenerateArchivePage } from '../generators/archivePageGenerator';
 import { loadBrandDna } from '../../KosBranding/services/brandDnaFirestore';
 import { kosTubeFirestore } from '../../KosTube/services/kosTubeFirestore';
 import { useHostCapabilities } from '../../../core/bridge/HostCapabilitiesContext';
@@ -191,9 +191,18 @@ export const PublicPageView: React.FC<PublicPageViewProps> = ({ slug: propSlug, 
         setIsEditing(Boolean(e.detail.isEditMode));
       }
     };
+    const handleToggleEditEvent = (e: any) => {
+      if (!isAuthorized) return;
+      const targetState = e?.detail?.isEditMode !== undefined ? Boolean(e.detail.isEditMode) : !isEditing;
+      setIsEditing(targetState);
+    };
     window.addEventListener('kosun_edit_mode_changed', handleEditChange);
-    return () => window.removeEventListener('kosun_edit_mode_changed', handleEditChange);
-  }, [isAuthorized]);
+    window.addEventListener('kosun_toggle_edit_mode', handleToggleEditEvent);
+    return () => {
+      window.removeEventListener('kosun_edit_mode_changed', handleEditChange);
+      window.removeEventListener('kosun_toggle_edit_mode', handleToggleEditEvent);
+    };
+  }, [isAuthorized, isEditing]);
 
   // Notify KOSAI AI agent and system of edit mode toggle
   const toggleEditMode = async () => {
@@ -623,17 +632,7 @@ export const PublicPageView: React.FC<PublicPageViewProps> = ({ slug: propSlug, 
 
         if (isMounted) {
           if (foundPage) {
-            // If this is an archive page, apply brand visual language defaults while respecting user custom sections & edits
-            if (foundPage.isArchivePage || isArchiveSlug(foundPage.slug)) {
-              try {
-                const effTenant = tenantId || '_master';
-                const liveBrand = await loadBrandDna(db || undefined, effTenant);
-                foundPage = sanitizeArchivePageWithBrandDna(foundPage, liveBrand, effTenant);
-              } catch (err) {
-                console.warn('[PublicPageView] Failed syncing archive page with live Brand DNA:', err);
-              }
-            }
-
+            // Preserve user customizations on archive/catalog pages (do not overwrite listing settings or custom sections on load)
             const pageWithHeader = ensureHeaderSection(foundPage);
             setPage(pageWithHeader);
             // Update document title and browser tab favicon dynamically from Page SEO

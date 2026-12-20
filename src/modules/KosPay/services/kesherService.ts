@@ -11,6 +11,8 @@ import {
   KesherDocumentType
 } from '../types';
 import { getModuleApiKeys } from '../../../core/connection/tenantApiKeys';
+import { getApps } from 'firebase/app';
+import { getAuth } from 'firebase/auth';
 
 const SETTINGS_STORAGE_KEY_PREFIX = 'kosun_kesher_settings';
 const TRANSACTIONS_STORAGE_KEY = 'kosun_kesher_local_transactions';
@@ -63,7 +65,13 @@ export class KesherService {
   }
 
   public saveSettings(newSettings: Partial<KesherSettings>): KesherSettings {
-    this.settings = { ...this.settings, ...newSettings };
+    const sanitized: Partial<KesherSettings> = { ...newSettings };
+    if (typeof sanitized.userName === 'string') sanitized.userName = sanitized.userName.trim();
+    if (typeof sanitized.apiKey === 'string') sanitized.apiKey = sanitized.apiKey.trim();
+    if (typeof sanitized.paymentPageId === 'string') sanitized.paymentPageId = sanitized.paymentPageId.trim();
+    if (typeof sanitized.ezCountToken === 'string') sanitized.ezCountToken = sanitized.ezCountToken.trim();
+
+    this.settings = { ...this.settings, ...sanitized };
     try {
       localStorage.setItem(this.getScopedSettingsKey(), JSON.stringify(this.settings));
     } catch (e) {
@@ -74,25 +82,29 @@ export class KesherService {
 
   public loadSettings(): KesherSettings {
     try {
-      // First check central system API keys storage via tenantApiKeys
-      const moduleKeys = getModuleApiKeys('kesher-payments-hub') || {};
-      
-      if (moduleKeys.kesherUserName || moduleKeys.kesherApiKey || moduleKeys.kesherEzCountToken) {
-        this.settings = {
-          ...this.settings,
-          userName: moduleKeys.kesherUserName || this.settings.userName,
-          apiKey: moduleKeys.kesherApiKey || this.settings.apiKey,
-          paymentPageId: moduleKeys.kesherPaymentPageId || this.settings.paymentPageId,
-          ezCountToken: moduleKeys.kesherEzCountToken || this.settings.ezCountToken,
-          defaultReceiptType: moduleKeys.kesherDefaultReceiptType || this.settings.defaultReceiptType || (405 as any),
-        };
-      }
-
-      // Also check direct settings storage
+      // 1. Load localStorage first as baseline/non-secret preferences
       const saved = localStorage.getItem(this.getScopedSettingsKey());
       if (saved) {
         const parsed = JSON.parse(saved);
         this.settings = { ...this.settings, ...parsed };
+      }
+
+      // 2. Authoritative central system API keys from Firestore (via tenantApiKeys) override stale localStorage
+      const moduleKeys = getModuleApiKeys('kesher-payments-hub') || {};
+      if (moduleKeys.kesherUserName || moduleKeys.kesherApiKey || moduleKeys.kesherEzCountToken || moduleKeys.kesherPaymentPageId) {
+        this.settings = {
+          ...this.settings,
+          userName: String(moduleKeys.kesherUserName || this.settings.userName || '').trim(),
+          apiKey: String(moduleKeys.kesherApiKey || this.settings.apiKey || '').trim(),
+          paymentPageId: String(moduleKeys.kesherPaymentPageId || this.settings.paymentPageId || '').trim(),
+          ezCountToken: String(moduleKeys.kesherEzCountToken || this.settings.ezCountToken || '').trim(),
+          defaultReceiptType: moduleKeys.kesherDefaultReceiptType || this.settings.defaultReceiptType || (405 as any),
+        };
+      } else {
+        this.settings.userName = String(this.settings.userName || '').trim();
+        this.settings.apiKey = String(this.settings.apiKey || '').trim();
+        this.settings.paymentPageId = String(this.settings.paymentPageId || '').trim();
+        this.settings.ezCountToken = String(this.settings.ezCountToken || '').trim();
       }
     } catch (e) {
       console.warn('Failed to load Kesher settings', e);
@@ -106,6 +118,24 @@ export class KesherService {
 
   public isEasyCountConnected(): boolean {
     return !!(this.settings.ezCountToken);
+  }
+
+  private async getAuthHeaders(): Promise<Record<string, string>> {
+    try {
+      const apps = getApps();
+      if (apps.length > 0) {
+        const user = getAuth(apps[0]).currentUser;
+        if (user && !user.isAnonymous) {
+          const token = await user.getIdToken();
+          if (token) {
+            return { Authorization: `Bearer ${token}` };
+          }
+        }
+      }
+    } catch {
+      // Ignore auth header lookup errors for public/guest flows
+    }
+    return {};
   }
 
   /**
@@ -127,6 +157,7 @@ export class KesherService {
       urlsToTry.push('/ConnectToKesher/ConnectToKesher');
     }
 
+    const authHeaders = await this.getAuthHeaders();
     let lastError: any = null;
 
     for (const url of urlsToTry) {
@@ -136,7 +167,10 @@ export class KesherService {
       try {
         const res = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(url.startsWith('/api/kesher-proxy') ? authHeaders : {}),
+          },
           body: JSON.stringify(payload),
           signal: controller.signal
         });
@@ -187,13 +221,14 @@ export class KesherService {
     }
 
     // Built-in Hosting proxy
-    urlsToTry.push(`/api/kesher-proxy?target=${encodeURIComponent(`KesherAPI/${apiPath}?${searchParams}`)}`);
+    urlsToTry.push(`/api/kesher-proxy?target=${encodeURIComponent(`KesherAPI/${apiPath}?${searchParams}`)}&tenantId=${encodeURIComponent(this.currentTenantId || '_master')}`);
 
     // Vite local dev proxy
     if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       urlsToTry.push(`/KesherAPI/${apiPath}?${searchParams}`);
     }
 
+    const authHeaders = await this.getAuthHeaders();
     let lastError: any = null;
 
     for (const url of urlsToTry) {
@@ -201,7 +236,11 @@ export class KesherService {
       const timer = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
-        const res = await fetch(url, { method: 'GET', signal: controller.signal });
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: url.startsWith('/api/kesher-proxy') ? authHeaders : undefined,
+          signal: controller.signal
+        });
         clearTimeout(timer);
         if (!res.ok && res.status !== 200) continue;
         const text = await res.text();
@@ -222,33 +261,40 @@ export class KesherService {
 
 
   /**
-   * חיבור איזי קאונט דרך קשר (ConnectToEZCountService)
+   * חיבור איזי קאונט דרך קשר (ConnectToEZCountService) עם תמיכת Bearer Token
    */
-  public async connectToEZCount(tokenOverride?: string, credentials?: { userName?: string; apiKey?: string }): Promise<{ success: boolean; message: string }> {
+  public async connectToEZCount(tokenOverride?: string, credentials?: { userName?: string; apiKey?: string; documentType?: string }): Promise<{ success: boolean; message: string }> {
     const token = tokenOverride || this.settings.ezCountToken;
-    if (!token) {
-      return { success: false, message: 'נא להזין טוקן של איזיקאונט (EasyCount Token)' };
-    }
-
-    if (!this.isConfigured()) {
-      return { success: false, message: 'נא להגדיר תחילה שם משתמש וסיסמה של קשר' };
-    }
+    const docTypeMap: Record<string, string> = {
+      '305': '33',
+      '320': '35',
+      '400': '39',
+      '405': '40',
+    };
+    const rawDocType = credentials?.documentType || String(this.settings.defaultReceiptType || '405');
+    const kesherDocType = docTypeMap[rawDocType] || rawDocType;
 
     try {
       const result = await this.getFromKesherApi('ConnectToEZCountService', {
-        userName: credentials?.userName || this.settings.userName,
-        password: credentials?.apiKey || this.settings.apiKey,
-        token,
+        documentType: kesherDocType,
+        ...(token ? { token } : {}),
       });
 
-      if (result && (result.Succeeded === false || result.Status === false)) {
+      const alreadyRegistered = result?.Code === 310 || String(result?.Message || '').includes('כבר רשומה');
+      if (result && !alreadyRegistered && (result.Succeeded === false || result.Status === false)) {
         return { success: false, message: result.Message || result.Description || 'שגיאה בחיבור איזי קאונט דרך קשר' };
       }
 
-      // שמירה בהגדרות מקומיות
-      this.saveSettings({ ezCountToken: token });
+      if (token) {
+        this.saveSettings({ ezCountToken: token });
+      }
 
-      return { success: true, message: result.Message || 'איזי קאונט חובר בהצלחה למערכת קשר!' };
+      return {
+        success: true,
+        message: alreadyRegistered
+          ? 'איזי קאונט כבר מחובר ופעיל בחשבון קשר (קוד 310)!'
+          : result?.Message || 'איזי קאונט חובר בהצלחה למערכת קשר!',
+      };
     } catch (err: any) {
       return { success: false, message: 'שגיאה בחיבור איזי קאונט: ' + (err.message || err) };
     }

@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.handleExecuteWorkerAction = void 0;
+exports.handleExecuteWorkerAction = exports.enforceAndTrackYonyPageQuota = void 0;
+const pricingCatalog_1 = require("./pricingCatalog");
 const DEFAULT_KUSHAN_PHONE = '972544567299';
 const BRANCH_CATEGORIES = [
     'marketing',
@@ -68,6 +69,46 @@ function sanitizeDomain(raw, tenantId) {
         return 'kosun.pro';
     return `${tenantId}.kosun.pro`;
 }
+/**
+ * Atomically enforces and increments Yony's monthly page creation quota
+ * on tenants/{tenantId}/settings/staff_roster (resets automatically on new YYYY-MM).
+ */
+async function enforceAndTrackYonyPageQuota(db, tenantId) {
+    var _a;
+    const cleanTenant = String(tenantId || '').trim().toLowerCase();
+    const defaultLimit = (_a = pricingCatalog_1.AGENTS_CATALOG.branding_agent.monthlyPageLimit) !== null && _a !== void 0 ? _a : 5;
+    const nowIso = new Date().toISOString();
+    const currentMonth = nowIso.slice(0, 7);
+    const rosterRef = db.collection('tenants').doc(cleanTenant).collection('settings').doc('staff_roster');
+    return db.runTransaction(async (tx) => {
+        var _a;
+        const rosterSnap = await tx.get(rosterRef);
+        const roster = rosterSnap.exists ? rosterSnap.data() : {};
+        const monthlyPageLimit = Math.max(1, Number((_a = roster.monthlyPageLimit) !== null && _a !== void 0 ? _a : defaultLimit) || defaultLimit);
+        const isSameMonth = roster.lastPageQuotaMonth === currentMonth;
+        const currentUsed = isSameMonth ? Math.max(0, Number(roster.monthlyPagesUsed || 0)) : 0;
+        if (currentUsed >= monthlyPageLimit) {
+            return {
+                monthlyPagesUsed: currentUsed,
+                monthlyPageLimit,
+                pageQuotaExceeded: true,
+            };
+        }
+        const nextUsed = currentUsed + 1;
+        tx.set(rosterRef, {
+            monthlyPageLimit,
+            monthlyPagesUsed: nextUsed,
+            lastPageQuotaMonth: currentMonth,
+            updatedAtIso: nowIso,
+        }, { merge: true });
+        return {
+            monthlyPagesUsed: nextUsed,
+            monthlyPageLimit,
+            pageQuotaExceeded: false,
+        };
+    });
+}
+exports.enforceAndTrackYonyPageQuota = enforceAndTrackYonyPageQuota;
 async function handleExecuteWorkerAction(db, body) {
     const rawTenantId = String((body === null || body === void 0 ? void 0 : body.tenantId) || '').trim();
     const tenantId = rawTenantId.toLowerCase();
@@ -87,6 +128,7 @@ async function handleExecuteWorkerAction(db, body) {
         'expenses_tracker',
         'visual_upgrade',
         'market_research',
+        'landing_page',
     ];
     const actionType = String((body === null || body === void 0 ? void 0 : body.actionType) || '').trim();
     if (!SUPPORTED_ACTION_TYPES.includes(actionType)) {
@@ -259,16 +301,47 @@ async function handleExecuteWorkerAction(db, body) {
         const mappedFields = rawFields.slice(0, 10).map((f, idx) => {
             const label = String((f === null || f === void 0 ? void 0 : f.label) || `שדה ${idx + 1}`).trim();
             const rawType = String((f === null || f === void 0 ? void 0 : f.type) || 'text').trim().toLowerCase();
-            const allowedTypes = ['text', 'tel', 'email', 'textarea', 'select', 'number', 'checkbox'];
+            const allowedTypes = ['text', 'tel', 'phone', 'email', 'textarea', 'select', 'single_choice', 'multi_choice', 'number', 'checkbox'];
             const type = allowedTypes.includes(rawType) ? rawType : 'text';
-            return {
-                id: String((f === null || f === void 0 ? void 0 : f.id) || `field_${idx + 1}`),
-                name: String((f === null || f === void 0 ? void 0 : f.name) || `field_${idx + 1}`),
-                label,
-                type,
-                required: (f === null || f === void 0 ? void 0 : f.required) !== undefined ? Boolean(f.required) : idx < 2,
-                placeholder: String((f === null || f === void 0 ? void 0 : f.placeholder) || label).trim(),
-            };
+            const options = Array.isArray(f === null || f === void 0 ? void 0 : f.options)
+                ? f.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 8)
+                : undefined;
+            return Object.assign({ id: String((f === null || f === void 0 ? void 0 : f.id) || `field_${idx + 1}`), name: String((f === null || f === void 0 ? void 0 : f.name) || `field_${idx + 1}`), label,
+                type, required: (f === null || f === void 0 ? void 0 : f.required) !== undefined ? Boolean(f.required) : idx < 2, placeholder: String((f === null || f === void 0 ? void 0 : f.placeholder) || label).trim() }, (options && options.length > 0 ? { options } : {}));
+        });
+        const mappedSteps = mappedFields.map((f, idx) => {
+            const fieldType = f.type === 'tel'
+                ? 'phone'
+                : f.type === 'select'
+                    ? 'single_choice'
+                    : f.type === 'checkbox'
+                        ? 'multi_choice'
+                        : f.type;
+            const lower = f.label.toLowerCase();
+            const mappingKey = fieldType === 'phone' || lower.includes('טלפון') || lower.includes('נייד') || lower.includes('וואטסאפ')
+                ? 'conta_phone'
+                : fieldType === 'email' || lower.includes('אימייל') || lower.includes('מייל')
+                    ? 'email'
+                    : lower.includes('שם') && !lower.includes('עסק') && !lower.includes('חברה')
+                        ? 'conta_name'
+                        : f.name;
+            return Object.assign({ id: `step_${idx + 1}`, order: idx, title: f.label, fieldType, iconName: fieldType === 'phone'
+                    ? 'Phone'
+                    : fieldType === 'email'
+                        ? 'Mail'
+                        : fieldType === 'single_choice' || fieldType === 'multi_choice'
+                            ? 'ListChecks'
+                            : fieldType === 'textarea'
+                                ? 'MessageSquare'
+                                : 'User', placeholder: f.placeholder || f.label, required: f.required, mappingKey }, (f.options
+                ? {
+                    options: f.options.map((opt, oIdx) => ({
+                        id: `opt_${oIdx + 1}`,
+                        label: opt,
+                        value: opt,
+                    })),
+                }
+                : {}));
         });
         const pipelineStagesHe = Array.isArray(payload.pipelineStagesHe) && payload.pipelineStagesHe.length > 0
             ? payload.pipelineStagesHe.map((s) => String(s).trim()).filter(Boolean).slice(0, 8)
@@ -280,13 +353,39 @@ async function handleExecuteWorkerAction(db, body) {
             'קבוצת קליטה אוטומטית ללידים הנכנסים מטופס ה-CRM של קובי.';
         const formDoc = {
             id: formId,
+            slug: formId,
             title: formTitleHe,
             description: formDescriptionHe,
             submitButtonText: submitButtonTextHe,
-            status: 'active',
+            status: 'published',
             isPublic: true,
             type: 'leads',
+            tone: 'innovative_tech',
             fields: mappedFields,
+            steps: mappedSteps,
+            theme: {
+                primaryColor: '#0f172a',
+                accentColor: '#06b6d4',
+                backgroundColor: '#020617',
+                textColor: '#f8fafc',
+                cardBackground: '#0f172a',
+                borderRadius: 'xl',
+                showProgressBar: true,
+                showStepNumbers: true,
+                luxuryBorder: true,
+                buttonStyle: 'gradient',
+                displayMode: 'standard_card',
+            },
+            completion: {
+                title: 'הפרטים נקלטו בהצלחה!',
+                subtitle: autoReplyHe,
+                iconName: 'CheckCircle2',
+                showRedirectButton: false,
+            },
+            isCrmSyncEnabled: true,
+            crmDefaultCommunity: targetGroupNameHe,
+            crmDefaultTags: ['ליד חדש', 'קובי'],
+            whatsappAutomationEnabled: true,
             pipelineStagesHe,
             autoReplyHe,
             createdByWorkerId: workerId,
@@ -664,6 +763,21 @@ async function handleExecuteWorkerAction(db, body) {
     // CASE 7: VISUAL UPGRADE (Yony — Brand DNA Document)
     // =========================================================================
     if (actionType === 'visual_upgrade') {
+        let quotaResult;
+        if (workerId === 'yony_branding' && payload.isPageCreation === true) {
+            quotaResult = await enforceAndTrackYonyPageQuota(db, tenantId);
+            if (quotaResult.pageQuotaExceeded) {
+                return {
+                    success: false,
+                    statusCode: 429,
+                    error: `הגעת למכסה החודשית של יוני (${quotaResult.monthlyPagesUsed}/${quotaResult.monthlyPageLimit} עמודים בחודש).`,
+                    actionType,
+                    monthlyPagesUsed: quotaResult.monthlyPagesUsed,
+                    monthlyPageLimit: quotaResult.monthlyPageLimit,
+                    pageQuotaExceeded: true,
+                };
+            }
+        }
         const brandName = String(payload.brandName || payload.brandNameHe || payload.businessName || companyName).trim() ||
             companyName;
         const taglineHe = String(payload.taglineHe || payload.brandTaglineHe || '').trim() ||
@@ -707,11 +821,73 @@ async function handleExecuteWorkerAction(db, body) {
                 liveUrl: '/brand-dna',
             },
         ];
+        return Object.assign(Object.assign({ success: true, statusCode: 200, actionType, brandDnaRoute: '/brand-dna' }, (quotaResult
+            ? {
+                monthlyPagesUsed: quotaResult.monthlyPagesUsed,
+                monthlyPageLimit: quotaResult.monthlyPageLimit,
+                pageQuotaExceeded: quotaResult.pageQuotaExceeded,
+            }
+            : {})), { createdAssets });
+    }
+    // =========================================================================
+    // CASE 7B: LANDING PAGE (Yony — Page Creation with 5/month Quota)
+    // =========================================================================
+    if (actionType === 'landing_page') {
+        const quota = await enforceAndTrackYonyPageQuota(db, tenantId);
+        if (quota.pageQuotaExceeded) {
+            return {
+                success: false,
+                statusCode: 429,
+                error: `הגעת למכסה החודשית של יוני (${quota.monthlyPagesUsed}/${quota.monthlyPageLimit} עמודים בחודש). ניתן להמתין לחידוש החודשי או לשדרג חבילה.`,
+                actionType,
+                monthlyPagesUsed: quota.monthlyPagesUsed,
+                monthlyPageLimit: quota.monthlyPageLimit,
+                pageQuotaExceeded: true,
+            };
+        }
+        const pageTs = Date.now();
+        const pageId = `lp_${pageTs}`;
+        const titleHe = String(payload.titleHe || payload.pageTitle || payload.businessName || `עמוד נחיתה — ${companyName}`).trim() ||
+            `עמוד נחיתה — ${companyName}`;
+        const subtitleHe = String(payload.subtitleHe || payload.descriptionHe || '').trim() ||
+            `פתרון ממותג ומותאם אישית מבית ${companyName}`;
+        const ctaLabelHe = String(payload.ctaLabelHe || 'השאירו פרטים עכשיו').trim() || 'השאירו פרטים עכשיו';
+        const baseDomain = sanitizeDomain(tenantData.fullDomain, tenantId);
+        const pageUrl = `https://${baseDomain}/p/${pageId}`;
+        await db
+            .collection('tenants')
+            .doc(tenantId)
+            .collection('landing_pages')
+            .doc(pageId)
+            .set({
+            id: pageId,
+            titleHe,
+            subtitleHe,
+            ctaLabelHe,
+            liveUrl: pageUrl,
+            status: 'published',
+            createdAtIso: nowIso,
+            createdByWorkerId: workerId === 'yony_branding' ? 'yony_branding' : workerId,
+        });
+        const createdAssets = [
+            {
+                kind: 'landing_page',
+                id: pageId,
+                collectionPath: `tenants/${tenantId}/landing_pages/${pageId}`,
+                labelHe: titleHe,
+                detailHe: `${quota.monthlyPagesUsed}/${quota.monthlyPageLimit} עמודים החודש`,
+                liveUrl: pageUrl,
+            },
+        ];
         return {
             success: true,
             statusCode: 200,
             actionType,
-            brandDnaRoute: '/brand-dna',
+            pageId,
+            pageUrl,
+            monthlyPagesUsed: quota.monthlyPagesUsed,
+            monthlyPageLimit: quota.monthlyPageLimit,
+            pageQuotaExceeded: false,
             createdAssets,
         };
     }

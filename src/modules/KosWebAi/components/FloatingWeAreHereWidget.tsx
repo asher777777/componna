@@ -134,10 +134,10 @@ export const FloatingWeAreHereWidget: React.FC<FloatingWeAreHereWidgetProps> = (
   };
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end" dir="rtl">
+    <div className="fixed top-[calc(50%+36px)] left-1.5 sm:left-3 z-50 flex flex-col items-end" dir="rtl">
       {/* Expanded Bento Modal / Popover */}
       {isOpen && (
-        <div className="mb-3 w-[330px] sm:w-[360px] rounded-3xl bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 shadow-2xl overflow-hidden animate-in zoom-in-95 fade-in duration-200 text-right">
+        <div className="fixed bottom-4 left-1.5 sm:left-3 z-[60] w-[330px] sm:w-[360px] max-w-[calc(100vw-0.75rem)] rounded-3xl bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 shadow-2xl overflow-hidden animate-in zoom-in-95 fade-in duration-200 text-right">
           {/* Header */}
           <div className="p-4 bg-gradient-to-r from-indigo-900/40 via-slate-900/60 to-slate-900 border-b border-slate-800 flex items-center justify-between">
             <div className="flex items-center gap-2.5">

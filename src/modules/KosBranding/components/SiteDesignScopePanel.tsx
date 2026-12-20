@@ -16,6 +16,11 @@ import {
 } from '../../KosWebAi/services/pageStylePresetService';
 import { syncAllTenantPagesWithBrandDna } from '../../KosWebAi/services/pageBrandSyncService';
 import {
+  PageDesignTemplateRepository,
+  PublicPageDesignTemplate,
+  applyPageDesignTemplateToTenant,
+} from '../../KosWebAi/services/pageDesignTemplateService';
+import {
   listBrandDnaBackups,
   saveBrandDnaBackup,
   BrandDnaBackupEntry,
@@ -101,6 +106,15 @@ export const SiteDesignScopePanel: React.FC<SiteDesignScopePanelProps> = ({ onOp
   const [secButtonShape, setSecButtonShape] = useState<string>('rounded');
   const [isSavingSection, setIsSavingSection] = useState(false);
 
+  // Cross-tenant custom page design templates
+  const [customTemplates, setCustomTemplates] = useState<PublicPageDesignTemplate[]>([]);
+  const [selectedCustomTemplateId, setSelectedCustomTemplateId] = useState<string>('');
+  const [customTemplateColorMode, setCustomTemplateColorMode] = useState<
+    'keep_tenant_brand_colors' | 'template_colors'
+  >('keep_tenant_brand_colors');
+  const [customTemplateScope, setCustomTemplateScope] = useState<'home_only' | 'all_pages'>('home_only');
+  const [isApplyingCustomTemplate, setIsApplyingCustomTemplate] = useState(false);
+
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const showNotice = (type: 'success' | 'error', text: string) => {
@@ -141,10 +155,21 @@ export const SiteDesignScopePanel: React.FC<SiteDesignScopePanelProps> = ({ onOp
     } catch {}
   }, [db, activeTenant, selectedBackupId]);
 
+  const loadCustomTemplates = useCallback(async () => {
+    try {
+      const list = await PageDesignTemplateRepository.getTemplates(undefined, db || null);
+      setCustomTemplates(list);
+      if (list.length > 0 && !selectedCustomTemplateId) {
+        setSelectedCustomTemplateId(list[0].id);
+      }
+    } catch {}
+  }, [db, selectedCustomTemplateId]);
+
   useEffect(() => {
     loadTenantPages();
     loadBackups();
-  }, [loadTenantPages, loadBackups]);
+    loadCustomTemplates();
+  }, [loadTenantPages, loadBackups, loadCustomTemplates]);
 
   const selectedPage = pages.find((p) => p.pageId === selectedPageId) || null;
   const sectionEntries = selectedPage?.sections ? Object.entries(selectedPage.sections) : [];
@@ -532,6 +557,105 @@ export const SiteDesignScopePanel: React.FC<SiteDesignScopePanelProps> = ({ onOp
           {isBulkRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}
           <span>החל שינויים נבחרים באופן גורף על כל האתר</span>
         </button>
+      </div>
+
+      {/* Cross-Tenant Custom Page Design Templates */}
+      <div className="bg-slate-800/80 border border-pink-500/30 rounded-2xl p-5 shadow-lg space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-white font-bold text-sm">
+            <Palette className="w-4 h-4 text-pink-400" />
+            <span>5.1.1 החלפת תבנית מותאמת (סדר אזורים + סגנון) תוך שמירת תוכן הטננט</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadCustomTemplates}
+            className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
+          >
+            <RefreshCw className="w-3 h-3" />
+            רענן תבניות
+          </button>
+        </div>
+
+        {customTemplates.length === 0 ? (
+          <p className="text-xs text-slate-400">
+            עדיין לא נשמרו תבניות עיצוב מותאמות. היכנס לעורך העמודים (KosWebAi) ולחץ על &quot;תבניות עיצוב (שומר תוכן)&quot; כדי לשמור תבנית ראשונה.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-400 mb-1">בחר תבנית</label>
+              <select
+                value={selectedCustomTemplateId}
+                onChange={(e) => setSelectedCustomTemplateId(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none"
+              >
+                {customTemplates.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.name} ({tpl.sectionOrder?.length || 0} אזורים)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-400 mb-1">צבעים</label>
+              <select
+                value={customTemplateColorMode}
+                onChange={(e) => setCustomTemplateColorMode(e.target.value as any)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none"
+              >
+                <option value="keep_tenant_brand_colors">שמור צבעי מותג של הטננט</option>
+                <option value="template_colors">החל גם צבעי התבנית</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-400 mb-1">היקף</label>
+              <select
+                value={customTemplateScope}
+                onChange={(e) => setCustomTemplateScope(e.target.value as any)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none"
+              >
+                <option value="home_only">עמוד הבית בלבד</option>
+                <option value="all_pages">כל עמודי הטננט</option>
+              </select>
+            </div>
+          </div>
+        )}
+
+        {customTemplates.length > 0 && (
+          <button
+            type="button"
+            disabled={isApplyingCustomTemplate || !selectedCustomTemplateId}
+            onClick={async () => {
+              const tpl = customTemplates.find((t) => t.id === selectedCustomTemplateId);
+              if (!tpl) return;
+              setIsApplyingCustomTemplate(true);
+              try {
+                const res = await applyPageDesignTemplateToTenant(db || null, activeTenant, tpl, {
+                  colorMode: customTemplateColorMode,
+                  missingSectionBehavior: 'skip',
+                  extraSectionBehavior: 'append_end',
+                  brandDna,
+                  scope: customTemplateScope,
+                });
+                await loadTenantPages();
+                showNotice(
+                  'success',
+                  `תבנית "${tpl.name}" הוחלה על ${res.updatedCount} עמודים בטננט ${activeTenant} — התוכן נשמר במלואו.`
+                );
+              } catch (err: any) {
+                showNotice('error', err?.message || 'שגיאה בהחלת התבנית על הטננט');
+              } finally {
+                setIsApplyingCustomTemplate(false);
+              }
+            }}
+            className="px-4 py-2 bg-pink-600 hover:bg-pink-500 text-white rounded-xl text-xs font-bold flex items-center gap-2 disabled:opacity-50"
+          >
+            {isApplyingCustomTemplate ? <Loader2 className="w-4 h-4 animate-spin" /> : <Palette className="w-4 h-4" />}
+            <span>החל תבנית נבחרת על הטננט (שמור תוכן)</span>
+          </button>
+        )}
       </div>
 
       {/* Per-Page & Per-Section Customization */}

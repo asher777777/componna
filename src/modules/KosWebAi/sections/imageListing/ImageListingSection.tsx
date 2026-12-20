@@ -7,6 +7,13 @@ import {
 } from '../../types/sectionConfigs';
 import { useHostCapabilities } from '../../../../core/bridge/HostCapabilitiesContext';
 import { BrandDnaContract } from '../../../../core/contracts';
+import { useSystemConnection } from '../../../../core/connection/SystemConnectionContext';
+import { resolveLiveBrandDna } from '../../services/brandSectionHydrator';
+import {
+  fetchKoswebDynamicFeed,
+  filterAndSortFeedItems,
+  shouldHideEmptySection,
+} from '../../services/koswebDynamicFeedService';
 import {
   ChevronLeft,
   ChevronRight,
@@ -32,7 +39,9 @@ interface ImageListingSectionProps {
 
 export const ImageListingSection: React.FC<ImageListingSectionProps> = ({ config }) => {
   const { getCapability } = useHostCapabilities();
-  const brandDna = getCapability<BrandDnaContract>('brand-dna')?.getBrandDna() || null;
+  const { db } = useSystemConnection();
+  const rawBrandDna = getCapability<BrandDnaContract>('brand-dna')?.getBrandDna() || null;
+  const brandDna = resolveLiveBrandDna(rawBrandDna);
 
   // Destructure config with comprehensive defaults
   const {
@@ -70,6 +79,9 @@ export const ImageListingSection: React.FC<ImageListingSectionProps> = ({ config
     showCtaButton = false,
     ctaText = 'לכל התמונות והפרויקטים',
     ctaUrl = '#contact',
+    sourceMode = 'manual',
+    dynamicQuery,
+    clickAction = 'lightbox',
   } = config;
 
   // Resolve Brand DNA defaults if not explicitly configured
@@ -151,15 +163,65 @@ export const ImageListingSection: React.FC<ImageListingSectionProps> = ({ config
     return list;
   }, [brandVibeImages, brandLogo, companyName, brandSlogan]);
 
-  const rawItems: ImageListingItem[] =
-    configuredImages && configuredImages.length > 0 ? configuredImages : fallbackImages;
+  const [dynamicGalleryItems, setDynamicGalleryItems] = useState<Array<ImageListingItem & { linkUrl?: string }>>([]);
+  const [feedLoaded, setFeedLoaded] = useState(false);
+  const queryCatsKey = (dynamicQuery?.selectedCategories || []).join(',');
 
-  const items: ImageListingItem[] = React.useMemo(() => {
+  useEffect(() => {
+    if (sourceMode !== 'auto_slugs') {
+      setDynamicGalleryItems([]);
+      setFeedLoaded(true);
+      return;
+    }
+    let mounted = true;
+    setFeedLoaded(false);
+    fetchKoswebDynamicFeed({ db, brandDna, includeKosTube: true, includeBrandServices: true })
+      .then((all) => {
+        if (!mounted) return;
+        const filtered = filterAndSortFeedItems(all, dynamicQuery).filter((f) => Boolean(f.imageUrl));
+        setDynamicGalleryItems(
+          filtered.map((f) => ({
+            id: f.id,
+            imageUrl: f.imageUrl!,
+            title: f.title,
+            subtitle: f.subtitle,
+            tag: f.tag,
+            linkUrl: f.linkUrl,
+          }))
+        );
+      })
+      .catch(() => {
+        if (mounted) setDynamicGalleryItems([]);
+      })
+      .finally(() => {
+        if (mounted) setFeedLoaded(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [sourceMode, queryCatsKey, dynamicQuery?.sortBy, dynamicQuery?.maxItems, dynamicQuery?.onlyPublished, db]);
+
+  const rawItems: Array<ImageListingItem & { linkUrl?: string }> =
+    sourceMode === 'auto_slugs'
+      ? dynamicGalleryItems.length > 0
+        ? dynamicGalleryItems
+        : dynamicQuery?.visibilityRule === 'when-has-items'
+        ? []
+        : fallbackImages
+      : configuredImages && configuredImages.length > 0
+      ? configuredImages
+      : fallbackImages;
+
+  const items: Array<ImageListingItem & { linkUrl?: string }> = React.useMemo(() => {
     return rawItems.map((it) => ({
       ...it,
       imageUrl: resolveSafeMediaUrl(it.imageUrl),
     }));
   }, [rawItems]);
+
+  if (sourceMode === 'auto_slugs' && feedLoaded && shouldHideEmptySection(dynamicQuery?.visibilityRule, dynamicGalleryItems.length)) {
+    return null;
+  }
 
   // State
   const [carouselIndex, setCarouselIndex] = useState(0);
@@ -176,6 +238,14 @@ export const ImageListingSection: React.FC<ImageListingSectionProps> = ({ config
     }, backgroundRotateInterval || 5000);
     return () => clearInterval(interval);
   }, [backgroundMode, items.length, backgroundRotateInterval]);
+
+  const handleCardClick = (item: ImageListingItem & { linkUrl?: string }) => {
+    if (clickAction === 'navigate' && item.linkUrl) {
+      window.location.href = item.linkUrl;
+      return;
+    }
+    if (showLightbox) setLightboxItem(item);
+  };
 
   // Carousel Autoplay Timer
   const effectiveItemsPerView = Math.min(Math.max(1, imagesPerRow || 3), items.length || 1);
@@ -428,7 +498,7 @@ export const ImageListingSection: React.FC<ImageListingSectionProps> = ({ config
             key={item.id}
             onMouseEnter={() => setHoveredIndex(idx)}
             onMouseLeave={() => setHoveredIndex(null)}
-            onClick={() => showLightbox && setLightboxItem(item)}
+            onClick={() => handleCardClick(item)}
             className={clsx(
               'group relative overflow-hidden rounded-[2.5rem] border border-rose-200/80 dark:border-rose-900/40 bg-white/70 dark:bg-stone-900/60 shadow-lg hover:shadow-2xl hover:shadow-rose-500/10 transition-all duration-500 flex flex-col justify-end cursor-pointer',
               getAspectRatioClass(item.aspectRatio)
@@ -525,7 +595,7 @@ export const ImageListingSection: React.FC<ImageListingSectionProps> = ({ config
             key={item.id}
             onMouseEnter={() => setHoveredIndex(idx)}
             onMouseLeave={() => setHoveredIndex(null)}
-            onClick={() => showLightbox && setLightboxItem(item)}
+            onClick={() => handleCardClick(item)}
             className={clsx(
               'group relative overflow-hidden rounded-xl border-2 border-zinc-800 hover:border-amber-500/80 bg-zinc-950 shadow-2xl transition-all duration-300 flex flex-col justify-end cursor-pointer',
               getAspectRatioClass(item.aspectRatio)
@@ -627,7 +697,7 @@ export const ImageListingSection: React.FC<ImageListingSectionProps> = ({ config
             key={item.id}
             onMouseEnter={() => setHoveredIndex(idx)}
             onMouseLeave={() => setHoveredIndex(null)}
-            onClick={() => showLightbox && setLightboxItem(item)}
+            onClick={() => handleCardClick(item)}
             className={clsx(
               'group relative overflow-hidden rounded-3xl border border-emerald-500/20 bg-emerald-950/20 shadow-xl hover:shadow-emerald-500/10 hover:border-emerald-400/50 transition-all duration-700 flex flex-col justify-end cursor-pointer',
               getAspectRatioClass(item.aspectRatio)
@@ -719,7 +789,7 @@ export const ImageListingSection: React.FC<ImageListingSectionProps> = ({ config
             key={item.id}
             onMouseEnter={() => setHoveredIndex(idx)}
             onMouseLeave={() => setHoveredIndex(null)}
-            onClick={() => showLightbox && setLightboxItem(item)}
+            onClick={() => handleCardClick(item)}
             className={clsx(
               'group relative overflow-hidden rounded-none border border-zinc-800 hover:border-cyan-400 bg-black transition-all duration-300 flex flex-col justify-end cursor-pointer',
               getAspectRatioClass(item.aspectRatio)
@@ -814,7 +884,7 @@ export const ImageListingSection: React.FC<ImageListingSectionProps> = ({ config
             key={item.id}
             onMouseEnter={() => setHoveredIndex(idx)}
             onMouseLeave={() => setHoveredIndex(null)}
-            onClick={() => showLightbox && setLightboxItem(item)}
+            onClick={() => handleCardClick(item)}
             className="group rounded-2xl border border-slate-800 bg-slate-900/80 overflow-hidden shadow-xl hover:border-indigo-500/60 transition-all duration-300 flex flex-col cursor-pointer"
             style={{ backgroundColor: cardBackgroundColor }}
           >
@@ -913,7 +983,7 @@ export const ImageListingSection: React.FC<ImageListingSectionProps> = ({ config
             key={item.id}
             onMouseEnter={() => setHoveredIndex(idx)}
             onMouseLeave={() => setHoveredIndex(null)}
-            onClick={() => showLightbox && setLightboxItem(item)}
+            onClick={() => handleCardClick(item)}
             className={clsx(
               'group relative rounded-3xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 shadow-xl hover:shadow-2xl hover:border-indigo-500/40 transition-all duration-500 flex flex-col justify-end cursor-pointer',
               getAspectRatioClass(item.aspectRatio)

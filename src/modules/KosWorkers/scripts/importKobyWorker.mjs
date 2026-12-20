@@ -269,7 +269,7 @@ async function main() {
         segmentId: 'seg_landing_leads',
         title: 'דף לידים מחובר ל-CRM',
         sceneRole: 'landing_page',
-        spokenText: 'כל טופס שנמלא בדף עובר אוטומטית לכרטיס הלקוח ולזרימת הוואטסאפ שלך.',
+        spokenText: 'כל טופס שממולא בדף עובר אוטומטית לכרטיס הלקוח ולזרימת הוואטסאפ שלך.',
         imageUrl: shotUrls.closing || masterUrl,
         videoUrl: welcomeMp4Url || entryLoopMp4Url,
         directorMode: 'closing',

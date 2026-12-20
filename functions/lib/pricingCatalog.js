@@ -29,10 +29,11 @@ exports.AGENTS_CATALOG = {
         id: 'branding_agent',
         titleHe: 'סוכן מיתוג ותוכן',
         roleSummaryHe: 'מיתוג מחדש של העסק, יצירת לוגו ותמונות אווירה, הקמת דפים דיגיטליים לפי אפיון ופריסה באתר.',
-        monthlyPriceILS: 178,
+        monthlyPriceILS: 199,
         maxInternalCostILS: 22,
-        includedActionsLabelHe: 'עד 80 פעולות תוכן ועיצוב + עד 20 תמונות איכות (או 40 מהירות) + 2GB אחסון מדיה',
-        storageBonusGB: 2,
+        includedActionsLabelHe: 'עד 5 עמודים בחודש + ספר מותג + 1GB אחסון KosCloud',
+        storageBonusGB: 1,
+        monthlyPageLimit: 5,
         whatsappKeywords: [
             { command: 'צור עמוד / ערוך עמוד', description: 'הקמת עמוד תדמית או עריכת טקסטים ותמונות באתר' },
             { command: 'מיתוג מחדש / לוגו', description: 'הפקת שפה ויזואלית, צבעים ותמונות אווירה לעסק' },
@@ -41,10 +42,10 @@ exports.AGENTS_CATALOG = {
     crm_agent: {
         id: 'crm_agent',
         titleHe: 'סוכן קשרי לקוחות (CRM ואוטומציות)',
-        roleSummaryHe: 'בניית דפי נחיתה, איסוף לידים, תיעוד שיחות ב-CRM ושמירה על קשר באוטומציות וואטסאפ.',
-        monthlyPriceILS: 141,
+        roleSummaryHe: 'חיבור טפסים, איסוף לידים, תיעוד שיחות ב-CRM ואוטומציות וואטסאפ בסיסיות דרך מרכזיית קושאן (₪100/חודש).',
+        monthlyPriceILS: 100,
         maxInternalCostILS: 9,
-        includedActionsLabelHe: 'עד 800 פעולות שיחה, איסוף לידים ואוטומציות דרך מרכזיית קושאן',
+        includedActionsLabelHe: 'חיבור טפסים ואוטומציות וואטסאפ בסיסי (עד 800 פעולות שיחה ולידים)',
         storageBonusGB: 0,
         whatsappKeywords: [
             { command: 'דף נחיתה / שלח פלייר', description: 'הפיכת פלייר או רעיון לדף נחיתה פעיל עם טופס לידים' },
@@ -54,10 +55,10 @@ exports.AGENTS_CATALOG = {
     private_whatsapp_addon: {
         id: 'private_whatsapp_addon',
         titleHe: 'מוקדנית וואטסאפ פרטית (מספר עסקי ייעודי)',
-        roleSummaryHe: 'הפעלת הבוט, שליחה מרובה וסטטוסים ממספר הוואטסאפ העסקי הפרטי של הלקוח.',
-        monthlyPriceILS: 185,
+        roleSummaryHe: 'בוט שירות אישי בוואטסאפ ממספר העסק הפרטי של הלקוח (תוספת ₪200/חודש מעל סוכן CRM ₪100 — סה"כ ₪300/חודש למסלול המשולב).',
+        monthlyPriceILS: 200,
         maxInternalCostILS: 48.5,
-        includedActionsLabelHe: 'חיבור קו וואטסאפ עסקי ייעודי + מענה אוטומטי ושידורים',
+        includedActionsLabelHe: 'בוט שירות אישי בוואטסאפ ממספר עסקי ייעודי (+₪200 כתוספת ל-CRM = ₪300/חודש סה"כ)',
         requiresAgentId: 'crm_agent',
         storageBonusGB: 0,
         whatsappKeywords: [
@@ -120,13 +121,13 @@ exports.BUNDLES_CATALOG = {
         titleHe: 'משרד תדמית (Starter)',
         subtitleHe: 'משרד דיגיטלי + סוכן מיתוג ותוכן',
         monthlyPriceILS: 249,
-        standaloneValueILS: 267,
+        standaloneValueILS: 288,
         maxInternalCostILS: 25,
         includedAgentIds: ['branding_agent'],
         highlightsHe: [
             'סאב-דומיין אישי (name.kosun.pro) וכרטיס ביקור חי',
-            'סוכן מיתוג ותוכן להקמת דפים, לוגו ותמונות אווירה',
-            'סה"כ 3GB אחסון מדיה ועבודה שוטפת',
+            'סוכן מיתוג ותוכן להקמת עד 5 עמודים בחודש, ספר מותג ותמונות אווירה',
+            'סה"כ 2GB אחסון מדיה (1GB בסיס + 1GB KosCloud)',
         ],
     },
     growth: {
@@ -134,7 +135,7 @@ exports.BUNDLES_CATALOG = {
         titleHe: 'משרד מכירות ולידים (Growth)',
         subtitleHe: 'משרד דיגיטלי + סוכן מיתוג + סוכן קשרי לקוחות',
         monthlyPriceILS: 379,
-        standaloneValueILS: 408,
+        standaloneValueILS: 388,
         maxInternalCostILS: 34,
         includedAgentIds: ['branding_agent', 'crm_agent'],
         highlightsHe: [
@@ -148,7 +149,7 @@ exports.BUNDLES_CATALOG = {
         titleHe: 'משרד עסקי מלא (Pro)',
         subtitleHe: 'משרד + מיתוג + קשרי לקוחות + מוקדנית פרטית + מנהל חשבון וגבייה',
         monthlyPriceILS: 649,
-        standaloneValueILS: 704,
+        standaloneValueILS: 699,
         maxInternalCostILS: 86,
         includedAgentIds: ['branding_agent', 'crm_agent', 'private_whatsapp_addon', 'accounting_agent'],
         highlightsHe: [
@@ -162,7 +163,7 @@ exports.BUNDLES_CATALOG = {
         titleHe: 'משרד מנכ"ל אולטימטיבי (All-In)',
         subtitleHe: 'כל הצוות המלא (7 עובדים דיגיטליים) + משרד דיגיטלי',
         monthlyPriceILS: 949,
-        standaloneValueILS: 1059,
+        standaloneValueILS: 1054,
         maxInternalCostILS: 115,
         includedAgentIds: [
             'branding_agent',
@@ -176,7 +177,7 @@ exports.BUNDLES_CATALOG = {
         highlightsHe: [
             'כל 7 העובדים הדיגיטליים זמינים ופועלים במשרד שלך',
             'כולל מוקדנית פרטית, עוזר הוצאות, מנהל מוצר ומנהל פרויקטים',
-            'חיסכון חודשי של ₪110 לעומת גיוס נפרד',
+            'חיסכון חודשי של ₪105 לעומת גיוס נפרד',
         ],
     },
 };

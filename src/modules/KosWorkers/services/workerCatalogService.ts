@@ -5,7 +5,9 @@ import {
   getDoc,
   getDocs,
   onSnapshot,
+  query,
   setDoc,
+  where,
 } from 'firebase/firestore';
 import type { WorkerBundleDTO } from '../types/kosWorkers.types';
 
@@ -24,7 +26,10 @@ export async function listPublishedWorkers(
   tenantId?: string | null
 ): Promise<WorkerBundleDTO[]> {
   const colPath = resolveWorkersCollectionPath(tenantId);
-  const snap = await getDocs(collection(db, colPath));
+  const colRef = collection(db, colPath);
+  const targetQuery =
+    colPath === PUBLIC_WORKERS_PATH ? colRef : query(colRef, where('status', '==', 'active'));
+  const snap = await getDocs(targetQuery);
   const list: WorkerBundleDTO[] = [];
   snap.forEach((d) => {
     const data = d.data() as WorkerBundleDTO;
@@ -42,8 +47,11 @@ export function subscribePublishedWorkers(
   tenantId?: string | null
 ): () => void {
   const colPath = resolveWorkersCollectionPath(tenantId);
+  const colRef = collection(db, colPath);
+  const targetQuery =
+    colPath === PUBLIC_WORKERS_PATH ? colRef : query(colRef, where('status', '==', 'active'));
   return onSnapshot(
-    collection(db, colPath),
+    targetQuery,
     (snap) => {
       const list: WorkerBundleDTO[] = [];
       snap.forEach((d) => {

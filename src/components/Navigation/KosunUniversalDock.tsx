@@ -151,6 +151,7 @@ export const KosunUniversalDock: React.FC<KosunUniversalDockProps> = ({
 
   // Dock UI State
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
+  const [isForceRevealed, setIsForceRevealed] = useState<boolean>(false);
   const [isKosNevOpen, setIsKosNevOpen] = useState<boolean>(false);
   const [isSettingsHubOpen, setIsSettingsHubOpen] = useState<boolean>(false);
   const [isNavModalOpen, setIsNavModalOpen] = useState<boolean>(false);
@@ -251,15 +252,22 @@ export const KosunUniversalDock: React.FC<KosunUniversalDockProps> = ({
     };
     const handleOpenModules = () => setIsKosNevOpen(true);
     const handleOpenTenantSettings = () => setIsSettingsHubOpen(true);
+    const handleRevealEditorDock = () => {
+      setIsDockSuppressed(false);
+      setIsForceRevealed(true);
+      setIsExpanded(false);
+    };
     window.addEventListener('kosun_edit_mode_changed', handleEditChange);
     window.addEventListener('kos_des_builder_edit_mode_changed', handleDashEdit);
     window.addEventListener('kosun_open_modules_menu', handleOpenModules);
     window.addEventListener('kosun:open-tenant-settings', handleOpenTenantSettings);
+    window.addEventListener('kosun:reveal-editor-dock', handleRevealEditorDock);
     return () => {
       window.removeEventListener('kosun_edit_mode_changed', handleEditChange);
       window.removeEventListener('kos_des_builder_edit_mode_changed', handleDashEdit);
       window.removeEventListener('kosun_open_modules_menu', handleOpenModules);
       window.removeEventListener('kosun:open-tenant-settings', handleOpenTenantSettings);
+      window.removeEventListener('kosun:reveal-editor-dock', handleRevealEditorDock);
     };
   }, []);
 
@@ -405,7 +413,14 @@ export const KosunUniversalDock: React.FC<KosunUniversalDockProps> = ({
     return null;
   }
 
-  if (!isAuthorized) {
+  const isUserLoggedIn = Boolean(
+    (authState?.isAuthenticated && !authState?.isAnonymous) ||
+    isTenantAuthed
+  );
+
+  const canShowDock = isAuthorized || (isForceRevealed && isUserLoggedIn);
+
+  if (!canShowDock) {
     return null;
   }
 

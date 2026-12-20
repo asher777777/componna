@@ -450,9 +450,11 @@ export function sanitizeArchivePageWithBrandDna(
   const archiveSubtitle = customSubtitle || spec.defaultSubtitle;
   const archiveDescription = customSeoDesc || `${spec.description} מבית ${companyName}. ${slogan}`;
 
-  // 2. Find or create Hero
+  // 2. Find or create Hero (only apply preset defaults if newly created or unstyled)
   const heroId = page.sectionOrder?.find((id) => id.startsWith('hero') || sections[id]?.type === 'hero') || `hero-${slug}`;
-  if (!sections[heroId]) {
+  const hasExistingSections = Boolean(page.sectionOrder && page.sectionOrder.length > 0);
+  const createdHero = !sections[heroId] && !hasExistingSections;
+  if (createdHero) {
     sections[heroId] = {
       ...SECTION_REGISTRY.hero.defaultConfig,
       id: heroId,
@@ -470,45 +472,46 @@ export function sanitizeArchivePageWithBrandDna(
         url: `https://wa.me/${contactWhatsApp.replace(/[^0-9]/g, '')}`,
       },
     };
-  } else {
-    // Only set defaults if user hasn't customized them
+  }
+  if (sections[heroId]) {
+    const heroNeedsStyle = createdHero || !sections[heroId].stylePreset;
     sections[heroId] = {
       ...sections[heroId],
       title: sections[heroId].title || archiveTitle,
       subtitle: sections[heroId].subtitle || archiveSubtitle,
       description: sections[heroId].description || archiveDescription,
+      layout: sections[heroId].layout || ((preset === 'masculine' || preset === 'feminine' || preset === 'spiritual' || preset === 'sharp' || preset === 'analytical')
+        ? preset
+        : 'bento-hero'),
+      heroStyle: sections[heroId].heroStyle || (preset === 'feminine' || preset === 'spiritual'
+        ? 'mesh-glow'
+        : preset === 'masculine'
+        ? 'card'
+        : preset === 'sharp'
+        ? 'minimal'
+        : preset === 'analytical'
+        ? 'modern'
+        : 'mesh-glow'),
+      buttonShape: sections[heroId].buttonShape || (borderRadius === 'none'
+        ? 'square'
+        : borderRadius === 'full'
+        ? 'pill'
+        : 'rounded'),
+      primaryButtonColor: sections[heroId].primaryButtonColor || buttonBgColor,
+      secondaryButtonColor: sections[heroId].secondaryButtonColor || secondaryColor,
+      accentColor: sections[heroId].accentColor || primaryColor,
     };
+    if (heroNeedsStyle) {
+      applyStylePresetToSection(sections[heroId], preset);
+    }
   }
-  sections[heroId] = {
-    ...sections[heroId],
-    layout: sections[heroId].layout || ((preset === 'masculine' || preset === 'feminine' || preset === 'spiritual' || preset === 'sharp' || preset === 'analytical')
-      ? preset
-      : 'bento-hero'),
-    heroStyle: sections[heroId].heroStyle || (preset === 'feminine' || preset === 'spiritual'
-      ? 'mesh-glow'
-      : preset === 'masculine'
-      ? 'card'
-      : preset === 'sharp'
-      ? 'minimal'
-      : preset === 'analytical'
-      ? 'modern'
-      : 'mesh-glow'),
-    buttonShape: sections[heroId].buttonShape || (borderRadius === 'none'
-      ? 'square'
-      : borderRadius === 'full'
-      ? 'pill'
-      : 'rounded'),
-    primaryButtonColor: sections[heroId].primaryButtonColor || buttonBgColor,
-    secondaryButtonColor: sections[heroId].secondaryButtonColor || secondaryColor,
-    accentColor: sections[heroId].accentColor || primaryColor,
-  };
-  applyStylePresetToSection(sections[heroId], preset);
 
-  // 3. Find or create Listing based on category
+  // 3. Find or create Listing based on category (preserve user listing customizations)
   let listingId: string;
   if (category === 'youtube_post' || slug === 'kosvidio') {
     listingId = page.sectionOrder?.find((id) => id.startsWith('kosvidioGallery') || sections[id]?.type === 'kosvidioGallery') || 'kosvidioGallery-1';
-    if (!sections[listingId]) {
+    const createdListing = !sections[listingId] && !hasExistingSections;
+    if (createdListing) {
       sections[listingId] = {
         ...SECTION_REGISTRY.kosvidioGallery.defaultConfig,
         id: listingId,
@@ -520,22 +523,28 @@ export function sanitizeArchivePageWithBrandDna(
         items: [],
       };
     }
-    sections[listingId] = {
-      ...sections[listingId],
-      title: sections[listingId].title || archiveTitle,
-      subtitle: sections[listingId].subtitle || archiveSubtitle,
-      channelName: sections[listingId].channelName || companyName,
-      channelSlogan: sections[listingId].channelSlogan || slogan,
-      channelAvatarUrl: sections[listingId].channelAvatarUrl || logoUrl,
-      accentColor: sections[listingId].accentColor || primaryColor,
-      showCtaButton: sections[listingId].showCtaButton ?? false,
-      ctaButtonText: sections[listingId].ctaButtonText ?? '',
-      layout: sections[listingId].layout || ((preset === 'feminine' || preset === 'spiritual') ? 'featured_carousel' : (preset === 'sharp' ? 'grid' : 'featured_carousel')),
-    };
-    applyStylePresetToSection(sections[listingId], preset);
+    if (sections[listingId]) {
+      const listingNeedsStyle = createdListing || !sections[listingId].stylePreset;
+      sections[listingId] = {
+        ...sections[listingId],
+        title: sections[listingId].title || archiveTitle,
+        subtitle: sections[listingId].subtitle || archiveSubtitle,
+        channelName: sections[listingId].channelName || companyName,
+        channelSlogan: sections[listingId].channelSlogan || slogan,
+        channelAvatarUrl: sections[listingId].channelAvatarUrl || logoUrl,
+        accentColor: sections[listingId].accentColor || primaryColor,
+        showCtaButton: sections[listingId].showCtaButton ?? false,
+        ctaButtonText: sections[listingId].ctaButtonText ?? '',
+        layout: sections[listingId].layout || ((preset === 'feminine' || preset === 'spiritual') ? 'featured_carousel' : (preset === 'sharp' ? 'grid' : 'featured_carousel')),
+      };
+      if (listingNeedsStyle) {
+        applyStylePresetToSection(sections[listingId], preset);
+      }
+    }
   } else if (category === 'event' || slug === 'kosevent') {
     listingId = page.sectionOrder?.find((id) => id.startsWith('eventsListing') || sections[id]?.type === 'eventsListing') || 'eventsListing-1';
-    if (!sections[listingId]) {
+    const createdListing = !sections[listingId] && !hasExistingSections;
+    if (createdListing) {
       sections[listingId] = {
         ...SECTION_REGISTRY.eventsListing.defaultConfig,
         id: listingId,
@@ -548,20 +557,26 @@ export function sanitizeArchivePageWithBrandDna(
         items: [],
       };
     }
-    sections[listingId] = {
-      ...sections[listingId],
-      title: sections[listingId].title || archiveTitle,
-      subtitle: sections[listingId].subtitle || archiveSubtitle,
-      filterCategory: sections[listingId].filterCategory || 'event',
-      stylePreset: sections[listingId].stylePreset || preset,
-      showSearchBar: sections[listingId].showSearchBar ?? true,
-      cardEffect: sections[listingId].cardEffect || 'lift-shadow',
-      defaultCtaText: sections[listingId].defaultCtaText || brand.uiVocabulary?.primaryCta || 'לפרטים והצטרפות',
-    };
-    applyStylePresetToSection(sections[listingId], preset);
+    if (sections[listingId]) {
+      const listingNeedsStyle = createdListing || !sections[listingId].stylePreset;
+      sections[listingId] = {
+        ...sections[listingId],
+        title: sections[listingId].title || archiveTitle,
+        subtitle: sections[listingId].subtitle || archiveSubtitle,
+        filterCategory: sections[listingId].filterCategory || 'event',
+        stylePreset: sections[listingId].stylePreset || preset,
+        showSearchBar: sections[listingId].showSearchBar ?? true,
+        cardEffect: sections[listingId].cardEffect || 'lift-shadow',
+        defaultCtaText: sections[listingId].defaultCtaText || brand.uiVocabulary?.primaryCta || 'לפרטים והצטרפות',
+      };
+      if (listingNeedsStyle) {
+        applyStylePresetToSection(sections[listingId], preset);
+      }
+    }
   } else if (category === 'info_content' || slug === 'kosinfo') {
     listingId = page.sectionOrder?.find((id) => id.startsWith('articlesListing') || sections[id]?.type === 'articlesListing') || 'articlesListing-1';
-    if (!sections[listingId]) {
+    const createdListing = !sections[listingId] && !hasExistingSections;
+    if (createdListing) {
       sections[listingId] = {
         ...SECTION_REGISTRY.articlesListing.defaultConfig,
         id: listingId,
@@ -572,22 +587,28 @@ export function sanitizeArchivePageWithBrandDna(
         items: [],
       };
     }
-    sections[listingId] = {
-      ...sections[listingId],
-      title: sections[listingId].title || archiveTitle,
-      subtitle: sections[listingId].subtitle || archiveSubtitle,
-      layout: sections[listingId].layout || ((preset === 'feminine' || preset === 'masculine' || preset === 'spiritual' || preset === 'sharp' || preset === 'analytical')
-        ? preset
-        : 'standard'),
-      topCtaText: sections[listingId].topCtaText || 'לכל המאמרים',
-      topCtaUrl: sections[listingId].topCtaUrl || '#sec-listing',
-      showTopCta: sections[listingId].showTopCta ?? false,
-    };
-    applyStylePresetToSection(sections[listingId], preset);
+    if (sections[listingId]) {
+      const listingNeedsStyle = createdListing || !sections[listingId].stylePreset;
+      sections[listingId] = {
+        ...sections[listingId],
+        title: sections[listingId].title || archiveTitle,
+        subtitle: sections[listingId].subtitle || archiveSubtitle,
+        layout: sections[listingId].layout || ((preset === 'feminine' || preset === 'masculine' || preset === 'spiritual' || preset === 'sharp' || preset === 'analytical')
+          ? preset
+          : 'standard'),
+        topCtaText: sections[listingId].topCtaText || 'לכל המאמרים',
+        topCtaUrl: sections[listingId].topCtaUrl || '#sec-listing',
+        showTopCta: sections[listingId].showTopCta ?? false,
+      };
+      if (listingNeedsStyle) {
+        applyStylePresetToSection(sections[listingId], preset);
+      }
+    }
   } else {
     // Other categories: community, course, service_product, checkout, fundraising
     listingId = page.sectionOrder?.find((id) => id.startsWith('dynamicListing') || sections[id]?.type === 'dynamicListing') || 'dynamicListing-1';
-    if (!sections[listingId]) {
+    const createdListing = !sections[listingId] && !hasExistingSections;
+    if (createdListing) {
       sections[listingId] = {
         ...SECTION_REGISTRY.dynamicListing.defaultConfig,
         id: listingId,
@@ -600,53 +621,56 @@ export function sanitizeArchivePageWithBrandDna(
         items: [],
       };
     }
-    sections[listingId] = {
-      ...sections[listingId],
-      title: sections[listingId].title || archiveTitle,
-      subtitle: sections[listingId].subtitle || archiveSubtitle,
-      filterCategory: sections[listingId].filterCategory || category,
-      stylePreset: sections[listingId].stylePreset || preset,
-      showCategoryFilter: sections[listingId].showCategoryFilter ?? true,
-      showSearchBar: sections[listingId].showSearchBar ?? true,
-      layout: sections[listingId].layout || (preset === 'feminine'
-        ? 'snap-carousel'
-        : preset === 'masculine'
-        ? 'bento-showcase'
-        : preset === 'spiritual'
-        ? 'snap-carousel'
-        : preset === 'sharp'
-        ? 'masonry'
-        : preset === 'analytical'
-        ? 'editorial-list'
-        : 'bento-showcase'),
-      boxShape: sections[listingId].boxShape || (preset === 'feminine'
-        ? 'flower'
-        : preset === 'masculine'
-        ? 'shield'
-        : preset === 'spiritual'
-        ? 'lotus'
-        : preset === 'sharp'
-        ? 'sharp'
-        : preset === 'analytical'
-        ? 'hud'
-        : 'rounded'),
-      buttonShape: sections[listingId].buttonShape || (borderRadius === 'none'
-        ? 'square'
-        : borderRadius === 'full'
-        ? 'pill'
-        : 'rounded'),
-      accentColor: sections[listingId].accentColor || primaryColor,
-    };
-    applyStylePresetToSection(sections[listingId], preset);
+    if (sections[listingId]) {
+      const listingNeedsStyle = createdListing || !sections[listingId].stylePreset;
+      sections[listingId] = {
+        ...sections[listingId],
+        title: sections[listingId].title || archiveTitle,
+        subtitle: sections[listingId].subtitle || archiveSubtitle,
+        filterCategory: sections[listingId].filterCategory || category,
+        stylePreset: sections[listingId].stylePreset || preset,
+        showCategoryFilter: sections[listingId].showCategoryFilter ?? true,
+        showSearchBar: sections[listingId].showSearchBar ?? true,
+        layout: sections[listingId].layout || (preset === 'feminine'
+          ? 'snap-carousel'
+          : preset === 'masculine'
+          ? 'bento-showcase'
+          : preset === 'spiritual'
+          ? 'snap-carousel'
+          : preset === 'sharp'
+          ? 'masonry'
+          : preset === 'analytical'
+          ? 'editorial-list'
+          : 'bento-showcase'),
+        boxShape: sections[listingId].boxShape || (preset === 'feminine'
+          ? 'flower'
+          : preset === 'masculine'
+          ? 'shield'
+          : preset === 'spiritual'
+          ? 'lotus'
+          : preset === 'sharp'
+          ? 'sharp'
+          : preset === 'analytical'
+          ? 'hud'
+          : 'rounded'),
+        buttonShape: sections[listingId].buttonShape || (borderRadius === 'none'
+          ? 'square'
+          : borderRadius === 'full'
+          ? 'pill'
+          : 'rounded'),
+        accentColor: sections[listingId].accentColor || primaryColor,
+      };
+      if (listingNeedsStyle) {
+        applyStylePresetToSection(sections[listingId], preset);
+      }
+    }
   }
 
-  // Respect user customizations: preserve any custom sections added, reordered or modified by the user,
-  // while ensuring Header, Hero, and the designated Listing exist.
-  const existingOrder = page.sectionOrder && page.sectionOrder.length > 0 ? page.sectionOrder : ['header-1', heroId, listingId];
-  const finalSectionOrder = [...existingOrder];
+  // Respect user customizations: preserve any custom sections added, reordered, or removed by the user
+  const finalSectionOrder = hasExistingSections
+    ? [...page.sectionOrder]
+    : ['header-1', heroId, listingId];
   if (!finalSectionOrder.includes('header-1')) finalSectionOrder.unshift('header-1');
-  if (!finalSectionOrder.includes(heroId)) finalSectionOrder.splice(1, 0, heroId);
-  if (!finalSectionOrder.includes(listingId)) finalSectionOrder.push(listingId);
 
   return {
     ...page,
@@ -657,21 +681,21 @@ export function sanitizeArchivePageWithBrandDna(
     sections,
     globalSettings: {
       ...page.globalSettings,
-      theme: preset,
-      primaryColor,
-      secondaryColor,
-      buttonBgColor,
-      buttonTextColor,
-      borderRadius,
-      buttonStyle,
-      fontFamily,
-      companyName,
-      slogan,
-      siteLogoUrl: logoUrl,
-      contactWhatsApp,
-      contactPhone,
-      contactEmail,
-      address,
+      theme: page.globalSettings?.theme || preset,
+      primaryColor: page.globalSettings?.primaryColor || primaryColor,
+      secondaryColor: page.globalSettings?.secondaryColor || secondaryColor,
+      buttonBgColor: page.globalSettings?.buttonBgColor || buttonBgColor,
+      buttonTextColor: page.globalSettings?.buttonTextColor || buttonTextColor,
+      borderRadius: page.globalSettings?.borderRadius || borderRadius,
+      buttonStyle: page.globalSettings?.buttonStyle || buttonStyle,
+      fontFamily: page.globalSettings?.fontFamily || fontFamily,
+      companyName: page.globalSettings?.companyName || companyName,
+      slogan: page.globalSettings?.slogan || slogan,
+      siteLogoUrl: page.globalSettings?.siteLogoUrl || logoUrl,
+      contactWhatsApp: page.globalSettings?.contactWhatsApp || contactWhatsApp,
+      contactPhone: page.globalSettings?.contactPhone || contactPhone,
+      contactEmail: page.globalSettings?.contactEmail || contactEmail,
+      address: page.globalSettings?.address || address,
     },
     updatedAt: new Date().toISOString(),
   };
@@ -705,10 +729,8 @@ export async function resolveOrGenerateArchivePage(
     });
 
     if (existing) {
-      // Sanitize existing page: prune excess sections, enforce Hero + Listing only, apply visual language
-      const sanitized = sanitizeArchivePageWithBrandDna(existing, liveBrand, tenantId);
-      await pageBuilderFirestore.savePage(sanitized, db || null, tenantId);
-      return sanitized;
+      // Preserve existing user-customized archive page as-is (do not overwrite listing edits or added sections)
+      return existing;
     }
 
     // 3. Build the specialized archive page configuration (Hero + Listing only)
@@ -743,14 +765,8 @@ export async function ensureDefaultArchivePages(
       });
 
       if (existing) {
-        const currentTheme = existing.globalSettings?.theme;
-        const targetPreset = (liveBrand.designTokens?.defaultStylePreset as TenantStylePreset) || 'standard';
-        if (existing.sectionOrder?.length === 3 && existing.isArchivePage && currentTheme === targetPreset) {
-          return existing;
-        }
-        const sanitized = sanitizeArchivePageWithBrandDna(existing, liveBrand, tenantId);
-        await pageBuilderFirestore.savePage(sanitized, db || null, tenantId);
-        return sanitized;
+        // Preserve existing archive pages as-is so user edits to listings and added sections are never overwritten
+        return existing;
       } else {
         const config = buildArchivePageConfig(cat, tenantId, liveBrand);
         await pageBuilderFirestore.savePage(config, db || null, tenantId);

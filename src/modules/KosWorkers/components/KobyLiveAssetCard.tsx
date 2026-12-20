@@ -375,7 +375,11 @@ export const KobyLiveAssetCard: React.FC<KobyLiveAssetCardProps> = ({
                       </div>
                       {grp.category && (
                         <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-[10px] font-bold text-cyan-200">
-                          {grp.category}
+                          {grp.category === 'community'
+                            ? 'קהילה'
+                            : grp.category === 'group'
+                              ? 'קבוצת CRM'
+                              : grp.category}
                         </span>
                       )}
                     </div>

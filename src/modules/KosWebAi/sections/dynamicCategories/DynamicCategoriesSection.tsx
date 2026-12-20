@@ -1,12 +1,19 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   DynamicCategoriesSectionConfig,
   DynamicCategoryCardItem,
   DynamicCategoriesLayoutPreset,
 } from '../../types/sectionConfigs';
+import { PAGE_CATEGORIES, PageCategory } from '../../types/pageBuilder.types';
 import { useHostCapabilities } from '../../../../core/bridge/HostCapabilitiesContext';
 import { BrandDnaContract } from '../../../../core/contracts';
+import { useSystemConnection } from '../../../../core/connection/SystemConnectionContext';
 import { resolveLiveBrandDna } from '../../services/brandSectionHydrator';
+import {
+  computeCategoryCounts,
+  fetchKoswebDynamicFeed,
+  shouldHideEmptySection,
+} from '../../services/koswebDynamicFeedService';
 import {
   Mic,
   Heart,
@@ -53,6 +60,7 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
   config,
 }) => {
   const { getCapability } = useHostCapabilities();
+  const { db } = useSystemConnection();
   const rawBrandDna = getCapability<BrandDnaContract>('brand-dna')?.getBrandDna() || null;
   const brandDna = resolveLiveBrandDna(rawBrandDna);
 
@@ -87,7 +95,103 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
     bgMediaType = 'image',
     bgMediaOverlayColor = '#000000',
     bgMediaOverlayOpacity = 40,
+    sourceMode,
+    selectedCategories,
+    showItemCounts = true,
+    hideEmptyCategories = true,
+    visibilityRule = 'always',
   } = config;
+
+  const isAutoSlugMode =
+    sourceMode === 'auto_active_slugs' || (sourceMode !== 'manual' && categories.length === 0);
+
+  const [autoCategories, setAutoCategories] = useState<Array<DynamicCategoryCardItem & { itemCount?: number }>>([]);
+  const [autoLoaded, setAutoLoaded] = useState(false);
+  const selectedCatsKey = (selectedCategories || []).join(',');
+
+  useEffect(() => {
+    if (!isAutoSlugMode) {
+      setAutoLoaded(true);
+      return;
+    }
+    let mounted = true;
+    setAutoLoaded(false);
+    fetchKoswebDynamicFeed({
+      db,
+      brandDna,
+      includeKosTube: true,
+      includeBrandServices: true,
+      includeBrandProducts: true,
+    })
+      .then((all) => {
+        if (!mounted) return;
+        const counts = computeCategoryCounts(all, true);
+        const iconByCategory: Partial<Record<PageCategory, string>> = {
+          info_content: 'MessageSquare',
+          event: 'Calendar',
+          course: 'GraduationCap',
+          youtube_post: 'Mic',
+          community: 'Users',
+          fundraising: 'Heart',
+          service_product: 'Briefcase',
+          checkout: 'Zap',
+          general: 'BookOpen',
+        };
+        const vocabTitleKey: Partial<Record<PageCategory, string>> = {
+          info_content: 'articles',
+          event: 'events',
+          course: 'courses',
+          youtube_post: 'videos',
+          community: 'community',
+          fundraising: 'fundraising',
+          service_product: 'services',
+          checkout: 'checkout',
+          general: 'posts',
+        };
+        const candidateKeys: PageCategory[] =
+          selectedCategories && selectedCategories.length > 0
+            ? selectedCategories
+            : ['info_content', 'service_product', 'event', 'course', 'youtube_post', 'community', 'fundraising', 'checkout', 'general'];
+
+        const compiled: Array<DynamicCategoryCardItem & { itemCount?: number }> = [];
+        for (const key of candidateKeys) {
+          if (key === 'home') continue;
+          const count = counts[key] || 0;
+          if (hideEmptyCategories && count === 0) continue;
+          const spec = PAGE_CATEGORIES[key];
+          const vKey = vocabTitleKey[key];
+          const uiVocabAny = brandDna?.uiVocabulary as Record<string, any> | undefined;
+          const customTitle = vKey ? uiVocabAny?.categoryTitles?.[vKey] : undefined;
+          const customDesc = vKey ? uiVocabAny?.categoryDescriptions?.[vKey] : undefined;
+          compiled.push({
+            id: `auto_cat_${key}`,
+            title: customTitle || spec.label,
+            subtitle: customDesc || spec.description,
+            iconName: iconByCategory[key] || 'BookOpen',
+            linkUrl: `/${spec.slugPrefixLower}`,
+            itemCount: count,
+          });
+        }
+        setAutoCategories(compiled);
+      })
+      .catch(() => {
+        if (mounted) setAutoCategories([]);
+      })
+      .finally(() => {
+        if (mounted) setAutoLoaded(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isAutoSlugMode, selectedCatsKey, hideEmptyCategories, db]);
+
+  const effectiveCategories: Array<DynamicCategoryCardItem & { itemCount?: number }> = isAutoSlugMode
+    ? autoCategories
+    : categories;
+
+  if (autoLoaded && shouldHideEmptySection(visibilityRule, effectiveCategories.length)) {
+    return null;
+  }
 
   const activeAccentColor = accentColor || brandDna?.designTokens?.primaryColor || '#0ea5e9';
 
@@ -281,7 +385,7 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
 
         {/* Dynamic Category Cards Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-4">
-          {categories.map((cat, idx) => {
+          {effectiveCategories.map((cat, idx) => {
             const IconComponent = cat.iconName && ICON_LOOKUP[cat.iconName] ? ICON_LOOKUP[cat.iconName] : BookOpen;
 
             return (
@@ -345,9 +449,21 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
                   </p>
                 )}
 
-                {/* Subtle Hover Action Arrow */}
+                {/* Subtle Hover Action Arrow + Live Slug Item Count */}
+                {showItemCounts && typeof cat.itemCount === 'number' && (
+                  <span
+                    className="mt-3 px-2.5 py-0.5 rounded-full text-[11px] font-bold border"
+                    style={{
+                      borderColor: `${activeAccentColor}35`,
+                      backgroundColor: `${activeAccentColor}12`,
+                      color: activeAccentColor,
+                    }}
+                  >
+                    {cat.itemCount} פריטים פעילים
+                  </span>
+                )}
                 <div
-                  className="mt-4 opacity-0 group-hover:opacity-100 transition-opacity duration-300 text-xs font-semibold flex items-center gap-1"
+                  className="mt-3 opacity-0 group-hover:opacity-100 transition-opacity duration-300 text-xs font-semibold flex items-center gap-1"
                   style={{ color: activeAccentColor }}
                 >
                   <span>גלה עוד</span>

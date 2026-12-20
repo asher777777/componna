@@ -1,7 +1,6 @@
 import React from 'react';
 import { Database, ShieldCheck, Sparkles, Server, HardDrive, RefreshCw, Layers, MessageSquare, Globe, QrCode, Smartphone } from 'lucide-react';
 import { useSystemConnection } from '../../core/connection/SystemConnectionContext';
-import { DatabaseConnectorModal } from './components/DatabaseConnectorModal';
 import { Link } from 'react-router-dom';
 
 export const DbConnectorHubStandaloneView: React.FC = () => {
@@ -163,8 +162,6 @@ export const DbConnectorHubStandaloneView: React.FC = () => {
             </div>
           </div>
         </div>
-
-        <DatabaseConnectorModal />
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import { ServicesGridConfig, ServicesGridItem } from './ServicesGridSection';
 import { PageBuilderInput, PageBuilderTextarea, resolveInputValue } from '../../ui/PageBuilderInput';
 import { PageBuilderImageUpload } from '../../ui/PageBuilderImageUpload';
 import { SectionStylePresetSelector } from '../../ui/SectionStylePresetSelector';
+import { DynamicFeedQueryPanel } from '../../ui/DynamicFeedQueryPanel';
 
 interface Props {
   config: ServicesGridConfig;
@@ -52,6 +53,53 @@ export const ServicesGridEditor: React.FC<Props> = ({ config, onChange }) => {
         value={config.stylePreset as any}
         onChange={(preset) => onChange({ ...config, stylePreset: preset })}
       />
+
+      {/* Dynamic KOSWEB Slug Source Controls */}
+      <div className="p-3.5 rounded-2xl border border-indigo-500/25 bg-indigo-500/5 space-y-3">
+        <span className="text-xs font-bold text-indigo-300 block">מקור שירותים ומוצרים (KOSASS / KOSCHECKOUT)</span>
+        <div className="grid grid-cols-3 gap-1.5">
+          {[
+            { id: 'auto_slugs', label: 'דינמי אוטומטי' },
+            { id: 'hybrid', label: 'משולב (ידני + סלגים)' },
+            { id: 'manual', label: 'ידני בלבד' },
+          ].map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => onChange({ ...config, sourceMode: m.id as any })}
+              className={`p-2 rounded-xl border text-[11px] transition cursor-pointer ${
+                (config.sourceMode || (items.length > 0 ? 'manual' : 'auto_slugs')) === m.id
+                  ? 'border-indigo-500 bg-indigo-500/25 text-white font-bold'
+                  : 'border-white/10 bg-white/5 text-slate-400 hover:text-white'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        {(config.sourceMode || (items.length > 0 ? 'manual' : 'auto_slugs')) !== 'manual' && (
+          <div className="space-y-2 pt-2 border-t border-white/10">
+            <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={config.includeBrandServices ?? true}
+                onChange={(e) => onChange({ ...config, includeBrandServices: e.target.checked })}
+              />
+              <span>כלול גם שירותים ומוצרים מתוך ה-Brand DNA</span>
+            </label>
+            <DynamicFeedQueryPanel
+              value={{
+                selectedCategories: ['service_product', 'checkout'],
+                ...(config.dynamicQuery || {}),
+              }}
+              onChange={(patch) =>
+                onChange({ ...config, dynamicQuery: { ...(config.dynamicQuery || {}), ...patch } })
+              }
+            />
+          </div>
+        )}
+      </div>
 
       <div className="flex flex-col gap-4">
         <PageBuilderInput

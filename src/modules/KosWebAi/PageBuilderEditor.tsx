@@ -18,6 +18,7 @@ import { GeoSeoDrawer } from './components/GeoSeoDrawer';
 import { AiLivePageBuilderModal } from './components/AiLivePageBuilderModal';
 import { AiSectionDesignerModal } from './components/AiSectionDesignerModal';
 import { PageBlueprintsModal } from './components/PageBlueprintsModal';
+import { PageDesignTemplateModal } from './components/PageDesignTemplateModal';
 import { ContinuousMarketingIdeasDrawer } from './components/ContinuousMarketingIdeasDrawer';
 import { PageBuilderButton } from './ui/PageBuilderButton';
 import { useTenantScope } from '../../core/tenant/TenantScopeContext';
@@ -60,6 +61,7 @@ export const PageBuilderEditor: React.FC<PageBuilderEditorProps> = ({
   const [isGeoDrawerOpen, setIsGeoDrawerOpen] = useState(false);
   const [isAiBuilderModalOpen, setIsAiBuilderModalOpen] = useState(false);
   const [isBlueprintsModalOpen, setIsBlueprintsModalOpen] = useState(false);
+  const [isDesignTemplatesModalOpen, setIsDesignTemplatesModalOpen] = useState(false);
   const [isMarketingDrawerOpen, setIsMarketingDrawerOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   // Default to Day Mode (isDarkMode = false) according to Cashwan Branding Rule 4
@@ -313,6 +315,7 @@ export const PageBuilderEditor: React.FC<PageBuilderEditorProps> = ({
         onOpenAddSection={() => setIsAddModalOpen(true)}
         onOpenAiBuilder={() => setIsAiBuilderModalOpen(true)}
         onOpenBlueprints={() => setIsBlueprintsModalOpen(true)}
+        onOpenDesignTemplates={() => setIsDesignTemplatesModalOpen(true)}
         onOpenMarketingIdeas={() => setIsMarketingDrawerOpen(true)}
         onOpenPublish={() => setIsPublishModalOpen(true)}
         onOpenShortener={() => setIsShortenerModalOpen(true)}
@@ -625,6 +628,19 @@ export const PageBuilderEditor: React.FC<PageBuilderEditorProps> = ({
           setConfig(bpConfig);
           if (onSaveConfig) {
             onSaveConfig(bpConfig);
+          }
+        }}
+      />
+
+      <PageDesignTemplateModal
+        isOpen={isDesignTemplatesModalOpen}
+        onClose={() => setIsDesignTemplatesModalOpen(false)}
+        currentPage={config}
+        brandDna={loadedBrandDna}
+        onApplyUpdatedPage={(updatedPage) => {
+          setConfig(updatedPage);
+          if (onSaveConfig) {
+            onSaveConfig(updatedPage);
           }
         }}
       />

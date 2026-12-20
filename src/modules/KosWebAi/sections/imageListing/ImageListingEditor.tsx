@@ -10,6 +10,7 @@ import { BrandDnaContract } from '../../../../core/contracts';
 import { PageBuilderInput } from '../../ui/PageBuilderInput';
 import { PageBuilderColorPicker } from '../../ui/PageBuilderColorPicker';
 import { PageBuilderImageUpload } from '../../ui/PageBuilderImageUpload';
+import { DynamicFeedQueryPanel } from '../../ui/DynamicFeedQueryPanel';
 import {
   Sparkles,
   Shield,
@@ -385,7 +386,76 @@ export const ImageListingEditor: React.FC<ImageListingEditorProps> = ({
       </div>
 
       {/* 2. Top 6-Icon Layout Selector with Rich Hover Tooltips */}
-      <div className="pt-2.5 pb-2 border-b border-white/10 shrink-0">
+      <div className="pt-2.5 pb-2 border-b border-white/10 shrink-0 space-y-2.5">
+        {/* Dynamic KOSWEB Slug Source Mode */}
+        <div className="p-2.5 rounded-xl border border-amber-500/20 bg-amber-500/5 space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[11px] font-bold text-amber-300">מקור תמונות הגלריה:</span>
+            <div className="flex items-center gap-1.5">
+              {[
+                { id: 'manual', label: 'ידני / Vibe' },
+                { id: 'auto_slugs', label: 'משיכה מסלגי KOSWEB' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    const updated = { ...formData, sourceMode: m.id as any };
+                    setFormData(updated);
+                    onChange(updated);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer transition ${
+                    (formData.sourceMode || 'manual') === m.id
+                      ? 'border-amber-500 bg-amber-500/20 text-white font-bold'
+                      : 'border-white/10 bg-white/5 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {formData.sourceMode === 'auto_slugs' && (
+            <div className="space-y-2 pt-2 border-t border-white/10">
+              <div className="flex items-center gap-2 text-[11px]">
+                <span className="text-zinc-400">פעולה בלחיצה:</span>
+                {[
+                  { id: 'lightbox', label: 'פתיחת Lightbox' },
+                  { id: 'navigate', label: 'מעבר לעמוד המקור' },
+                ].map((act) => (
+                  <button
+                    key={act.id}
+                    type="button"
+                    onClick={() => {
+                      const updated = { ...formData, clickAction: act.id as any };
+                      setFormData(updated);
+                      onChange(updated);
+                    }}
+                    className={`px-2 py-1 rounded-lg border cursor-pointer transition ${
+                      (formData.clickAction || 'lightbox') === act.id
+                        ? 'border-sky-500 bg-sky-500/20 text-white font-bold'
+                        : 'border-white/10 bg-white/5 text-zinc-400'
+                    }`}
+                  >
+                    {act.label}
+                  </button>
+                ))}
+              </div>
+              <DynamicFeedQueryPanel
+                value={formData.dynamicQuery || {}}
+                onChange={(patch) => {
+                  const updated = {
+                    ...formData,
+                    dynamicQuery: { ...(formData.dynamicQuery || {}), ...patch },
+                  };
+                  setFormData(updated);
+                  onChange(updated);
+                }}
+              />
+            </div>
+          )}
+        </div>
         <div className="flex items-center justify-between mb-1.5 px-1">
           <span className="text-[11px] font-bold text-amber-400 flex items-center gap-1">
             <Sliders className="w-3 h-3" />

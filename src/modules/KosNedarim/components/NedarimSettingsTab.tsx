@@ -10,7 +10,7 @@ export const NedarimSettingsTab: React.FC = () => {
   const [apivalid, setApivalid] = useState(apiKeys.nedarimApiValid || '');
   const [apipassword, setApipassword] = useState(apiKeys.nedarimApiPassword || '');
   const [group, setGroup] = useState(apiKeys.nedarimGroup || '');
-  const [paymentProvider, setPaymentProvider] = useState<'kesher' | 'nedarim'>(apiKeys.paymentProvider || 'nedarim');
+  const [paymentProvider, setPaymentProvider] = useState<'kesher' | 'nedarim'>(apiKeys.paymentProvider || 'kesher');
 
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -21,7 +21,7 @@ export const NedarimSettingsTab: React.FC = () => {
     setApivalid(apiKeys.nedarimApiValid || '');
     setApipassword(apiKeys.nedarimApiPassword || '');
     setGroup(apiKeys.nedarimGroup || '');
-    setPaymentProvider(apiKeys.paymentProvider || 'nedarim');
+    setPaymentProvider(apiKeys.paymentProvider || 'kesher');
   }, [apiKeys]);
 
   const handleSave = async (e: React.FormEvent) => {

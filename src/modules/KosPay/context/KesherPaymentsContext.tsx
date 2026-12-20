@@ -111,11 +111,13 @@ export const KesherPaymentsProvider: React.FC<{ children: ReactNode }> = ({ chil
 
   // Sync settings when system api keys change
   useEffect(() => {
-    if (apiKeys && (apiKeys.kesherUserName || apiKeys.kesherApiKey || apiKeys.kesherEzCountToken)) {
+    if (apiKeys && (apiKeys.kesherUserName || apiKeys.kesherApiKey || apiKeys.kesherEzCountToken || apiKeys.kesherPaymentPageId)) {
       kesherService.saveSettings({
         userName: apiKeys.kesherUserName || kesherService.getSettings().userName,
         apiKey: apiKeys.kesherApiKey || kesherService.getSettings().apiKey,
+        paymentPageId: apiKeys.kesherPaymentPageId || kesherService.getSettings().paymentPageId,
         ezCountToken: apiKeys.kesherEzCountToken || kesherService.getSettings().ezCountToken,
+        defaultReceiptType: (apiKeys.kesherDefaultReceiptType as any) || kesherService.getSettings().defaultReceiptType,
       });
     }
     const fresh = kesherService.loadSettings();

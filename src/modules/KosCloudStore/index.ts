@@ -14,6 +14,7 @@ export * from './services/geminiImageService';
 export * from './services/geminiPromptAssistant';
 export * from './services/backgroundRemovalService';
 export * from './services/fileCompressionService';
+export * from './services/yonyBrandCloudService';
 
 // Components
 export * from './components/MediaUploader';

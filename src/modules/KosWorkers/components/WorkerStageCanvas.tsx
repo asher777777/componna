@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { collection, doc, getDoc, limit, onSnapshot, query, type Firestore } from 'firebase/firestore';
 import {
   ArrowLeft,
+  BarChart3,
   Bell,
   Briefcase,
   Building2,
+  ChevronDown,
   ExternalLink,
+  Headphones,
   LayoutGrid,
   Lightbulb,
   Loader2,
@@ -15,13 +19,53 @@ import {
   Shield,
   Smartphone,
   Sparkles,
+  Square,
   UserCheck,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import { enrichSaritQuickActions } from '../services/saritSprintFunnels';
+import { enrichYonyQuickActions } from '../services/yonySprintFunnels';
+import { WorkerTopCapsule } from './WorkerTopCapsule';
+import {
+  WorkerOfficeCardDeck,
+  type OfficeDeckCardItem,
+} from './WorkerOfficeCardDeck';
+import {
+  isBrowserTtsSupported,
+  speakWorkerGuide,
+  stopWorkerGuide,
+} from '../services/workerVoiceGuideService';
+import {
+  inspectTenantWorkerGaps,
+  loadWorkerActionUsageMap,
+  recordWorkerActionUsage,
+  type TenantDataGapItem,
+  type WorkerActionUsageRecord,
+} from '../services/workerUsageAndGapsService';
+import {
+  fetchTenantWorkerAnalyticsCards,
+  getNextSuggestedAction,
+  matchIntentToWorkerAction,
+  resolveDynamicOfficeCards,
+} from '../services/dynamicOfficeCardsService';
+import {
+  appendUserLearnedInsight,
+  buildPersonalGreeting,
+  buildPersonalizedSystemContext,
+  loadWorkerUserProfile,
+  recordWorkerUserActionEvent,
+  recordWorkerVisitAndBehavior,
+  saveWorkerUserProfilePatch,
+  type UserPreferredGender,
+  type WorkerUserProfile,
+} from '../services/workerUserProfileService';
+import { useSystemConnection } from '../../../core/connection/SystemConnectionContext';
+import { resolveActivePaymentProvider } from '../../../core/connection/paymentProviderResolver';
 import type {
+  OfficeBillingOverview,
   WorkerBundleDTO,
   WorkerQuickActionDTO,
   WorkerSegmentDTO,
@@ -30,6 +74,10 @@ import type {
 export interface WorkerStageCanvasProps {
   officeScope: 'main_office' | 'worker_office';
   mainOfficeTitle?: string;
+  tenantId?: string;
+  db?: Firestore;
+  overview?: OfficeBillingOverview | null;
+  profileKey?: string;
   worker: WorkerBundleDTO;
   allWorkers?: WorkerBundleDTO[];
   mainOfficeEntryLoopUrl?: string;
@@ -41,7 +89,7 @@ export interface WorkerStageCanvasProps {
   onSelectOfficeWorker?: (workerId: string) => void;
   onBackToMainOffice?: () => void;
   onExecuteQuickAction?: (action: WorkerQuickActionDTO) => void;
-  onAskQuestion?: (question: string) => Promise<string>;
+  onAskQuestion?: (question: string, personalizedContext?: string) => Promise<string>;
   onOpenHireCeremony?: () => void;
   onBackToRoster?: () => void;
   onEnterBackoffice?: () => void;
@@ -79,7 +127,7 @@ function getExpressionImageForAction(
     if (act.toolType === 'receipt_issue' && (shots.explaining || shots.greeting)) {
       return shots.explaining || shots.greeting || '';
     }
-    if (act.toolType === 'expenses_tracker' && (shots.empathy || shots.explaining || shots.greeting)) {
+    if ((act.toolType === 'expenses_tracker' || act.toolType === 'expense_tracker') && (shots.empathy || shots.explaining || shots.greeting)) {
       return shots.empathy || shots.explaining || shots.greeting || '';
     }
     const pool = [
@@ -135,6 +183,10 @@ function getCompactActionLabel(act: WorkerQuickActionDTO): string {
 export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   officeScope,
   mainOfficeTitle = 'קושאן משרד ראשי',
+  tenantId = '_master',
+  db,
+  overview = null,
+  profileKey = 'guest_local',
   worker,
   allWorkers = [],
   mainOfficeEntryLoopUrl = '',
@@ -167,9 +219,36 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   const [mainOfficePhase, setMainOfficePhase] = useState<'entry_loop' | 'welcome' | 'listing'>(() =>
     mainOfficeEntryLoopUrl ? 'entry_loop' : mainOfficeVideoUrl ? 'welcome' : 'listing'
   );
+  const listingWorkers = useMemo(
+    () =>
+      allWorkers.filter(
+        (w) => w.commercial?.agentId !== 'office_base' && w.workerId !== 'itay_reception'
+      ),
+    [allWorkers]
+  );
+
   const [hoveredActionId, setHoveredActionId] = useState<string | null>(null);
   const [activeListingIndex, setActiveListingIndex] = useState(0);
-  const [unmutedListingWorkerId, setUnmutedListingWorkerId] = useState<string | null>(null);
+  const [doorOpeningWorkerId, setDoorOpeningWorkerId] = useState<string | null>(null);
+  const [officeTrack, setOfficeTrack] = useState<'actions' | 'analytics'>('actions');
+  const [isSpeakingGuide, setIsSpeakingGuide] = useState(false);
+  const [usageMap, setUsageMap] = useState<Record<string, WorkerActionUsageRecord>>({});
+  const [tenantGaps, setTenantGaps] = useState<TenantDataGapItem[]>([]);
+  const [matchedReplyAction, setMatchedReplyAction] = useState<WorkerQuickActionDTO | null>(null);
+  const [suggestedNextAction, setSuggestedNextAction] = useState<WorkerQuickActionDTO | null>(null);
+  const [userProfile, setUserProfile] = useState<WorkerUserProfile | null>(null);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [draftName, setDraftName] = useState('');
+  const [draftGender, setDraftGender] = useState<UserPreferredGender>('neutral');
+  const [thankedReply, setThankedReply] = useState(false);
+  const [tenantAnalyticsCards, setTenantAnalyticsCards] = useState<OfficeDeckCardItem[]>([]);
+  const [selectedAnalyticsCard, setSelectedAnalyticsCard] = useState<OfficeDeckCardItem | null>(null);
+  const [selectedDetailRow, setSelectedDetailRow] = useState<
+    NonNullable<OfficeDeckCardItem['detailRows']>[number] | null
+  >(null);
+  const [analyticsQuestion, setAnalyticsQuestion] = useState('');
+  const [analyticsAiAnswer, setAnalyticsAiAnswer] = useState<string | null>(null);
+  const [analyticsAiLoading, setAnalyticsAiLoading] = useState(false);
   const [activeSegment, setActiveSegment] = useState<WorkerSegmentDTO | null>(introSeg);
   const [isMuted, setIsMuted] = useState(true);
   const [isVideoPaused, setIsVideoPaused] = useState(false);
@@ -181,34 +260,75 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const recognitionRef = useRef<any>(null);
-  const hoverSoundTimerRef = useRef<number | null>(null);
+  const doorTimerRef = useRef<number | null>(null);
 
-  const clearHoverSoundTimer = () => {
-    if (hoverSoundTimerRef.current !== null) {
-      window.clearTimeout(hoverSoundTimerRef.current);
-      hoverSoundTimerRef.current = null;
+  const playDoorLatchSound = () => {
+    if (isMuted || typeof window === 'undefined') return;
+    try {
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(75, now + 0.08);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+      osc.onended = () => {
+        ctx.close().catch(() => {});
+      };
+    } catch {}
+  };
+
+  const timeAmbience = useMemo(() => {
+    const hour = new Date().getHours();
+    if (hour >= 6 && hour < 12) {
+      return {
+        glow: 'radial-gradient(circle at 50% 25%, rgba(56,189,248,0.16) 0%, rgba(15,23,42,0.55) 70%)',
+        borderClass: 'border-sky-300/20',
+      };
     }
-  };
+    if (hour >= 12 && hour < 18) {
+      return {
+        glow: 'radial-gradient(circle at 50% 25%, rgba(251,191,36,0.14) 0%, rgba(15,23,42,0.55) 70%)',
+        borderClass: 'border-amber-200/20',
+      };
+    }
+    return {
+      glow: 'radial-gradient(circle at 50% 35%, rgba(245,158,11,0.18) 0%, rgba(2,6,23,0.72) 72%)',
+      borderClass: 'border-amber-400/25',
+    };
+  }, []);
 
-  const handleListingCardEnter = (workerId: string) => {
-    clearHoverSoundTimer();
-    hoverSoundTimerRef.current = window.setTimeout(() => {
-      setUnmutedListingWorkerId(workerId);
-    }, 1000);
-  };
-
-  const handleListingCardLeave = (workerId: string) => {
-    clearHoverSoundTimer();
-    setUnmutedListingWorkerId((prev) => (prev === workerId ? null : prev));
+  const triggerDoorOpen = (targetWorkerId: string) => {
+    if (doorOpeningWorkerId) return;
+    playDoorLatchSound();
+    pauseVideo();
+    stopAudio();
+    setDoorOpeningWorkerId(targetWorkerId);
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const delayMs = prefersReduced ? 180 : 640;
+    if (doorTimerRef.current) window.clearTimeout(doorTimerRef.current);
+    doorTimerRef.current = window.setTimeout(() => {
+      setDoorOpeningWorkerId(null);
+      onSelectOfficeWorker?.(targetWorkerId);
+    }, delayMs);
   };
 
   const stepListing = (direction: 'prev' | 'next') => {
-    if (allWorkers.length <= 1) return;
-    clearHoverSoundTimer();
-    setUnmutedListingWorkerId(null);
+    if (listingWorkers.length <= 1) return;
     setActiveListingIndex((idx) => {
-      if (direction === 'prev') return (idx - 1 + allWorkers.length) % allWorkers.length;
-      return (idx + 1) % allWorkers.length;
+      if (direction === 'prev') return (idx - 1 + listingWorkers.length) % listingWorkers.length;
+      return (idx + 1) % listingWorkers.length;
     });
   };
 
@@ -216,16 +336,181 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
     setMenuOpen(false);
     setVoiceInputOpen(false);
     setHoveredActionId(null);
-    clearHoverSoundTimer();
-    setUnmutedListingWorkerId(null);
+    setOfficeTrack('actions');
+    setMatchedReplyAction(null);
+    setSuggestedNextAction(null);
+    setSelectedAnalyticsCard(null);
+    setSelectedDetailRow(null);
+    setAnalyticsAiAnswer(null);
+    setAnalyticsQuestion('');
     setActiveSegment(introSeg);
     setReplyText(null);
     setIsVideoPaused(false);
+    stopWorkerGuide();
+    setIsSpeakingGuide(false);
     if (officeScope === 'worker_office') {
       setIsMuted(true);
       stopAudio();
     }
-  }, [officeScope, worker.workerId, introSeg]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [officeScope, worker.workerId]);
+
+  useEffect(() => {
+    if (officeScope !== 'worker_office') return;
+    let cancelled = false;
+    loadWorkerActionUsageMap({ db, tenantId, workerId: worker.workerId })
+      .then((map) => {
+        if (!cancelled) setUsageMap(map);
+      })
+      .catch(() => {});
+    inspectTenantWorkerGaps({ db, tenantId, overview, worker })
+      .then((gaps) => {
+        if (!cancelled) setTenantGaps(gaps);
+      })
+      .catch(() => {});
+
+    const profileDb = isAuthenticatedUser && profileKey !== 'guest_local' ? db : undefined;
+    const fallbackName =
+      isAuthenticatedUser && userDisplayName && userDisplayName !== 'משתמש מחובר'
+        ? userDisplayName
+        : '';
+    loadWorkerUserProfile({
+      db: profileDb,
+      tenantId,
+      profileKey,
+      fallbackName,
+    })
+      .then((loaded) => {
+        if (cancelled) return;
+        setUserProfile(loaded);
+        setDraftName(loaded.preferredName || '');
+        setDraftGender(loaded.preferredGender || 'neutral');
+        return recordWorkerVisitAndBehavior({
+          db: profileDb,
+          tenantId,
+          profileKey,
+          workerId: worker.workerId,
+        });
+      })
+      .then((recorded) => {
+        if (!cancelled && recorded) setUserProfile(recorded);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [officeScope, db, tenantId, worker, overview, isAuthenticatedUser, profileKey, userDisplayName]);
+
+  useEffect(() => {
+    if (officeScope !== 'worker_office' || !isAuthenticatedUser) {
+      setTenantAnalyticsCards([]);
+      return;
+    }
+    let cancelled = false;
+    const refreshCards = () => {
+      fetchTenantWorkerAnalyticsCards({
+        db,
+        tenantId,
+        worker,
+        userProfile,
+        usageMap,
+      })
+        .then((cards) => {
+          if (!cancelled) setTenantAnalyticsCards(cards);
+        })
+        .catch(() => {});
+    };
+
+    refreshCards();
+
+    const unsubs: Array<() => void> = [];
+    if (db && tenantId) {
+      const watchCollections = ['contacts', 'mod_forms', 'media_items', 'business_expenses', 'expenses', 'worker_conversations'];
+      for (const collName of watchCollections) {
+        try {
+          const q = query(collection(db, 'tenants', tenantId, collName), limit(50));
+          let first = true;
+          unsubs.push(
+            onSnapshot(
+              q,
+              () => {
+                if (first) {
+                  first = false;
+                  return;
+                }
+                refreshCards();
+              },
+              () => {}
+            )
+          );
+        } catch {}
+      }
+      if (tenantId === '_master') {
+        try {
+          const qRoot = query(collection(db, 'contacts'), limit(50));
+          let firstRoot = true;
+          unsubs.push(
+            onSnapshot(
+              qRoot,
+              () => {
+                if (firstRoot) {
+                  firstRoot = false;
+                  return;
+                }
+                refreshCards();
+              },
+              () => {}
+            )
+          );
+        } catch {}
+      }
+    }
+
+    const onWindowFocus = () => refreshCards();
+    window.addEventListener('focus', onWindowFocus);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onWindowFocus);
+      unsubs.forEach((u) => {
+        try {
+          u();
+        } catch {}
+      });
+    };
+  }, [officeScope, isAuthenticatedUser, db, tenantId, worker, userProfile, usageMap]);
+
+  const themeVars = useMemo(
+    () =>
+      ({
+        '--w-primary': worker.theme?.primaryHex || '#fbbf24',
+        '--w-secondary': worker.theme?.secondaryHex || '#38bdf8',
+        '--w-accent': worker.theme?.accentHex || '#f59e0b',
+        '--w-surface': worker.theme?.surfaceHex || '#0b1826',
+        '--w-glow': worker.theme?.glowRgba || 'rgba(251,191,36,0.28)',
+      }) as React.CSSProperties,
+    [worker.theme]
+  );
+
+  const knowledgeItemsCount = useMemo(
+    () => Object.values(worker.knowledgeCollections || {}).flat().length,
+    [worker.knowledgeCollections]
+  );
+
+  const speakWorkerText = (rawText: string) => {
+    const clean = rawText.trim();
+    if (!clean || !isBrowserTtsSupported()) return;
+    speakWorkerGuide({
+      text: clean,
+      gender: worker.identity.gender || 'female',
+      voicePitch: worker.theme?.voicePitch,
+      voiceRate: worker.theme?.voiceRate,
+      onStart: () => setIsSpeakingGuide(true),
+      onEnd: () => setIsSpeakingGuide(false),
+      onError: () => setIsSpeakingGuide(false),
+    });
+  };
 
   const stopAudio = () => {
     if (audioRef.current) {
@@ -261,6 +546,8 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   useEffect(() => {
     return () => {
       stopAudio();
+      stopWorkerGuide();
+      if (doorTimerRef.current) window.clearTimeout(doorTimerRef.current);
       try {
         recognitionRef.current?.stop();
       } catch {}
@@ -271,6 +558,32 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
     setMenuOpen(false);
     pauseVideo();
     stopAudio();
+    const actionTitle = getCompactActionLabel(action);
+    recordWorkerActionUsage({
+      db,
+      tenantId,
+      workerId: worker.workerId,
+      actionId: action.id,
+    })
+      .then((updated) => setUsageMap(updated))
+      .catch(() => {});
+    const profileDb = isAuthenticatedUser && profileKey !== 'guest_local' ? db : undefined;
+    recordWorkerUserActionEvent({
+      db: profileDb,
+      tenantId,
+      profileKey,
+      workerId: worker.workerId,
+      actionId: action.id,
+      actionTitleHe: actionTitle,
+    })
+      .then((updatedProfile) => setUserProfile(updatedProfile))
+      .catch(() => {});
+    const nextAction = getNextSuggestedAction(action, resolvedQuickActions);
+    setSuggestedNextAction(nextAction);
+    if (!isMuted) {
+      const spokenLine = action.promptHint?.trim() || `פותח עבורך את ${actionTitle}`;
+      speakWorkerText(spokenLine);
+    }
     onExecuteQuickAction?.(action);
   };
 
@@ -312,7 +625,24 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   const handleAskSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = questionText.trim();
-    if (!clean || !onAskQuestion || isProcessing) return;
+    if (!clean || isProcessing) return;
+
+    // Detect user intent to change their name / addressing gender
+    const nameChangePattern =
+      /(לא קוראים לי|קוראים לי|שמי\s+|השם שלי|שנה\s*(?:את\s*)?ה?שם|שני\s*(?:את\s*)?ה?שם|תשנה\s*(?:את\s*)?ה?שם|לשנות\s*(?:את\s*)?ה?שם|עדכן\s*(?:את\s*)?ה?שם|תקרא לי|קרא לי)/;
+    if (nameChangePattern.test(clean)) {
+      const extractedMatch = clean.match(/(?:לא\s+)?(?:קוראים לי|קרא לי|תקרא לי|שמי|השם שלי(?:\s+הוא)?)\s+([\u0590-\u05FFa-zA-Z'"\s]{2,24})$/);
+      if (extractedMatch?.[1]) {
+        setDraftName(extractedMatch[1].trim());
+      }
+      setEditingProfile(true);
+      setMenuOpen(false);
+      setVoiceInputOpen(false);
+      setQuestionText('');
+      return;
+    }
+
+    if (!onAskQuestion) return;
 
     pauseVideo();
     stopAudio();
@@ -322,10 +652,30 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
     setIsListening(false);
     setMenuOpen(false);
     setIsProcessing(true);
+    setThankedReply(false);
     try {
-      const answer = await onAskQuestion(clean);
+      const personalizedContext = userProfile
+        ? buildPersonalizedSystemContext(userProfile)
+        : undefined;
+      const answer = await onAskQuestion(clean, personalizedContext);
       setReplyText(answer);
       setQuestionText('');
+      const matched = matchIntentToWorkerAction(`${clean} ${answer}`, resolvedQuickActions);
+      setMatchedReplyAction(matched);
+      if (clean.length >= 6) {
+        const profileDb = isAuthenticatedUser && profileKey !== 'guest_local' ? db : undefined;
+        appendUserLearnedInsight({
+          db: profileDb,
+          tenantId,
+          profileKey,
+          insight: `שאל את ${worker.identity.nameHe}: ${clean.slice(0, 60)}`,
+        })
+          .then((updatedProfile) => setUserProfile(updatedProfile))
+          .catch(() => {});
+      }
+      if (!isMuted && answer) {
+        speakWorkerText(answer);
+      }
     } catch (err: any) {
       setReplyText(err?.message || 'לא הצלחתי להשלים את הבקשה כרגע.');
     } finally {
@@ -356,7 +706,148 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
         : ''
     : waitingLoopVideoUrl;
 
-  const resolvedQuickActions = useMemo(() => enrichSaritQuickActions(worker), [worker]);
+  const { apiKeys, purchasedModules, db: ctxDb } = useSystemConnection();
+  const effectiveDb = db || ctxDb;
+
+  const [yonyTenantProfile, setYonyTenantProfile] = useState<{
+    nickname?: string;
+    companyName?: string;
+    gender?: 'male' | 'female';
+  } | null>(null);
+  const [yonyGreetingDismissed, setYonyGreetingDismissed] = useState(false);
+
+  useEffect(() => {
+    if (worker.workerId !== 'yony_branding') return;
+    const cleanTenant = (tenantId || '').trim();
+    if (!cleanTenant) return;
+
+    try {
+      const rawOnboarding = localStorage.getItem(`kosun_${cleanTenant}_onboarding_profile`);
+      if (rawOnboarding) {
+        const parsed = JSON.parse(rawOnboarding);
+        if (parsed?.nickname || parsed?.companyName) {
+          setYonyTenantProfile({
+            nickname: parsed.nickname,
+            companyName: parsed.companyName,
+            gender: parsed.gender === 'female' ? 'female' : 'male',
+          });
+        }
+      } else {
+        const regRaw = localStorage.getItem('kosun_provisioned_tenants_registry_v1');
+        if (regRaw) {
+          const list = JSON.parse(regRaw) as Array<{
+            subdomain?: string;
+            nickname?: string;
+            companyName?: string;
+            gender?: 'male' | 'female';
+          }>;
+          const match = Array.isArray(list)
+            ? list.find((t) => t.subdomain?.toLowerCase() === cleanTenant.toLowerCase())
+            : undefined;
+          if (match && (match.nickname || match.companyName)) {
+            setYonyTenantProfile({
+              nickname: match.nickname,
+              companyName: match.companyName,
+              gender: match.gender === 'female' ? 'female' : 'male',
+            });
+          }
+        }
+      }
+    } catch {}
+
+    if (!effectiveDb || cleanTenant === '_master') return;
+    let cancelled = false;
+    getDoc(doc(effectiveDb, 'tenants', cleanTenant))
+      .then((snap) => {
+        if (cancelled || !snap.exists()) return;
+        const d = snap.data() as {
+          nickname?: string;
+          companyName?: string;
+          gender?: 'male' | 'female';
+        };
+        if (d?.nickname || d?.companyName) {
+          setYonyTenantProfile({
+            nickname: d.nickname,
+            companyName: d.companyName,
+            gender: d.gender === 'female' ? 'female' : 'male',
+          });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [worker.workerId, tenantId, effectiveDb]);
+  const activePaymentProvider = useMemo(
+    () => resolveActivePaymentProvider(apiKeys, purchasedModules),
+    [apiKeys, purchasedModules]
+  );
+
+  const personalGreeting = useMemo(() => {
+    if (!userProfile) return null;
+    return buildPersonalGreeting({ profile: userProfile, worker });
+  }, [userProfile, worker]);
+
+  const handleSavePersonalProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const profileDb = isAuthenticatedUser && profileKey !== 'guest_local' ? db : undefined;
+    try {
+      const updated = await saveWorkerUserProfilePatch({
+        db: profileDb,
+        tenantId,
+        profileKey,
+        patch: {
+          preferredName: draftName.trim(),
+          preferredGender: draftGender,
+        },
+      });
+      setUserProfile(updated);
+      setEditingProfile(false);
+    } catch {
+      setEditingProfile(false);
+    }
+  };
+
+  const resolvedQuickActions = useMemo(
+    () => enrichYonyQuickActions(worker, enrichSaritQuickActions(worker, activePaymentProvider)),
+    [worker, activePaymentProvider]
+  );
+
+  const dynamicOfficeCards = useMemo(
+    () =>
+      resolveDynamicOfficeCards({
+        worker,
+        actions: resolvedQuickActions,
+        usageMap,
+        gaps: tenantGaps,
+        maxCards: 4,
+      }),
+    [worker, resolvedQuickActions, usageMap, tenantGaps]
+  );
+
+  const remainingMenuActions = useMemo(() => {
+    const visibleIds = new Set(dynamicOfficeCards.map((c) => c.action.id));
+    return resolvedQuickActions.filter((a) => !visibleIds.has(a.id));
+  }, [resolvedQuickActions, dynamicOfficeCards]);
+
+  const { hiredOtherWorkers, unhiredOtherWorkers } = useMemo(() => {
+    const hiredMap = overview?.staffRoster?.hiredAgents || {};
+    const candidates = allWorkers.filter(
+      (w) =>
+        w.workerId !== worker.workerId &&
+        w.commercial?.agentId !== 'office_base' &&
+        w.workerId !== 'itay_reception'
+    );
+    const hired: WorkerBundleDTO[] = [];
+    const unhired: WorkerBundleDTO[] = [];
+    for (const w of candidates) {
+      const isActive = hiredMap[w.commercial?.agentId]?.status === 'active';
+      if (isActive) hired.push(w);
+      else unhired.push(w);
+    }
+    return { hiredOtherWorkers: hired, unhiredOtherWorkers: unhired };
+  }, [allWorkers, worker.workerId, overview?.staffRoster?.hiredAgents]);
 
   const workerExpressionImage = useMemo(() => {
     const hoveredAct = resolvedQuickActions.find((a) => a.id === hoveredActionId);
@@ -397,14 +888,17 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   return (
     <section
       dir="rtl"
+      style={themeVars}
       className="relative w-full h-[100dvh] overflow-hidden bg-black flex items-center justify-center select-none"
     >
-      {/* DESKTOP AMBIENT BACKGROUND */}
+      {/* DESKTOP AMBIENT BACKGROUND (Time-of-Day Office Lighting) */}
       <div aria-hidden="true" className="hidden md:block absolute inset-0 overflow-hidden pointer-events-none">
         {worker.media.officeBackgroundUrl ? (
           <img
             src={worker.media.officeBackgroundUrl}
             alt=""
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover scale-110 blur-xl opacity-45"
           />
         ) : (
@@ -413,17 +907,18 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
             style={{ background: 'linear-gradient(180deg, #0b2442 0%, #0d4b6e 50%, #0b2b38 100%)' }}
           />
         )}
-        <div className="absolute inset-0 bg-slate-950/55" />
+        <div className="absolute inset-0" style={{ background: timeAmbience.glow }} />
       </div>
 
-      {/* 9:16 VIDEO STAGE */}
-      <div className="relative z-10 w-full h-full md:w-auto md:h-[96dvh] md:aspect-[9/16] bg-black md:rounded-3xl md:overflow-hidden md:shadow-[0_28px_80px_rgba(0,0,0,0.75)] md:border md:border-white/15 flex items-center justify-center">
+      {/* FRAMELESS 9:16 LIVE VIDEO STAGE */}
+      <div className={`relative z-10 w-full h-full md:w-auto md:h-[100dvh] md:aspect-[9/16] md:border-x ${timeAmbience.borderClass} bg-black flex items-center justify-center`}>
         {activeVideoUrl ? (
           <video
             key={`${officeScope}-${mainOfficePhase}-${activeVideoUrl}`}
             ref={videoRef}
             src={activeVideoUrl}
             poster={fallbackPoster}
+            preload="metadata"
             autoPlay
             loop={!(isMainOffice && mainOfficePhase === 'welcome')}
             playsInline
@@ -535,283 +1030,656 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
           </div>
         )}
 
-        {/* TOP BLACK PILL + DROPDOWN (Shown in Welcome/Worker Office; hidden in Entry Loop for pure bell view) */}
+        {/* TOP UNIFIED SMART CAPSULE + DROPDOWN (Single shared component across Stage & Action views) */}
         {!(isMainOffice && mainOfficePhase === 'entry_loop') && (
-        <div className="absolute top-4 inset-x-3 z-40 flex flex-col items-center">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !menuOpen;
-              if (next) pauseVideo();
-              setMenuOpen(next);
-            }}
-            className="relative z-40 w-full max-w-[400px] h-[58px] rounded-full bg-black text-[#ffd400] shadow-[0_12px_30px_rgba(0,0,0,0.55)] flex items-center justify-between pr-1.5 pl-5 transition hover:brightness-110"
-          >
-            {/* Avatar / Main Office Emblem */}
-            <div className="relative -my-2.5 w-[68px] h-[68px] rounded-full bg-[#ffd400] overflow-hidden shadow-xl shrink-0 border-2 border-[#ffd400] flex items-center justify-center">
-              {isMainOffice ? (
-                <Building2 className="w-8 h-8 text-slate-950" />
-              ) : (
-                avatarUrl && (
-                  <img
-                    src={avatarUrl}
-                    alt={worker.identity.nameHe}
-                    className="w-full h-full object-cover object-top scale-105"
-                  />
-                )
+          <div className="absolute top-4 inset-x-3 z-40 flex flex-col items-center">
+            <WorkerTopCapsule
+              title={
+                isMainOffice
+                  ? pillTitle
+                  : userProfile?.preferredName
+                    ? `${worker.identity.nameHe} · שלום ${userProfile.preferredName}`
+                    : `המשרד של ${worker.identity.nameHe}`
+              }
+              avatarUrl={avatarUrl}
+              isMainOffice={isMainOffice}
+              menuOpen={menuOpen}
+              onToggleMenu={() => {
+                const next = !menuOpen;
+                if (next) pauseVideo();
+                setMenuOpen(next);
+              }}
+              hasGapDot={tenantGaps.length > 0}
+              officeTrack={officeTrack}
+              onSelectTrack={(track) => {
+                setMenuOpen(false);
+                setOfficeTrack(track);
+                const profileDb = isAuthenticatedUser && profileKey !== 'guest_local' ? db : undefined;
+                saveWorkerUserProfilePatch({
+                  db: profileDb,
+                  tenantId,
+                  profileKey,
+                  patch: { preferredTrack: track },
+                })
+                  .then(setUserProfile)
+                  .catch(() => {});
+              }}
+              hiredOtherWorkers={hiredOtherWorkers}
+              unhiredOtherWorkers={unhiredOtherWorkers}
+              onSelectWorker={(wid) => {
+                setMenuOpen(false);
+                pauseVideo();
+                stopAudio();
+                onSelectOfficeWorker?.(wid);
+              }}
+              remainingActions={remainingMenuActions}
+              onSelectAction={handleQuickActionClick}
+              usageCounts={Object.fromEntries(
+                Object.entries(usageMap).map(([k, v]) => [k, v.usageCount || 0])
               )}
-            </div>
+              getActionLabel={getCompactActionLabel}
+              onSwitchToClassicView={
+                onSwitchToClassicView
+                  ? () => {
+                      setMenuOpen(false);
+                      pauseVideo();
+                      stopAudio();
+                      onSwitchToClassicView();
+                    }
+                  : undefined
+              }
+              mainOfficeMenuContent={
+                isMainOffice ? (
+                  <>
+                    <div className="rounded-xl bg-white/[0.04] border border-amber-300/25 p-3 flex items-center justify-between gap-2">
+                      {isAuthenticatedUser ? (
+                        <>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
+                              <UserCheck className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[10px] text-slate-400">מחובר כעת</div>
+                              <div className="text-xs font-extrabold text-white truncate">
+                                {userDisplayName || 'משתמש קושאן'}
+                              </div>
+                            </div>
+                          </div>
+                          {onLogout && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMenuOpen(false);
+                                onLogout();
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-bold shrink-0 transition cursor-pointer"
+                            >
+                              <LogOut className="w-3.5 h-3.5" />
+                              <span>התנתק</span>
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-xs text-slate-200 font-semibold">
+                            התחבר למשרד האישי שלך
+                          </div>
+                          {onOpenAuthModal && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMenuOpen(false);
+                                onOpenAuthModal();
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-l from-amber-300 to-amber-200 hover:brightness-105 text-slate-950 text-xs font-extrabold shrink-0 transition shadow-md cursor-pointer"
+                            >
+                              <LogIn className="w-3.5 h-3.5" />
+                              <span>התחברות</span>
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
 
-            <span className="flex-1 text-center text-base sm:text-lg font-bold tracking-tight px-2 whitespace-nowrap">
-              {pillTitle}
-            </span>
-
-            <span
-              aria-hidden="true"
-              className={`w-0 h-0 border-l-[11px] border-l-transparent border-r-[11px] border-r-transparent border-t-[17px] border-t-[#ffd400] transition-transform duration-200 shrink-0 ${
-                menuOpen ? 'rotate-180' : ''
-              }`}
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold tracking-wider text-amber-200/85 px-1">
+                        משרדי העובדים החכמים שלנו:
+                      </div>
+                      {allWorkers.map((w) => (
+                        <button
+                          key={w.workerId}
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            pauseVideo();
+                            onSelectOfficeWorker?.(w.workerId);
+                          }}
+                          className="w-full text-right rounded-xl px-3 py-2.5 bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 hover:border-amber-300/40 transition flex items-center gap-3 shadow-sm cursor-pointer"
+                        >
+                          <div
+                            className="w-10 h-10 rounded-full overflow-hidden border shrink-0 bg-slate-900"
+                            style={{ borderColor: w.theme?.accentHex || '#fcd34d' }}
+                          >
+                            {w.media.avatarImageUrl && (
+                              <img
+                                src={w.media.avatarImageUrl}
+                                alt={w.identity.nameHe}
+                                className="w-full h-full object-cover object-top"
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-bold text-white truncate">
+                              המשרד של {w.identity.nameHe}
+                            </div>
+                            <div className="text-[11px] text-slate-300/85 truncate">
+                              {w.identity.roleTitleHe} · {w.quickServerActions.length} פעולות זמינות
+                            </div>
+                          </div>
+                          <ArrowLeft className="w-4 h-4 text-amber-300/80 shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : undefined
+              }
             />
-          </button>
-
-          {/* OPEN DROPDOWN MENU */}
-          {menuOpen && (
-            <div className="w-full max-w-[400px] mt-2.5 z-40 rounded-2xl bg-[#071c1e]/95 border border-white/10 shadow-[0_24px_60px_rgba(0,0,0,0.75)] p-3 space-y-2.5 max-h-[65dvh] overflow-y-auto">
-              {/* Auth Strip inside Main Office Dropdown (Login in Guest mode; Username + Logout in Signed-In mode) */}
-              {isMainOffice && (
-                <div className="rounded-2xl bg-slate-950/90 border border-amber-400/35 p-3 flex items-center justify-between gap-2">
-                  {isAuthenticatedUser ? (
-                    <>
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
-                          <UserCheck className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[10px] text-slate-400">מחובר כעת</div>
-                          <div className="text-xs font-extrabold text-white truncate">
-                            {userDisplayName || 'משתמש קושאן'}
-                          </div>
-                        </div>
-                      </div>
-                      {onLogout && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            onLogout();
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-bold shrink-0 transition"
-                        >
-                          <LogOut className="w-3.5 h-3.5" />
-                          <span>התנתק</span>
-                        </button>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <div className="text-xs text-slate-200 font-semibold">
-                        התחבר למשרד האישי שלך
-                      </div>
-                      {onOpenAuthModal && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            onOpenAuthModal();
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shrink-0 transition"
-                        >
-                          <LogIn className="w-3.5 h-3.5" />
-                          <span>התחברות</span>
-                        </button>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-
-              {/* MAIN OFFICE MENU: List of all Smart Worker Offices (Available in Guest & Logged-In modes) */}
-              {isMainOffice ? (
-                <div className="space-y-2">
-                  <div className="text-[11px] font-bold text-cyan-300 px-1">
-                    משרדי העובדים החכמים שלנו:
-                  </div>
-                  {allWorkers.map((w) => (
-                    <button
-                      key={w.workerId}
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        pauseVideo();
-                        onSelectOfficeWorker?.(w.workerId);
-                      }}
-                      className="w-full text-right rounded-2xl px-3.5 py-3 bg-[#0d1f2d]/95 hover:bg-[#11293b] border border-cyan-400/45 hover:border-cyan-300 transition flex items-center gap-3 shadow-md"
-                    >
-                      <div
-                        className="w-11 h-11 rounded-full overflow-hidden border-2 shrink-0 bg-slate-900"
-                        style={{ borderColor: w.theme?.accentHex || '#34d399' }}
-                      >
-                        {w.media.avatarImageUrl && (
-                          <img
-                            src={w.media.avatarImageUrl}
-                            alt={w.identity.nameHe}
-                            className="w-full h-full object-cover object-top"
-                          />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-extrabold text-white">
-                          המשרד של {w.identity.nameHe}
-                        </div>
-                        <div className="text-[11px] text-cyan-200/85 truncate">
-                          {w.identity.roleTitleHe} · {w.quickServerActions.length} פעולות זמינות
-                        </div>
-                      </div>
-                      <ArrowLeft className="w-4 h-4 text-cyan-300 shrink-0" />
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                /* WORKER OFFICE MENU: Back to Main Office + Worker's Actions */
-                <div className="space-y-2">
-                  {onBackToMainOffice && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        pauseVideo();
-                        stopAudio();
-                        onBackToMainOffice();
-                      }}
-                      className="w-full text-right rounded-xl px-3.5 py-2.5 bg-slate-900/95 hover:bg-slate-800 border border-amber-400/40 text-xs font-bold text-amber-300 flex items-center justify-between"
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5" />
-                        <span>{mainOfficeTitle} (כל המשרדים)</span>
-                      </span>
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-
-                  {resolvedQuickActions.map((act, idx) => {
-                    const borderColor = act.borderHex || '#10b981';
-                    const exprImg = getExpressionImageForAction(worker, act, idx);
-                    return (
-                      <button
-                        key={act.id}
-                        type="button"
-                        onClick={() => handleQuickActionClick(act)}
-                        className="w-full text-right rounded-2xl px-3 py-2 bg-[#0d1f2d]/90 hover:bg-[#11293b] transition flex items-center gap-2.5 shadow-md"
-                        style={{ border: `1.5px solid ${borderColor}` }}
-                      >
-                        {exprImg && (
-                          <img
-                            src={exprImg}
-                            alt={worker.identity.nameHe}
-                            className="w-9 h-9 rounded-full object-cover object-top shrink-0 border"
-                            style={{ borderColor }}
-                          />
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-extrabold text-white leading-snug truncate">
-                            {getCompactActionLabel(act)}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Owner / Admin Navigation inside Office Actions Menu: Backoffice & Classic Site Switch */}
-              {(onEnterBackoffice || onSwitchToClassicView) && (
-                <div className="pt-2 mt-2 border-t border-white/10 space-y-2">
-                  {onEnterBackoffice && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        pauseVideo();
-                        stopAudio();
-                        onEnterBackoffice();
-                      }}
-                      className="w-full text-right rounded-xl px-3.5 py-2.5 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/45 text-xs font-bold text-indigo-200 flex items-center justify-between transition"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <LayoutGrid className="w-3.5 h-3.5 text-indigo-300" />
-                        <span>מעבר לבאקאופיס</span>
-                      </span>
-                      <ArrowLeft className="w-3.5 h-3.5 text-indigo-300" />
-                    </button>
-                  )}
-                  {onSwitchToClassicView && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        pauseVideo();
-                        stopAudio();
-                        onSwitchToClassicView();
-                      }}
-                      className="w-full text-right rounded-xl px-3.5 py-2.5 bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-xs font-semibold text-slate-300 flex items-center justify-between transition"
-                    >
-                      <span>חזרה לתצוגת האתר הקלאסית</span>
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+          </div>
         )}
 
-        {/* STAGE 4 (WORKER OFFICE): Compact Action Pills with Expression Photos + Bottom Hire CTA (Silent Waiting Loop BG) */}
-        {!isMainOffice && !menuOpen && (
-          <div className="absolute inset-x-3 bottom-3 z-30 flex flex-col justify-end gap-1.5 pointer-events-none">
-            {/* Subtle Display Route Pill when worker has a dedicated display page */}
-            {worker.displayMode?.hasDisplayPage && worker.displayMode?.displayRoute && (
-              <div className="pointer-events-auto flex justify-start">
-                <a
-                  href={worker.displayMode.displayRoute}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-cyan-400/40 hover:border-cyan-300 text-[11px] font-bold text-cyan-200 backdrop-blur-md shadow-md transition"
+        {/* PERSONALIZED YONI GREETING BANNER */}
+        {!isMainOffice &&
+          !menuOpen &&
+          worker.workerId === 'yony_branding' &&
+          !yonyGreetingDismissed &&
+          (yonyTenantProfile?.nickname || yonyTenantProfile?.companyName) && (
+            <div className="absolute top-20 inset-x-3 z-30 flex justify-center pointer-events-none">
+              <div className="pointer-events-auto max-w-md w-full rounded-2xl bg-slate-950/88 backdrop-blur-xl border border-amber-300/40 px-4 py-3 shadow-2xl flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Sparkles className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <p className="text-xs text-slate-100 leading-relaxed font-medium">
+                    <strong className="text-amber-200 font-extrabold">
+                      היי {yonyTenantProfile?.nickname || (yonyTenantProfile?.gender === 'female' ? 'יקרה' : 'אלוף')}!
+                    </strong>{' '}
+                    איזה כיף שהצטרפת אלינו
+                    {yonyTenantProfile?.companyName ? (
+                      <>
+                        {' '}
+                        עם <strong className="text-white">{yonyTenantProfile.companyName}</strong>
+                      </>
+                    ) : null}
+                    .{' '}
+                    {yonyTenantProfile?.gender === 'female'
+                      ? 'בואי נבנה יחד מותג שאי אפשר להתעלם ממנו!'
+                      : 'בוא נבנה יחד מותג שאי אפשר להתעלם ממנו!'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setYonyGreetingDismissed(true)}
+                  aria-label="סגור ברכה אישית"
+                  className="text-slate-400 hover:text-white transition shrink-0 cursor-pointer"
                 >
-                  <ExternalLink className="w-3 h-3 text-cyan-300 shrink-0" />
-                  <span>{worker.displayMode.displayPageTitleHe || 'לעמוד התצוגה המלא'}</span>
-                </a>
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+        {/* STAGE 4 (WORKER OFFICE): Clean 2-Track Workspace (Actions vs Branded Non-Clickable Bento Analytics) */}
+        {!isMainOffice && !menuOpen && (
+          <div className="absolute inset-x-3 bottom-3 z-30 flex flex-col justify-end gap-2 pointer-events-none">
+            {officeTrack === 'actions' ? (
+              <>
+                {/* Contextual Next-Step Chain Suggestion */}
+                {suggestedNextAction && (
+                  <div className="pointer-events-auto flex justify-start">
+                    <button
+                      type="button"
+                      onClick={() => handleQuickActionClick(suggestedNextAction)}
+                      className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-950/85 hover:bg-slate-900 border border-amber-300/50 text-[11px] font-bold text-amber-100 backdrop-blur-md shadow-lg transition cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />
+                      <span>המשך מומלץ: {getCompactActionLabel(suggestedNextAction)}</span>
+                      <ArrowLeft className="w-3 h-3 text-amber-300 shrink-0" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Clean 2x2 Smart Card Deck (Shared Dumb Component) */}
+                <WorkerOfficeCardDeck
+                  items={dynamicOfficeCards.map((card) => {
+                    const act = card.action;
+                    return {
+                      id: act.id,
+                      titleHe: getCompactActionLabel(act),
+                      accentHex: act.borderHex || worker.theme?.accentHex || '#38bdf8',
+                      hasDot: card.badgeTone === 'gap',
+                      onClick: () => handleQuickActionClick(act),
+                    };
+                  })}
+                />
+              </>
+            ) : isAuthenticatedUser ? (
+              /* TRACK B (AUTHENTICATED USER): Clickable Real Tenant Data Cards + Styled Drill-Down & Gemini Analytics */
+              <>
+                {selectedAnalyticsCard ? (
+                  <div
+                    className="pointer-events-auto rounded-2xl bg-[#060e1a]/95 backdrop-blur-xl border p-3.5 shadow-[0_22px_55px_rgba(0,0,0,0.85)] space-y-2.5 max-h-[58dvh] flex flex-col"
+                    style={{ borderColor: selectedAnalyticsCard.accentHex }}
+                  >
+                    {/* Header */}
+                    <div className="flex items-center justify-between gap-2 shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-1.5 h-5 rounded-full shrink-0"
+                          style={{ backgroundColor: selectedAnalyticsCard.accentHex }}
+                        />
+                        <span className="text-xs font-extrabold text-white truncate">
+                          {selectedAnalyticsCard.titleHe}
+                        </span>
+                        {selectedAnalyticsCard.valueHe !== undefined && (
+                          <span
+                            className="px-2 py-0.5 rounded-full bg-white/10 text-xs font-black text-white tabular-nums shrink-0"
+                            style={{ border: `1px solid ${selectedAnalyticsCard.accentHex}66` }}
+                          >
+                            {selectedAnalyticsCard.valueHe}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedAnalyticsCard(null);
+                          setSelectedDetailRow(null);
+                          setAnalyticsAiAnswer(null);
+                          setAnalyticsQuestion('');
+                        }}
+                        className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer shrink-0"
+                        title="סגור"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* Summarized Data Rows OR Full Detail View for a Selected Completed Row */}
+                    <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pl-0.5">
+                      {selectedDetailRow ? (
+                        <div className="rounded-xl bg-white/[0.06] border border-cyan-400/35 p-3 space-y-2.5 text-right">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-black text-cyan-200">
+                              פרטי הנתון שנשמר
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDetailRow(null)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white transition cursor-pointer"
+                            >
+                              <span>חזרה לרשימה</span>
+                              <ArrowLeft className="w-3 h-3" />
+                            </button>
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="text-xs sm:text-sm font-black text-white leading-snug">
+                              {selectedDetailRow.titleHe}
+                            </div>
+                            {selectedDetailRow.badgeHe && (
+                              <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 border border-emerald-400/40 text-emerald-200">
+                                {selectedDetailRow.badgeHe}
+                              </span>
+                            )}
+                          </div>
+
+                          {selectedDetailRow.metaHe && (
+                            <div className="rounded-lg bg-slate-950/60 border border-white/10 p-2.5 text-xs text-slate-200 leading-relaxed whitespace-pre-line">
+                              {selectedDetailRow.metaHe}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {selectedDetailRow.url && (
+                              <a
+                                href={selectedDetailRow.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-[11px] font-black transition"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>פתח מסמך / קישור</span>
+                              </a>
+                            )}
+                            {(() => {
+                              const rerunAction = selectedDetailRow.actionId
+                                ? resolvedQuickActions.find((a) => a.id === selectedDetailRow.actionId) ||
+                                  worker.quickServerActions.find((a) => a.id === selectedDetailRow.actionId)
+                                : undefined;
+                              if (!rerunAction) return null;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickActionClick(rerunAction)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-slate-200 transition cursor-pointer"
+                                >
+                                  <span>הפעל פעולה חדשה מסוג זה</span>
+                                </button>
+                              );
+                            })()}
+                          </div>
+                        </div>
+                      ) : selectedAnalyticsCard.detailRows && selectedAnalyticsCard.detailRows.length > 0 ? (
+                        selectedAnalyticsCard.detailRows.map((row) => {
+                          const targetAction = row.actionId
+                            ? resolvedQuickActions.find((a) => a.id === row.actionId) ||
+                              worker.quickServerActions.find((a) => a.id === row.actionId)
+                            : undefined;
+                          const isCompletedOrDataRow =
+                            selectedAnalyticsCard.id === 'completed_actions' ||
+                            (typeof row.progressPct === 'number' && row.progressPct >= 100) ||
+                            Boolean(row.badgeHe?.includes('הושלם')) ||
+                            !targetAction;
+
+                          const rowContent = (
+                            <>
+                              <div className="flex items-center justify-between gap-2 w-full">
+                                <div className="min-w-0 flex-1 text-right">
+                                  <div className="text-xs font-bold text-white truncate">{row.titleHe}</div>
+                                  {row.metaHe && (
+                                    <div className="text-[10px] text-slate-400 truncate mt-0.5">{row.metaHe}</div>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {row.badgeHe && (
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums inline-flex items-center gap-1 ${
+                                        targetAction || isCompletedOrDataRow
+                                          ? 'bg-amber-400/15 border border-amber-300/35 text-amber-200'
+                                          : 'bg-white/10 text-amber-200'
+                                      }`}
+                                    >
+                                      <span>{row.badgeHe}</span>
+                                      {(targetAction || isCompletedOrDataRow) && (
+                                        <ArrowLeft className="w-2.5 h-2.5" />
+                                      )}
+                                    </span>
+                                  )}
+                                  {row.url && (
+                                    <a
+                                      href={row.url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-cyan-200 transition"
+                                      title="פתח מסמך"
+                                    >
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                              {typeof row.progressPct === 'number' && (
+                                <div className="w-full h-1 rounded-full bg-white/10 overflow-hidden mt-1.5">
+                                  <div
+                                    className="h-full rounded-full transition-all"
+                                    style={{
+                                      width: `${row.progressPct}%`,
+                                      backgroundColor:
+                                        row.progressPct >= 100
+                                          ? '#34d399'
+                                          : selectedAnalyticsCard.accentHex,
+                                    }}
+                                  />
+                                </div>
+                              )}
+                            </>
+                          );
+
+                          if (isCompletedOrDataRow) {
+                            return (
+                              <button
+                                key={row.id}
+                                type="button"
+                                onClick={() => setSelectedDetailRow(row)}
+                                className="w-full text-right rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/12 hover:border-cyan-300/45 px-3 py-2 flex flex-col transition cursor-pointer"
+                              >
+                                {rowContent}
+                              </button>
+                            );
+                          }
+
+                          if (targetAction) {
+                            return (
+                              <button
+                                key={row.id}
+                                type="button"
+                                onClick={() => handleQuickActionClick(targetAction)}
+                                className="w-full text-right rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/12 hover:border-amber-300/45 px-3 py-2 flex flex-col transition cursor-pointer"
+                              >
+                                {rowContent}
+                              </button>
+                            );
+                          }
+
+                          return (
+                            <div
+                              key={row.id}
+                              className="rounded-xl bg-white/[0.04] border border-white/10 px-3 py-2 flex flex-col"
+                            >
+                              {rowContent}
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 text-center text-[11px] text-slate-300">
+                          אין עדיין רשומות בקטגוריה זו — אפשר להתחיל מנתיב הפעולות במשרד.
+                        </div>
+                      )}
+
+                      {/* Gemini Analytics Insight Box */}
+                      {(analyticsAiLoading || analyticsAiAnswer) && (
+                        <div className="rounded-xl bg-cyan-500/10 border border-cyan-400/35 p-2.5 text-xs text-slate-100 leading-relaxed whitespace-pre-line">
+                          {analyticsAiLoading ? (
+                            <span className="inline-flex items-center gap-2 text-cyan-200 font-bold">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>{worker.identity.nameHe} מנתח את הנתונים בג׳מיני...</span>
+                            </span>
+                          ) : (
+                            analyticsAiAnswer
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Interactive Gemini Q&A & Quick Analysis Bar */}
+                    {onAskQuestion && (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const q = analyticsQuestion.trim();
+                          if (!q || analyticsAiLoading) return;
+                          setAnalyticsAiLoading(true);
+                          try {
+                            const rowsText = (selectedAnalyticsCard.detailRows || [])
+                              .slice(0, 10)
+                              .map((r) => `• ${r.titleHe}${r.metaHe ? ` (${r.metaHe})` : ''}${r.badgeHe ? ` [${r.badgeHe}]` : ''}`)
+                              .join('\n');
+                            const prompt = `המשתמש מסתכל על כרטיסיית הנתונים "${selectedAnalyticsCard.titleHe}" (ערך מסכם: ${selectedAnalyticsCard.valueHe || '0'}).\nפירוט:\n${rowsText || 'אין רשומות עדיין'}\n\nשאלת המשתמש: ${q}\nענה בצורה תמציתית, ברורה ומעשית בעברית ללא סימני Markdown.`;
+                            const raw = await onAskQuestion(prompt, userProfile ? buildPersonalizedSystemContext(userProfile) : undefined);
+                            const clean = raw.replace(/^#{1,6}\s*/gm, '').replace(/\*\*(.+?)\*\*/g, '$1').trim();
+                            setAnalyticsAiAnswer(clean);
+                            setAnalyticsQuestion('');
+                            if (!isMuted && clean) speakWorkerText(clean);
+                          } catch (err: any) {
+                            setAnalyticsAiAnswer(err?.message || 'לא ניתן לנתח כרגע.');
+                          } finally {
+                            setAnalyticsAiLoading(false);
+                          }
+                        }}
+                        className="shrink-0 space-y-1.5 pt-1 border-t border-white/10"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={analyticsAiLoading}
+                            onClick={async () => {
+                              if (analyticsAiLoading) return;
+                              setAnalyticsAiLoading(true);
+                              try {
+                                const rowsText = (selectedAnalyticsCard.detailRows || [])
+                                  .slice(0, 10)
+                                  .map((r) => `• ${r.titleHe}${r.metaHe ? ` (${r.metaHe})` : ''}${r.badgeHe ? ` [${r.badgeHe}]` : ''}`)
+                                  .join('\n');
+                                const prompt = `נתח את כרטיסיית הנתונים "${selectedAnalyticsCard.titleHe}" (ערך מסכם: ${selectedAnalyticsCard.valueHe || '0'}).\nפירוט:\n${rowsText || 'אין רשומות עדיין'}\nתן 2 תובנות חכמות והמלצה מעשית אחת בעברית תמציתית ללא סימני Markdown.`;
+                                const raw = await onAskQuestion(prompt, userProfile ? buildPersonalizedSystemContext(userProfile) : undefined);
+                                const clean = raw.replace(/^#{1,6}\s*/gm, '').replace(/\*\*(.+?)\*\*/g, '$1').trim();
+                                setAnalyticsAiAnswer(clean);
+                                if (!isMuted && clean) speakWorkerText(clean);
+                              } catch (err: any) {
+                                setAnalyticsAiAnswer(err?.message || 'לא ניתן לנתח כרגע.');
+                              } finally {
+                                setAnalyticsAiLoading(false);
+                              }
+                            }}
+                            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/40 text-[11px] font-extrabold text-amber-200 transition cursor-pointer"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            <span>נתח בג׳מיני</span>
+                          </button>
+                          <input
+                            type="text"
+                            value={analyticsQuestion}
+                            onChange={(e) => setAnalyticsQuestion(e.target.value)}
+                            placeholder={`שאל את ${worker.identity.nameHe} על נתונים אלו...`}
+                            className="flex-1 min-w-0 rounded-xl bg-white/10 border border-white/15 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-300"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!analyticsQuestion.trim() || analyticsAiLoading}
+                            className="p-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:opacity-40 text-slate-950 transition cursor-pointer shrink-0"
+                            title="שלח שאלה"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                ) : (
+                  <WorkerOfficeCardDeck
+                    items={tenantAnalyticsCards.map((card) => ({
+                      ...card,
+                      onClick: () => {
+                        setSelectedAnalyticsCard(card);
+                        setSelectedDetailRow(null);
+                        setAnalyticsAiAnswer(null);
+                        setAnalyticsQuestion('');
+                      },
+                    }))}
+                  />
+                )}
+              </>
+            ) : (
+              /* TRACK B (GUEST ONLY): Preview Capabilities Bento HUD */
+              <div
+                className="pointer-events-auto rounded-2xl bg-slate-950/88 backdrop-blur-xl border border-white/15 p-3 shadow-[0_18px_45px_rgba(0,0,0,0.75)] space-y-2.5"
+                style={{ borderTop: '2px solid var(--w-secondary)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <BarChart3 className="w-4 h-4 shrink-0" style={{ color: 'var(--w-secondary)' }} />
+                    <span className="text-xs font-extrabold text-white">
+                      יכולות {worker.identity.nameHe}
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[10px] font-semibold text-slate-300 cursor-default">
+                    {worker.identity.availabilityLabel || 'פעיל 24/7'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 cursor-default select-none">
+                  <div className="rounded-xl bg-white/[0.03] border border-white/[0.07] p-2">
+                    <div className="text-[10px] text-slate-400">פעולות זמינות</div>
+                    <div className="text-base font-black text-white tabular-nums mt-0.5">
+                      {resolvedQuickActions.length}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white/[0.03] border border-white/[0.07] p-2">
+                    <div className="text-[10px] text-slate-400">מאגר ידע</div>
+                    <div className="text-base font-black text-white tabular-nums mt-0.5">
+                      {knowledgeItemsCount}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white/[0.03] border border-white/[0.07] p-2">
+                    <div className="text-[10px] text-slate-400">סגמנטים</div>
+                    <div className="text-base font-black text-white tabular-nums mt-0.5">
+                      {worker.segments.length}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
-            {/* Compact Quick Action Cards (max 2x2 grid or slim pills so face stays 100% visible) */}
-            <div className="pointer-events-auto grid grid-cols-2 gap-1.5">
-              {resolvedQuickActions.slice(0, 4).map((act, idx) => {
-                const borderColor = act.borderHex || '#38bdf8';
-                const exprImg = getExpressionImageForAction(worker, act, idx);
-                return (
+            {/* Intent-Triggered Name & Gender Editor (Appears ONLY when user asks to change name) */}
+            {editingProfile && (
+              <form
+                onSubmit={handleSavePersonalProfile}
+                className="pointer-events-auto rounded-2xl bg-slate-950/92 backdrop-blur-xl border border-amber-300/45 p-3 space-y-2 shadow-2xl"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-amber-200 leading-snug">
+                    {personalGreeting
+                      ? `${personalGreeting.headlineHe} — איך תרצה שאקרא לך?`
+                      : 'איך לקרוא לך?'}
+                  </span>
                   <button
-                    key={act.id}
                     type="button"
-                    onMouseEnter={() => setHoveredActionId(act.id)}
-                    onMouseLeave={() => setHoveredActionId(null)}
-                    onClick={() => handleQuickActionClick(act)}
-                    className="w-full text-right rounded-xl px-2 py-1.5 bg-[#081523]/88 hover:bg-[#0d2236]/95 backdrop-blur-md transition flex items-center gap-2 shadow-lg cursor-pointer"
-                    style={{ border: `1.5px solid ${borderColor}` }}
+                    onClick={() => setEditingProfile(false)}
+                    className="text-[10px] text-slate-400 hover:text-white cursor-pointer shrink-0"
                   >
-                    {exprImg && (
-                      <img
-                        src={exprImg}
-                        alt={worker.identity.nameHe}
-                        className="w-8 h-8 rounded-full object-cover object-top shrink-0 border"
-                        style={{ borderColor }}
-                      />
-                    )}
-                    <span className="min-w-0 flex-1 text-[11px] font-extrabold text-white leading-tight line-clamp-2">
-                      {getCompactActionLabel(act)}
-                    </span>
+                    סגור
                   </button>
-                );
-              })}
-            </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={draftName}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    placeholder="השם שלך..."
+                    className="flex-1 min-w-0 rounded-lg bg-white/10 border border-white/15 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-amber-300"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!draftName.trim()}
+                    className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 text-xs font-extrabold cursor-pointer shrink-0"
+                  >
+                    שמור
+                  </button>
+                </div>
+                <div className="flex items-center gap-1 text-[10px]">
+                  <span className="text-slate-400 ml-1">פנייה:</span>
+                  {(
+                    [
+                      ['male', 'זכר'],
+                      ['female', 'נקבה'],
+                      ['neutral', 'ניטרלי'],
+                    ] as Array<[UserPreferredGender, string]>
+                  ).map(([gKey, gLabel]) => (
+                    <button
+                      key={gKey}
+                      type="button"
+                      onClick={() => setDraftGender(gKey)}
+                      className={`px-2 py-0.5 rounded-full border transition cursor-pointer ${
+                        draftGender === gKey
+                          ? 'bg-amber-400/20 border-amber-300 text-amber-200 font-bold'
+                          : 'border-white/10 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {gLabel}
+                    </button>
+                  ))}
+                </div>
+              </form>
+            )}
 
             {/* Bottom Hire Worker Button */}
             {onOpenHireCeremony && !isHired && (
@@ -820,6 +1688,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                 onClick={() => {
                   pauseVideo();
                   stopAudio();
+                  stopWorkerGuide();
                   onOpenHireCeremony();
                 }}
                 className="pointer-events-auto w-full py-2.5 rounded-xl bg-[#ffd400] hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm shadow-[0_10px_30px_rgba(255,212,0,0.35)] transition cursor-pointer flex items-center justify-center gap-2"
@@ -831,20 +1700,82 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
           </div>
         )}
 
-        {/* Floating Reply Toast */}
+        {/* Floating Reply Toast with Browser TTS Playback */}
         {(replyText || isProcessing) && !menuOpen && (
           <div className="absolute bottom-36 inset-x-4 z-30 rounded-2xl bg-[#081624]/92 border border-cyan-400/40 backdrop-blur-xl px-4 py-3 shadow-2xl text-right">
-            <button
-              type="button"
-              onClick={() => setReplyText(null)}
-              className="absolute top-2.5 left-2.5 p-1 rounded-lg text-slate-400 hover:text-white"
-              title="סגור"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-            <p className="text-xs sm:text-sm text-slate-100 leading-relaxed pl-6 whitespace-pre-line">
-              {isProcessing ? 'מעבד את בקשתך במשרד...' : replyText}
+            <div className="absolute top-2.5 left-2.5 flex items-center gap-1">
+              {replyText && !isProcessing && isBrowserTtsSupported() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isSpeakingGuide) {
+                      stopWorkerGuide();
+                      setIsSpeakingGuide(false);
+                    } else {
+                      speakWorkerText(replyText);
+                    }
+                  }}
+                  className="p-1 rounded-lg text-slate-300 hover:text-white transition cursor-pointer"
+                  title={isSpeakingGuide ? 'עצור הקראה' : 'הקרא תשובה'}
+                >
+                  {isSpeakingGuide ? (
+                    <Square className="w-3.5 h-3.5 fill-current" style={{ color: 'var(--w-accent)' }} />
+                  ) : (
+                    <Headphones className="w-3.5 h-3.5" style={{ color: 'var(--w-accent)' }} />
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  stopWorkerGuide();
+                  setIsSpeakingGuide(false);
+                  setReplyText(null);
+                }}
+                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+                title="סגור"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <p className="text-xs sm:text-sm text-slate-100 leading-relaxed pl-14 whitespace-pre-line">
+              {isProcessing
+                ? worker.identity.gender === 'male'
+                  ? `רק רגע${userProfile?.preferredName ? ` ${userProfile.preferredName}` : ''}, אני בודק לך את זה...`
+                  : `רק שנייה${userProfile?.preferredName ? ` ${userProfile.preferredName}` : ''}, אני בודקת לך את זה...`
+                : replyText}
             </p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              {matchedReplyAction && !isProcessing && (
+                <button
+                  type="button"
+                  onClick={() => handleQuickActionClick(matchedReplyAction)}
+                  style={{ borderColor: 'var(--w-accent)' }}
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border text-xs font-extrabold text-white transition cursor-pointer"
+                >
+                  <Zap className="w-3.5 h-3.5" style={{ color: 'var(--w-accent)' }} />
+                  <span>בוא נעשה את זה: {getCompactActionLabel(matchedReplyAction)}</span>
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {!isProcessing && replyText && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setThankedReply(true);
+                    const warmReply = `בשמחה${userProfile?.preferredName ? ` ${userProfile.preferredName}` : ''}, תמיד כאן בשבילך!`;
+                    if (!isMuted) speakWorkerText(warmReply);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                    thankedReply
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : 'bg-white/[0.05] hover:bg-white/10 border-white/15 text-slate-300'
+                  }`}
+                >
+                  <span>{thankedReply ? `בשמחה, ${worker.identity.gender === 'male' ? 'שמחתי' : 'שמחתי'} לעזור` : `👍 תודה ${worker.identity.nameHe}`}</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -940,136 +1871,231 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
         )}
       </div>
 
-      {/* STAGE 3 (SINGLE-WORKER HORIZONTAL STEPPER): One Worker at a Time with Side Triangles & 1s Hover Sound */}
-      {isMainOffice && mainOfficePhase === 'listing' && allWorkers.length > 0 && (() => {
-        const safeIdx = Math.min(activeListingIndex, allWorkers.length - 1);
-        const w = allWorkers[safeIdx];
+      {/* STAGE 3 (SINGLE-WORKER SPATIAL STAGE): Matches Main Office Stage, Auto-Sound, Frameless & Luxury Typography */}
+      {isMainOffice && mainOfficePhase === 'listing' && listingWorkers.length > 0 && (() => {
+        const safeIdx = Math.min(activeListingIndex, listingWorkers.length - 1);
+        const w = listingWorkers[safeIdx];
         const wIntroSeg =
           w.segments.find((s) => s.segmentId === 'seg_intro' && s.videoUrl) ||
           w.segments.find((s) => Boolean(s.videoUrl)) ||
           null;
         const wIntroVideo = wIntroSeg?.videoUrl || '';
         const wPoster = w.media.avatarImageUrl || w.media.officeBackgroundUrl || '';
-        const isCardUnmuted = unmutedListingWorkerId === w.workerId;
+        const wAmbientBg = w.media.officeBackgroundUrl || wPoster;
+        const prevWorker =
+          listingWorkers.length > 1
+            ? listingWorkers[(safeIdx - 1 + listingWorkers.length) % listingWorkers.length]
+            : null;
+        const nextWorker =
+          listingWorkers.length > 1
+            ? listingWorkers[(safeIdx + 1) % listingWorkers.length]
+            : null;
 
         return (
-          <div className="fixed inset-0 z-40 bg-[#040710]/96 backdrop-blur-xl flex flex-col justify-between pt-14 pb-5 px-4">
-            {/* Compact Centered Header */}
-            <div className="flex items-center justify-center gap-3 shrink-0">
-              <span className="text-xs sm:text-sm font-bold text-cyan-200">
-                {safeIdx + 1} / {allWorkers.length} · עמידה של שנייה מפעילה סאונד
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  clearHoverSoundTimer();
-                  setUnmutedListingWorkerId(null);
-                  setMainOfficePhase('entry_loop');
-                }}
-                className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-200 transition cursor-pointer"
-              >
-                חזרה לכניסה
-              </button>
+          <div className="fixed inset-0 z-40 bg-black flex items-center justify-center overflow-hidden kos-door-perspective">
+            {/* Ambient Spatial Backdrop (Time-of-Day Office Lighting) */}
+            <div aria-hidden="true" className="hidden md:block absolute inset-0 overflow-hidden pointer-events-none">
+              {wAmbientBg ? (
+                <img
+                  src={wAmbientBg}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  className="w-full h-full object-cover scale-110 blur-2xl opacity-45"
+                />
+              ) : (
+                <div
+                  className="w-full h-full"
+                  style={{ background: 'linear-gradient(180deg, #0b2442 0%, #0d4b6e 50%, #0b2b38 100%)' }}
+                />
+              )}
+              <div className="absolute inset-0" style={{ background: timeAmbience.glow }} />
             </div>
 
-            {/* Single Centered 9:16 Worker Card + Side Triangle Buttons */}
-            <div className="relative flex-1 flex items-center justify-center min-h-0 my-2">
-              {allWorkers.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => stepListing('prev')}
-                  aria-label="הקודם"
-                  className="absolute right-1 sm:right-8 z-50 w-12 h-12 rounded-full bg-black/80 hover:bg-sky-500/25 border border-sky-400/55 text-sky-300 flex items-center justify-center shadow-2xl backdrop-blur-md transition hover:scale-110 cursor-pointer"
-                >
-                  <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
-                    <polygon points="8,5 19,12 8,19" />
-                  </svg>
-                </button>
+            {/* Desktop Office Corridor Wings (Adjacent Frosted Glass Doors — Hidden on Mobile for Speed) */}
+            {prevWorker && !doorOpeningWorkerId && (
+              <button
+                type="button"
+                onClick={() => stepListing('prev')}
+                aria-label={`עבור למשרד של ${prevWorker.identity.nameHe}`}
+                className="hidden lg:flex fixed right-16 xl:right-24 top-1/2 -translate-y-1/2 z-10 h-[76dvh] aspect-[9/16] rounded-2xl overflow-hidden border border-white/10 bg-slate-950/60 opacity-30 hover:opacity-65 scale-95 hover:scale-[0.98] transition-all duration-300 cursor-pointer shadow-2xl"
+              >
+                {(prevWorker.media.avatarImageUrl || prevWorker.media.officeBackgroundUrl) && (
+                  <img
+                    src={prevWorker.media.avatarImageUrl || prevWorker.media.officeBackgroundUrl}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-full object-cover object-top blur-[2px] brightness-75"
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+                <div className="absolute bottom-5 inset-x-4 text-right">
+                  <div className="inline-block px-2.5 py-1 rounded-lg bg-black/60 border border-amber-300/30 backdrop-blur-md text-xs font-bold text-amber-100">
+                    {prevWorker.identity.nameHe}
+                  </div>
+                </div>
+              </button>
+            )}
+
+            {nextWorker && nextWorker.workerId !== prevWorker?.workerId && !doorOpeningWorkerId && (
+              <button
+                type="button"
+                onClick={() => stepListing('next')}
+                aria-label={`עבור למשרד של ${nextWorker.identity.nameHe}`}
+                className="hidden lg:flex fixed left-16 xl:left-24 top-1/2 -translate-y-1/2 z-10 h-[76dvh] aspect-[9/16] rounded-2xl overflow-hidden border border-white/10 bg-slate-950/60 opacity-30 hover:opacity-65 scale-95 hover:scale-[0.98] transition-all duration-300 cursor-pointer shadow-2xl"
+              >
+                {(nextWorker.media.avatarImageUrl || nextWorker.media.officeBackgroundUrl) && (
+                  <img
+                    src={nextWorker.media.avatarImageUrl || nextWorker.media.officeBackgroundUrl}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-full object-cover object-top blur-[2px] brightness-75"
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+                <div className="absolute bottom-5 inset-x-4 text-right">
+                  <div className="inline-block px-2.5 py-1 rounded-lg bg-black/60 border border-amber-300/30 backdrop-blur-md text-xs font-bold text-amber-100">
+                    {nextWorker.identity.nameHe}
+                  </div>
+                </div>
+              </button>
+            )}
+
+            {/* Side Prev / Next Controls */}
+            {listingWorkers.length > 1 && !doorOpeningWorkerId && (
+              <button
+                type="button"
+                onClick={() => stepListing('prev')}
+                aria-label="הקודם"
+                className="fixed right-3 sm:right-8 top-1/2 -translate-y-1/2 z-50 w-12 h-12 rounded-full bg-black/55 hover:bg-white/15 border border-white/20 text-white flex items-center justify-center shadow-2xl backdrop-blur-xl transition hover:scale-110 cursor-pointer"
+              >
+                <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
+                  <polygon points="8,5 19,12 8,19" />
+                </svg>
+              </button>
+            )}
+
+            {/* Warm Lit Office Threshold Revealed Behind the Swinging Door */}
+            {doorOpeningWorkerId === w.workerId && (
+              <div
+                aria-hidden="true"
+                className="absolute z-10 w-full h-full md:w-auto md:h-[100dvh] md:aspect-[9/16] overflow-hidden kos-door-threshold-opening pointer-events-none"
+              >
+                {wPoster && (
+                  <img
+                    src={wPoster}
+                    alt=""
+                    className="w-full h-full object-cover object-top scale-105 brightness-110"
+                  />
+                )}
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 45%, rgba(251,191,36,0.28) 0%, rgba(15,23,42,0.55) 70%, rgba(0,0,0,0.9) 100%)',
+                  }}
+                />
+              </div>
+            )}
+
+            {/* Frameless 9:16 Live Video Stage (Swings Open Like an Office Door) */}
+            <div
+              className={`relative z-20 w-full h-full md:w-auto md:h-[100dvh] md:aspect-[9/16] bg-black flex items-center justify-center overflow-hidden kos-door-leaf ${
+                doorOpeningWorkerId === w.workerId
+                  ? 'kos-door-leaf-opening shadow-[0_0_80px_rgba(251,191,36,0.35)] border-l-2 border-amber-300/60'
+                  : ''
+              }`}
+            >
+              {wIntroVideo ? (
+                <video
+                  key={`${w.workerId}-${wIntroVideo}`}
+                  src={wIntroVideo}
+                  poster={wPoster}
+                  preload="metadata"
+                  autoPlay
+                  loop
+                  muted={isMuted}
+                  playsInline
+                  onClick={() => {
+                    if (isMuted) {
+                      setIsMuted(false);
+                      return;
+                    }
+                    triggerDoorOpen(w.workerId);
+                  }}
+                  className="w-full h-full object-cover object-center cursor-pointer"
+                />
+              ) : (
+                wPoster && (
+                  <img
+                    src={wPoster}
+                    alt={w.identity.nameHe}
+                    onClick={() => triggerDoorOpen(w.workerId)}
+                    className="w-full h-full object-cover object-top cursor-pointer"
+                  />
+                )
               )}
 
-              <button
-                key={w.workerId}
-                type="button"
-                onMouseEnter={() => handleListingCardEnter(w.workerId)}
-                onMouseLeave={() => handleListingCardLeave(w.workerId)}
-                onFocus={() => handleListingCardEnter(w.workerId)}
-                onBlur={() => handleListingCardLeave(w.workerId)}
-                onClick={() => {
-                  clearHoverSoundTimer();
-                  setUnmutedListingWorkerId(null);
-                  pauseVideo();
-                  stopAudio();
-                  onSelectOfficeWorker?.(w.workerId);
-                }}
-                className={`group relative w-full max-w-[380px] h-full max-h-[78dvh] aspect-[9/16] rounded-3xl overflow-hidden bg-slate-900 border-2 transition-all duration-300 text-right shadow-2xl cursor-pointer flex flex-col ${
-                  isCardUnmuted
-                    ? 'border-sky-400 shadow-[0_0_45px_rgba(56,189,248,0.4)]'
-                    : 'border-white/20 hover:border-sky-400/80'
-                }`}
-              >
-                <div className="relative w-full flex-1 bg-black overflow-hidden">
-                  {wIntroVideo ? (
-                    <video
-                      key={wIntroVideo}
-                      src={wIntroVideo}
-                      poster={wPoster}
-                      autoPlay
-                      loop
-                      muted={!isCardUnmuted}
-                      playsInline
-                      className="w-full h-full object-cover object-center"
-                    />
-                  ) : (
-                    wPoster && (
-                      <img
-                        src={wPoster}
-                        alt={w.identity.nameHe}
-                        className="w-full h-full object-cover object-top"
-                      />
-                    )
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent" />
+              {/* Subtle Bottom Atmospheric Gradient for Luxury Readability */}
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
 
-                  <div className="absolute top-3 left-3">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold backdrop-blur-md border transition ${
-                        isCardUnmuted
-                          ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
-                          : 'bg-black/60 border-white/15 text-slate-300'
-                      }`}
-                    >
-                      {isCardUnmuted ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
-                      <span>{isCardUnmuted ? 'סאונד פעיל' : 'המתן שנייה לשמע'}</span>
+              {/* Minimalist Architectural Glass Door Nameplate + Brass Handle CTA */}
+              <div className="absolute inset-x-0 bottom-6 px-5 sm:px-6 z-20 flex flex-col items-start text-right space-y-3">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-950/65 border border-white/15 border-r-2 border-r-amber-300/80 backdrop-blur-md shadow-md">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 motion-safe:animate-pulse" />
+                  <span className="text-[11px] font-semibold tracking-wider text-amber-100/95">
+                    {w.identity.department || 'מומחה דיגיטלי'}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <h3 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)]">
+                    {w.identity.nameHe}
+                  </h3>
+                  <div className="w-10 h-[2px] rounded-full bg-gradient-to-l from-amber-300 via-amber-200 to-sky-400" />
+                </div>
+
+                {/* Tactile Brass & Obsidian Door-Handle Entry Button */}
+                <button
+                  type="button"
+                  onClick={() => triggerDoorOpen(w.workerId)}
+                  aria-label={`כניסה למשרד של ${w.identity.nameHe}`}
+                  className="group relative mt-1 inline-flex items-center gap-3.5 pl-5 pr-3.5 py-2.5 rounded-2xl bg-gradient-to-l from-slate-900/95 via-slate-950/95 to-stone-900/95 hover:from-stone-900 hover:to-slate-900 text-amber-100 border border-amber-300/45 hover:border-amber-200/80 shadow-[0_14px_34px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                >
+                  {/* Door Escutcheon Plate + Animated Lever Handle */}
+                  <span
+                    aria-hidden="true"
+                    className="relative flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-amber-200/20 to-amber-500/10 border border-amber-300/40 shadow-inner"
+                  >
+                    {/* Keyhole / Spindle Base */}
+                    <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-br from-amber-200 to-amber-500 shadow-[0_0_8px_rgba(251,191,36,0.5)]" />
+                    {/* Lever Arm that tilts down on hover/press */}
+                    <span className="absolute right-4 top-1/2 -translate-y-1/2 origin-right w-5 h-1.5 rounded-full bg-gradient-to-l from-amber-200 via-amber-300 to-amber-500 shadow-md transition-transform duration-200 group-hover:-rotate-12 group-active:rotate-6" />
+                  </span>
+
+                  <span className="flex flex-col items-start leading-tight">
+                    <span className="text-xs sm:text-sm font-extrabold tracking-wide text-white">
+                      כניסה למשרד
                     </span>
-                  </div>
-
-                  <div className="absolute bottom-3 inset-x-4 space-y-1">
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-[10px] font-bold text-sky-300">
-                      <span>{w.identity.department || 'עובד דיגיטלי'}</span>
-                    </div>
-                    <h3 className="text-xl font-black text-white">{w.identity.nameHe}</h3>
-                    <p className="text-xs text-slate-200/90 line-clamp-2">{w.identity.roleTitleHe}</p>
-                  </div>
-                </div>
-                <div className="p-3.5 bg-slate-950/95 flex items-center justify-between text-xs font-bold text-sky-300 border-t border-white/10 shrink-0">
-                  <span>כניסה למשרד של {w.identity.nameHe}</span>
-                  <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-                </div>
-              </button>
-
-              {allWorkers.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => stepListing('next')}
-                  aria-label="הבא"
-                  className="absolute left-1 sm:left-8 z-50 w-12 h-12 rounded-full bg-black/80 hover:bg-sky-500/25 border border-sky-400/55 text-sky-300 flex items-center justify-center shadow-2xl backdrop-blur-md transition hover:scale-110 cursor-pointer"
-                >
-                  <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
-                    <polygon points="16,5 5,12 16,19" />
-                  </svg>
+                  </span>
                 </button>
-              )}
+              </div>
             </div>
+
+            {listingWorkers.length > 1 && !doorOpeningWorkerId && (
+              <button
+                type="button"
+                onClick={() => stepListing('next')}
+                aria-label="הבא"
+                className="fixed left-3 sm:left-8 top-1/2 -translate-y-1/2 z-50 w-12 h-12 rounded-full bg-black/55 hover:bg-white/15 border border-white/20 text-white flex items-center justify-center shadow-2xl backdrop-blur-xl transition hover:scale-110 cursor-pointer"
+              >
+                <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
+                  <polygon points="16,5 5,12 16,19" />
+                </svg>
+              </button>
+            )}
           </div>
         );
       })()}

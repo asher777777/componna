@@ -1,7 +1,29 @@
 import { CommunityBlueprint, CommunityAffiliationType } from '../../../core/contracts';
-import { BaseSectionConfig } from './pageBuilder.types';
+import { BaseSectionConfig, PageCategory } from './pageBuilder.types';
 import { TenantStylePreset } from '../../../core/contracts';
 import { FormConfigContract } from '../../../core/contracts';
+
+// ============================================================================
+// UNIFIED KOSWEB DYNAMIC SLUG FEED QUERY CONFIGURATION
+// ============================================================================
+export type DynamicSectionVisibilityRule = 'always' | 'when-has-items';
+export type DynamicFeedSortBy =
+  | 'date-desc'
+  | 'date-asc'
+  | 'title-asc'
+  | 'title-desc'
+  | 'views-desc'
+  | 'event-upcoming'
+  | 'manual';
+
+export interface KoswebDynamicQueryConfig {
+  dynamicSourceMode?: 'auto_slugs' | 'hybrid' | 'manual';
+  selectedCategories?: PageCategory[];
+  onlyPublished?: boolean;
+  sortBy?: DynamicFeedSortBy;
+  maxItems?: number;
+  visibilityRule?: DynamicSectionVisibilityRule;
+}
 
 
 export interface HeaderSectionConfig extends BaseSectionConfig {
@@ -133,6 +155,11 @@ export interface HeroSectionConfig extends BaseSectionConfig {
   subtitleFontSize?: string;
   subtitleFontWeight?: string;
   descriptionFontSize?: string;
+
+  // Dynamic KOSWEB Slug Hero Mode
+  heroSourceMode?: 'brand_static' | 'featured_slug' | 'dynamic_slider';
+  dynamicQuery?: KoswebDynamicQueryConfig;
+  sliderAutoPlayMs?: number;
 }
 
 
@@ -446,6 +473,10 @@ export interface VideoGallerySectionConfig extends BaseSectionConfig {
   textBgOverlayOpacity?: number;
   textBgEffect?: HeroTextBgEffect;
   textBgScope?: 'text-card' | 'full-section';
+
+  // Live KOSWEB Slug Sync
+  sourceMode?: 'live_slugs' | 'hybrid' | 'manual';
+  dynamicQuery?: KoswebDynamicQueryConfig;
 }
 
 export interface ImageListingItem {
@@ -516,6 +547,11 @@ export interface ImageListingSectionConfig extends BaseSectionConfig {
   showCtaButton?: boolean;
   ctaText?: string;
   ctaUrl?: string;
+
+  // Dynamic KOSWEB Slug Source
+  sourceMode?: 'auto_slugs' | 'manual';
+  dynamicQuery?: KoswebDynamicQueryConfig;
+  clickAction?: 'lightbox' | 'navigate';
 }
 
 export interface FaqItem {
@@ -559,6 +595,10 @@ export interface FaqSectionConfig extends BaseSectionConfig {
   textBgOverlayOpacity?: number;
   textBgEffect?: HeroTextBgEffect;
   textBgScope?: 'text-card' | 'full-section';
+
+  // Live KOSWEB Slug Sync
+  sourceMode?: 'live_slugs' | 'hybrid' | 'manual';
+  dynamicQuery?: KoswebDynamicQueryConfig;
 }
 
 export type TimerLayoutPreset =
@@ -618,6 +658,10 @@ export interface TimerSectionConfig extends BaseSectionConfig {
   textBgOverlayOpacity?: number;
   textBgEffect?: HeroTextBgEffect;
   textBgScope?: 'text-card' | 'full-section';
+
+  // Live KOSWEB Slug Sync
+  sourceMode?: 'live_slugs' | 'hybrid' | 'manual';
+  dynamicQuery?: KoswebDynamicQueryConfig;
 }
 
 export interface PricingPackageItem {
@@ -826,6 +870,10 @@ export interface LivePostsGridSectionConfig extends BaseSectionConfig {
   textBgOverlayOpacity?: number;
   textBgEffect?: HeroTextBgEffect;
   textBgScope?: 'text-card' | 'full-section';
+
+  // Live KOSWEB Slug Sync
+  sourceMode?: 'live_slugs' | 'hybrid' | 'manual';
+  dynamicQuery?: KoswebDynamicQueryConfig;
 }
 
 export interface LandingFormField {
@@ -935,6 +983,10 @@ export interface ContactSectionConfig extends BaseSectionConfig {
   textBgOverlayOpacity?: number;
   textBgEffect?: HeroTextBgEffect;
   textBgScope?: 'text-card' | 'full-section';
+
+  // Live KOSWEB Slug Sync
+  sourceMode?: 'live_slugs' | 'hybrid' | 'manual';
+  dynamicQuery?: KoswebDynamicQueryConfig;
 }
 
 
@@ -1477,6 +1529,8 @@ export interface DynamicListingSectionConfig extends BaseSectionConfig {
   customImageOverride?: string; // דריסת תמונה מותאמת לאזור או לעמוד
   sectionHeightMode?: 'auto' | 'compact' | 'medium' | 'tall' | 'custom'; // עיצוב גובה הליסטינג
   customSectionHeight?: number; // גובה מותאם אישית בפיקסלים (e.g. 400-1200)
+  selectedCategories?: PageCategory[];
+  visibilityRule?: DynamicSectionVisibilityRule;
 }
 
 export type FutureContentMode = 'prism-bento' | 'kinetic-editorial' | 'floating-islands';
@@ -1629,6 +1683,10 @@ export interface KosvidioGallerySectionConfig extends BaseSectionConfig {
   textBgOverlayOpacity?: number;
   textBgEffect?: HeroTextBgEffect;
   textBgScope?: 'text-card' | 'full-section';
+
+  // Live KOSWEB Slug Sync
+  sourceMode?: 'live_slugs' | 'hybrid' | 'manual';
+  dynamicQuery?: KoswebDynamicQueryConfig;
 }
 
 export type DynamicCategoriesLayoutPreset =
@@ -1692,6 +1750,13 @@ export interface DynamicCategoriesSectionConfig extends BaseSectionConfig {
   bgMediaType?: 'image' | 'video';
   bgMediaOverlayColor?: string;
   bgMediaOverlayOpacity?: number;
+
+  // Dynamic KOSWEB Active Slug Discovery
+  sourceMode?: 'auto_active_slugs' | 'manual';
+  selectedCategories?: PageCategory[];
+  showItemCounts?: boolean;
+  hideEmptyCategories?: boolean;
+  visibilityRule?: DynamicSectionVisibilityRule;
 }
 
 // ============================================================================
@@ -1785,6 +1850,13 @@ export interface EventsListingSectionConfig extends BaseSectionConfig {
   bgMediaType?: 'image' | 'video';
   bgMediaOverlayColor?: string;
   bgMediaOverlayOpacity?: number;
+
+  // Unified Dynamic Query Extensions
+  selectedCategories?: PageCategory[];
+  sortBy?: DynamicFeedSortBy;
+  maxItems?: number;
+  hidePastEvents?: boolean;
+  visibilityRule?: DynamicSectionVisibilityRule;
 }
 
 // ============================================================================
@@ -1865,6 +1937,13 @@ export interface ArticlesListingSectionConfig extends BaseSectionConfig {
   bgMediaType?: 'image' | 'video';
   bgMediaOverlayColor?: string;
   bgMediaOverlayOpacity?: number;
+
+  // Unified Dynamic Query & Layout Extensions
+  selectedCategories?: PageCategory[];
+  visibilityRule?: DynamicSectionVisibilityRule;
+  pinManualItems?: boolean;
+  layoutMode?: 'grid' | 'bento' | 'carousel' | 'list';
+  showMeta?: boolean;
 }
 
 
@@ -2084,4 +2163,32 @@ export interface BusinessCardSectionConfig extends BaseSectionConfig {
   subtitleColor?: string;
   descriptionColor?: string;
   accentColor?: string;
+}
+
+export interface VideoBannerImageItem {
+  id?: string;
+  url: string;
+  title?: string;
+}
+
+export interface VideoBannerSectionConfig extends BaseSectionConfig {
+  type: 'videoBanner';
+  stylePreset?: TenantStylePreset;
+  layout?: TenantStylePreset | 'standard' | 'feminine' | 'masculine' | 'spiritual' | 'sharp' | 'analytical';
+  badge?: string;
+  title?: string;
+  subtitle?: string;
+  videoUrl: string;
+  images: VideoBannerImageItem[];
+  aspectRatio?: '21:9' | '16:9' | '4:3';
+  autoPlaySeconds?: number;
+  overlayOpacity?: number;
+  showTitleOverlay?: boolean;
+  buttonShape?: 'auto' | 'pill' | 'rounded' | 'sharp';
+  ctaButtonText?: string;
+  ctaButtonUrl?: string;
+  titleColor?: string;
+  subtitleColor?: string;
+  accentColor?: string;
+  primaryButtonColor?: string;
 }

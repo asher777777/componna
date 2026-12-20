@@ -3,7 +3,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { TenantAppResolver } from './core/tenant/TenantAppResolver';
 import { TenantScopeProvider } from './core/tenant';
 import { HostCapabilitiesProvider } from './core/bridge/HostCapabilitiesContext';
-import { SystemConnectionProvider } from './core/connection/SystemConnectionContext';
+import { SystemConnectionProvider, useSystemConnection } from './core/connection/SystemConnectionContext';
 import { BrandDnaProvider } from './modules/KosBranding/context/BrandDnaContext';
 import { KosaiProvider } from './modules/KosAi';
 import { SmartFormProvider } from './modules/KosForms';
@@ -22,6 +22,9 @@ const CrmAnalyticsHostBridge = lazy(() =>
 const KosWorkersHostBridge = lazy(() =>
   import('./modules/KosWorkers').then((m) => ({ default: m.KosWorkersHostBridge }))
 );
+const DatabaseConnectorModal = lazy(() =>
+  import('./modules/KosConnector/components/DatabaseConnectorModal').then((m) => ({ default: m.DatabaseConnectorModal }))
+);
 const FloatingKosaiButton = lazy(() =>
   import('./modules/KosAi').then((m) => ({ default: m.FloatingKosaiButton }))
 );
@@ -34,6 +37,16 @@ const KosAccessWidget = lazy(() =>
 const FloatingConciergeWidget = lazy(() =>
   import('./modules/KosLive').then((m) => ({ default: m.FloatingConciergeWidget }))
 );
+
+const GlobalDatabaseConnectorModal: React.FC = () => {
+  const { isConnectorModalOpen } = useSystemConnection();
+  if (!isConnectorModalOpen) return null;
+  return (
+    <Suspense fallback={null}>
+      <DatabaseConnectorModal />
+    </Suspense>
+  );
+};
 
 export const App: React.FC = () => {
   const [mountFloatingWidgets, setMountFloatingWidgets] = useState(false);
@@ -70,6 +83,7 @@ export const App: React.FC = () => {
                         <CrmAnalyticsHostBridge />
                         <KosWorkersHostBridge />
                       </Suspense>
+                      <GlobalDatabaseConnectorModal />
                       {mountFloatingWidgets && (
                         <Suspense fallback={null}>
                           <FloatingKosaiButton />

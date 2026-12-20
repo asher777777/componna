@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.runDailyBillingAndLifecycleCron = exports.chargeKesherAndTopupWallet = exports.meterAndChargeAiAction = exports.purchaseOfficeOrAgent = exports.getTenantOfficeOverview = void 0;
+exports.onboardYonySubdomainTenant = exports.normalizeAndValidateSubdomain = exports.RESERVED_YONY_SUBDOMAINS = exports.runDailyBillingAndLifecycleCron = exports.chargeKesherAndTopupWallet = exports.meterAndChargeAiAction = exports.purchaseOfficeOrAgent = exports.getTenantOfficeOverview = void 0;
 const admin = require("firebase-admin");
 const crypto = require("crypto");
 const pricingCatalog_1 = require("./pricingCatalog");
@@ -27,7 +27,7 @@ function normalizeTelToChatId(phone) {
     return `${intl}@c.us`;
 }
 async function getTenantOfficeOverview(db, tenantId) {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e;
     const cleanTenant = String(tenantId || '').trim().toLowerCase();
     const [tenantSnap, walletSnap, rosterSnap, ledgerSnap, contractsSnap] = await Promise.all([
         db.collection('tenants').doc(cleanTenant).get(),
@@ -57,6 +57,9 @@ async function getTenantOfficeOverview(db, tenantId) {
                 officeRentActive: true,
                 storageQuotaGB: pricingCatalog_1.OFFICE_BASE_RENT.includedStorageGB,
                 storageUsedMB: 0,
+                monthlyPageLimit: (_e = pricingCatalog_1.AGENTS_CATALOG.branding_agent.monthlyPageLimit) !== null && _e !== void 0 ? _e : 5,
+                monthlyPagesUsed: 0,
+                lastPageQuotaMonth: new Date().toISOString().slice(0, 7),
                 hiredAgents: {},
             },
         ledger: ledgerSnap ? ledgerSnap.docs.map((d) => (Object.assign({ id: d.id }, d.data()))) : [],
@@ -148,7 +151,7 @@ async function purchaseOfficeOrAgent(params) {
     const rosterRef = tenantRef.collection('settings').doc('staff_roster');
     const ledgerRef = tenantRef.collection('ledger').doc(`ldg_${nowMs}_${crypto.randomBytes(3).toString('hex')}`);
     const txResult = await db.runTransaction(async (tx) => {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r;
         const [tenantSnap, walletSnap, rosterSnap] = await Promise.all([
             tx.get(tenantRef),
             tx.get(walletRef),
@@ -182,21 +185,21 @@ async function purchaseOfficeOrAgent(params) {
         }
         const nextBalance = Number((currentBalance - effectiveChargeILS).toFixed(2));
         const nextHiredAgents = Object.assign({}, (prevRoster.hiredAgents || {}));
+        const currentQuotaMonth = nowIso.slice(0, 7);
         for (const aid of agentIdsToActivate) {
             const cfg = pricingCatalog_1.AGENTS_CATALOG[aid];
-            nextHiredAgents[aid] = {
-                agentId: aid,
-                titleHe: cfg.titleHe,
-                status: 'active',
-                monthlyPriceILS: cfg.monthlyPriceILS,
-                includedCostBudgetILS: cfg.maxInternalCostILS + (overtimeBonusBudgetILS > 0 ? overtimeBonusBudgetILS : 0),
-                usedCostILS: ((_h = nextHiredAgents[aid]) === null || _h === void 0 ? void 0 : _h.usedCostILS) || 0,
-                workUsedPct: ((_j = nextHiredAgents[aid]) === null || _j === void 0 ? void 0 : _j.workUsedPct) || 0,
-                overtimeEnabled: typeof enableOvertime === 'boolean' ? enableOvertime : ((_l = (_k = nextHiredAgents[aid]) === null || _k === void 0 ? void 0 : _k.overtimeEnabled) !== null && _l !== void 0 ? _l : false),
-                overtimeSpentILS: ((_m = nextHiredAgents[aid]) === null || _m === void 0 ? void 0 : _m.overtimeSpentILS) || 0,
-                hiredAtIso: ((_o = nextHiredAgents[aid]) === null || _o === void 0 ? void 0 : _o.hiredAtIso) || nowIso,
-            };
+            nextHiredAgents[aid] = Object.assign(Object.assign({ agentId: aid, titleHe: cfg.titleHe, status: 'active', monthlyPriceILS: cfg.monthlyPriceILS, includedCostBudgetILS: cfg.maxInternalCostILS + (overtimeBonusBudgetILS > 0 ? overtimeBonusBudgetILS : 0), usedCostILS: ((_h = nextHiredAgents[aid]) === null || _h === void 0 ? void 0 : _h.usedCostILS) || 0, workUsedPct: ((_j = nextHiredAgents[aid]) === null || _j === void 0 ? void 0 : _j.workUsedPct) || 0, overtimeEnabled: typeof enableOvertime === 'boolean' ? enableOvertime : ((_l = (_k = nextHiredAgents[aid]) === null || _k === void 0 ? void 0 : _k.overtimeEnabled) !== null && _l !== void 0 ? _l : false), overtimeSpentILS: ((_m = nextHiredAgents[aid]) === null || _m === void 0 ? void 0 : _m.overtimeSpentILS) || 0 }, (typeof cfg.monthlyPageLimit === 'number' ? { monthlyPageLimit: cfg.monthlyPageLimit } : {})), { hiredAtIso: ((_o = nextHiredAgents[aid]) === null || _o === void 0 ? void 0 : _o.hiredAtIso) || nowIso });
         }
+        const brandingActivated = agentIdsToActivate.includes('branding_agent') || ((_p = nextHiredAgents.branding_agent) === null || _p === void 0 ? void 0 : _p.status) === 'active';
+        const nextMonthlyPageLimit = brandingActivated
+            ? ((_r = (_q = pricingCatalog_1.AGENTS_CATALOG.branding_agent.monthlyPageLimit) !== null && _q !== void 0 ? _q : prevRoster.monthlyPageLimit) !== null && _r !== void 0 ? _r : 5)
+            : prevRoster.monthlyPageLimit;
+        const nextMonthlyPagesUsed = prevRoster.lastPageQuotaMonth === currentQuotaMonth
+            ? Number(prevRoster.monthlyPagesUsed || 0)
+            : 0;
+        const nextLastPageQuotaMonth = brandingActivated
+            ? (prevRoster.lastPageQuotaMonth || currentQuotaMonth)
+            : prevRoster.lastPageQuotaMonth;
         // Distribute overtime pack budget across active agents if applicable
         if (kind === 'overtime_pack' && overtimeBonusBudgetILS > 0) {
             const activeKeys = Object.keys(nextHiredAgents);
@@ -225,14 +228,7 @@ async function purchaseOfficeOrAgent(params) {
             nextBillingAtIso: walletData.nextBillingAtIso || nextBillingAtIso,
             updatedAt: nowIso,
         }, { merge: true });
-        tx.set(rosterRef, {
-            activeBundleId: targetBundleId || prevRoster.activeBundleId || 'custom',
-            officeRentActive: true,
-            storageQuotaGB: Number(prevRoster.storageQuotaGB || pricingCatalog_1.OFFICE_BASE_RENT.includedStorageGB) + storageBonusGB,
-            storageUsedMB: Number(prevRoster.storageUsedMB || 0),
-            hiredAgents: nextHiredAgents,
-            updatedAtIso: nowIso,
-        }, { merge: true });
+        tx.set(rosterRef, Object.assign(Object.assign(Object.assign(Object.assign({ activeBundleId: targetBundleId || prevRoster.activeBundleId || 'custom', officeRentActive: true, storageQuotaGB: Number(prevRoster.storageQuotaGB || pricingCatalog_1.OFFICE_BASE_RENT.includedStorageGB) + storageBonusGB, storageUsedMB: Number(prevRoster.storageUsedMB || 0) }, (typeof nextMonthlyPageLimit === 'number' ? { monthlyPageLimit: nextMonthlyPageLimit } : {})), (brandingActivated ? { monthlyPagesUsed: nextMonthlyPagesUsed } : {})), (nextLastPageQuotaMonth ? { lastPageQuotaMonth: nextLastPageQuotaMonth } : {})), { hiredAgents: nextHiredAgents, updatedAtIso: nowIso }), { merge: true });
         tx.set(tenantRef, {
             coins: nextBalance,
             coinBalance: nextBalance,
@@ -592,14 +588,19 @@ async function runDailyBillingAndLifecycleCron(db) {
                     updatedAt: nowIso,
                 }, { merge: true });
                 await tDoc.ref.set({ coins: nextBalance, coinBalance: nextBalance, updatedAt: nowIso }, { merge: true });
-                // Reset monthly agent work meters
+                // Reset monthly agent work meters & Yony monthly page quota
                 if (roster === null || roster === void 0 ? void 0 : roster.hiredAgents) {
                     const resetAgents = {};
                     for (const [k, v] of Object.entries(roster.hiredAgents)) {
                         if (v)
                             resetAgents[k] = Object.assign(Object.assign({}, v), { usedCostILS: 0, workUsedPct: 0, overtimeSpentILS: 0 });
                     }
-                    await rosterRef.set({ hiredAgents: resetAgents, updatedAtIso: nowIso }, { merge: true });
+                    await rosterRef.set({
+                        hiredAgents: resetAgents,
+                        monthlyPagesUsed: 0,
+                        lastPageQuotaMonth: nowIso.slice(0, 7),
+                        updatedAtIso: nowIso,
+                    }, { merge: true });
                 }
                 await tDoc.ref.collection('ledger').add({
                     type: 'office_rent',
@@ -631,4 +632,184 @@ async function runDailyBillingAndLifecycleCron(db) {
     return { checked, renewed, warned, suspended };
 }
 exports.runDailyBillingAndLifecycleCron = runDailyBillingAndLifecycleCron;
+exports.RESERVED_YONY_SUBDOMAINS = new Set([
+    'www', 'app', 'api', 'admin', 'master', '_master', '_public',
+    'onboarding', 'login', 'kosun', 'mail', 'ftp', 'so',
+    'test', 'dev', 'staging', 'support', 'billing',
+]);
+function normalizeAndValidateSubdomain(rawSubdomain) {
+    const subdomain = String(rawSubdomain || '').trim().toLowerCase();
+    if (!/^[a-z0-9-]{2,32}$/.test(subdomain)) {
+        return {
+            valid: false,
+            subdomain,
+            reason: 'INVALID_SUBDOMAIN: הסאב-דומיין חייב להכיל 2-32 תווים באנגלית קטנה, ספרות או מקף (-).',
+        };
+    }
+    if (exports.RESERVED_YONY_SUBDOMAINS.has(subdomain)) {
+        return {
+            valid: false,
+            subdomain,
+            reason: 'INVALID_SUBDOMAIN: שם זה שמור למערכת ואינו זמין לבחירה.',
+        };
+    }
+    return { valid: true, subdomain };
+}
+exports.normalizeAndValidateSubdomain = normalizeAndValidateSubdomain;
+/**
+ * Onboards a new tenant via `so.kosun.pro` with Yony (branding_agent) active,
+ * a 200 ILS/month launch grant, signed PDF contract, and WhatsApp welcome credentials.
+ */
+async function onboardYonySubdomainTenant(params) {
+    const { db } = params;
+    const subCheck = normalizeAndValidateSubdomain(params.subdomain);
+    if (!subCheck.valid) {
+        throw new Error(subCheck.reason || 'INVALID_SUBDOMAIN: סאב-דומיין לא תקין.');
+    }
+    const subdomain = subCheck.subdomain;
+    const nickname = String(params.nickname || '').trim();
+    const companyName = String(params.companyName || '').trim();
+    const gender = params.gender === 'female' ? 'female' : 'male';
+    const ownerPhone = String(params.ownerPhone || '').trim();
+    const username = String(params.username || '').trim();
+    const password = String(params.password || '').trim();
+    const signatureDataUrl = String(params.signatureDataUrl || '').trim();
+    const existingSiteOrSocialUrl = String(params.existingSiteOrSocialUrl || '').trim();
+    const cardLast4 = String(params.cardLast4 || '').trim();
+    const paymentMethodHe = params.paymentPreference === 'google_pay'
+        ? 'Google Pay'
+        : params.paymentPreference === 'card_scan'
+            ? `סריקת כרטיס${cardLast4 ? ` •••• ${cardLast4}` : ''}`
+            : 'חודש ניסיון חינם (200 ₪ מענק)';
+    if (!nickname || !companyName || !ownerPhone || !username || !password) {
+        throw new Error('INVALID_INPUT: חסרים שדות חובה להקמת המשרד (כינוי, שם עסק, טלפון, שם משתמש או סיסמה).');
+    }
+    if (!signatureDataUrl || !signatureDataUrl.startsWith('data:image/')) {
+        throw new Error('INVALID_INPUT: חסרה חתימה דיגיטלית תקינה.');
+    }
+    const fullDomain = `${subdomain}.kosun.pro`;
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const nextBillingAtIso = new Date(nowMs + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const tenantRef = db.collection('tenants').doc(subdomain);
+    const walletRef = tenantRef.collection('settings').doc('wallet');
+    const rosterRef = tenantRef.collection('settings').doc('staff_roster');
+    await db.runTransaction(async (tx) => {
+        const existingSnap = await tx.get(tenantRef);
+        if (existingSnap.exists) {
+            throw new Error(`SUBDOMAIN_TAKEN: הסאב-דומיין "${subdomain}" כבר תפוס.`);
+        }
+        tx.set(tenantRef, Object.assign(Object.assign({ subdomain,
+            fullDomain, clientName: companyName, companyName,
+            nickname,
+            gender,
+            ownerPhone, adminUsername: username, adminPassword: password }, (existingSiteOrSocialUrl ? { existingSiteOrSocialUrl } : {})), { onboardingMode: 'yony_intro_login', freeGrantMonthlyILS: 200, status: 'active', activeModules: [
+                'KosWorkers',
+                'KosBranding',
+                'KosWebAi',
+                'KosCloudStore',
+                'KosCrm',
+                'KosForms',
+            ], createdAt: nowIso, updatedAt: nowIso }));
+        tx.set(walletRef, {
+            balance: 200,
+            coins: 200,
+            officeStatus: 'active',
+            freeGrantMonthlyILS: 200,
+            allowNegative: false,
+            nextBillingAtIso,
+            updatedAtIso: nowIso,
+        });
+        const brandingCfg = pricingCatalog_1.AGENTS_CATALOG.branding_agent;
+        const initialRoster = {
+            activeBundleId: 'custom',
+            officeRentActive: true,
+            storageQuotaGB: 1,
+            storageUsedMB: 0,
+            monthlyPageLimit: 5,
+            monthlyPagesUsed: 0,
+            lastPageQuotaMonth: nowIso.slice(0, 7),
+            hiredAgents: {
+                branding_agent: {
+                    agentId: 'branding_agent',
+                    titleHe: brandingCfg.titleHe,
+                    status: 'active',
+                    monthlyPriceILS: 199,
+                    includedCostBudgetILS: brandingCfg.maxInternalCostILS,
+                    usedCostILS: 0,
+                    workUsedPct: 0,
+                    overtimeEnabled: false,
+                    overtimeSpentILS: 0,
+                    monthlyPageLimit: 5,
+                    hiredAtIso: nowIso,
+                },
+            },
+            updatedAtIso: nowIso,
+        };
+        tx.set(rosterRef, initialRoster);
+    });
+    const chatId = normalizeTelToChatId(ownerPhone);
+    const purchaseTitleHe = 'חבילת השקה — יוני (מיתוג, אתר ו-KosCloud 1GB) במענק 200 ₪/חודש חינם';
+    const contract = await (0, contractPdfService_1.generateAndDeliverContractPdf)({
+        db,
+        tenantId: subdomain,
+        clientName: `${companyName} (${nickname})`,
+        ownerPhone,
+        fullDomain,
+        purchaseTitleHe,
+        amountILS: 0,
+        paymentMethodHe,
+        purchasedItemsHe: [
+            'סוכן המיתוג והתוכן יוני — פעיל (199 ₪/חודש, מכוסה במענק)',
+            'עד 5 עמודים בחודש + ספר מותג + 1GB אחסון KosCloud',
+            'סאב-דומיין עסקי אישי + מערכת CRM וטפסים',
+        ],
+        highlightsHe: [
+            'מענק חודשי קבוע של 200 ₪/חודש ללא עלות הקמה',
+            'בעלות מלאה על האתר, המותג, הלידים והמסמכים שלך',
+        ],
+        hiredAgentIds: ['branding_agent'],
+        signatureDataUrl,
+        whatsappChatId: chatId,
+        startedAtIso: nowIso,
+        nextBillingAtIso,
+    });
+    let whatsappSent = false;
+    try {
+        const masterKeysSnap = await db.doc('tenants/_master/settings/api_keys').get();
+        const masterKeys = masterKeysSnap.exists ? (masterKeysSnap.data() || {}) : {};
+        const greenId = String(masterKeys.greenApiInstanceId || '').trim();
+        const greenToken = String(masterKeys.greenApiToken || '').trim();
+        if (greenId && greenToken && chatId) {
+            const greeting = gender === 'female'
+                ? `ברוכה הבאה למשרד הדיגיטלי שלך, ${nickname}! 🎉`
+                : `ברוך הבא למשרד הדיגיטלי שלך, ${nickname}! 🎉`;
+            const welcomeLines = [
+                greeting,
+                '',
+                `המשרד החדש של *${companyName}* הוקם בהצלחה ויוני כבר מחכה לך בפנים.`,
+                '',
+                `🌐 *כתובת המשרד שלך:* https://${fullDomain}`,
+                `👤 *שם משתמש:* ${username}`,
+                `🔑 *סיסמה:* ${password}`,
+                '',
+                `📄 *לצפייה בהסכם החתום:* ${contract.pdfUrl}`,
+            ];
+            await (0, whatsappFlyerLanding_1.sendGreenApiText)(greenId, greenToken, chatId, welcomeLines.join('\n'));
+            whatsappSent = true;
+        }
+    }
+    catch (waErr) {
+        console.error('[onboardYonySubdomainTenant] Failed to send welcome WhatsApp:', waErr);
+    }
+    return {
+        success: true,
+        subdomain,
+        fullDomain,
+        contractId: contract.contractId,
+        pdfUrl: contract.pdfUrl,
+        whatsappSent,
+    };
+}
+exports.onboardYonySubdomainTenant = onboardYonySubdomainTenant;
 //# sourceMappingURL=billingGateway.js.map

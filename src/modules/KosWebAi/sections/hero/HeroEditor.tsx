@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { HeroSectionConfig, HeroLayoutPreset, HeroTextBgEffect } from '../../types/sectionConfigs';
 import { PageBuilderColorPicker } from '../../ui/PageBuilderColorPicker';
 import { PageBuilderImageUpload } from '../../ui/PageBuilderImageUpload';
+import { DynamicFeedQueryPanel } from '../../ui/DynamicFeedQueryPanel';
 import { SectionDesignLibraryModal } from '../../components/SectionDesignLibraryModal';
 import { safeJsonStringify } from '../../utils/sanitizeConfig';
 import { useHostCapabilities } from '../../../../core/bridge/HostCapabilitiesContext';
@@ -50,6 +51,7 @@ import {
 import { clsx } from 'clsx';
 
 export type HeroEditorAccordionSection =
+  | 'dynamic_source'
   | 'layouts'
   | 'content'
   | 'buttons'
@@ -724,6 +726,74 @@ export const HeroEditor: React.FC<{
 
       {/* 4. Accordion Tabs - Exact look & behavior of PageSettingsDrawer (SEO Modal) & Contact360Modal */}
       <div className="space-y-2 flex-1 overflow-y-auto no-scrollbar">
+        {/* TAB 0: מקור דינמי מסלגי KOSWEB */}
+        <div
+          className={`w-full flex flex-col rounded-2xl border overflow-hidden transition-all ${
+            isDarkMode ? 'border-white/5 bg-[#141414]' : 'border-slate-200 bg-slate-50/70'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => toggleSection('dynamic_source')}
+            className={`w-full h-10 px-3 flex items-center justify-between font-bold text-xs cursor-pointer transition-all ${
+              isDarkMode ? 'text-white hover:bg-[#1a1a1a]' : 'text-slate-800 hover:bg-slate-100'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <div
+                className={`w-6 h-6 rounded-full flex items-center justify-center ${
+                  isDarkMode ? 'bg-white/5 text-sky-400' : 'bg-white text-sky-600 shadow-sm'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+              </div>
+              <span>מצב דינמי מסלגי KOSWEB (דגל / קרוסלה)</span>
+            </div>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-gray-400 transition-transform duration-200 ${
+                openSection === 'dynamic_source' ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {openSection === 'dynamic_source' && (
+            <div className="p-3 border-t border-white/10 space-y-3 bg-black/20">
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { id: 'brand_static', label: 'מותג קבוע (סטטי)' },
+                  { id: 'featured_slug', label: 'עמוד דגל דינמי' },
+                  { id: 'dynamic_slider', label: 'קרוסלת סלגים חיה' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => updateField('heroSourceMode', m.id as any)}
+                    className={clsx(
+                      'p-2 rounded-xl border text-[11px] transition cursor-pointer text-center',
+                      (formData.heroSourceMode || 'brand_static') === m.id
+                        ? 'border-sky-500 bg-sky-500/20 text-white font-bold'
+                        : 'border-white/10 bg-white/5 text-zinc-400 hover:bg-white/10'
+                    )}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {(formData.heroSourceMode === 'featured_slug' || formData.heroSourceMode === 'dynamic_slider') && (
+                <DynamicFeedQueryPanel
+                  value={formData.dynamicQuery || {}}
+                  onChange={(patch) =>
+                    updateField('dynamicQuery', { ...(formData.dynamicQuery || {}), ...patch })
+                  }
+                  showEventSortOption
+                  showMaxItems={formData.heroSourceMode === 'dynamic_slider'}
+                />
+              )}
+            </div>
+          )}
+        </div>
+
         {/* TAB 1: סגנונות פריסה, גדלי אובייקטים ומיקום תמונות */}
         <div
           className={`w-full flex flex-col rounded-2xl border overflow-hidden transition-all ${

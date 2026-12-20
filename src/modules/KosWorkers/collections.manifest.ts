@@ -16,4 +16,11 @@ export const COLLECTIONS_MANIFEST: ModuleCollectionManifestItem[] = [
     category: 'workers',
     icon: 'MessageSquare',
   },
+  {
+    id: SYSTEM_COLLECTIONS.WORKER_USER_PROFILES,
+    name: 'פרופיל ולמידת משתמש (Worker User Profiles)',
+    description: 'זיכרון אישי, שם ומגדר המשתמש, העדפות תקשורת, דפוסי שימוש ותובנות AI ברמת דייר',
+    category: 'workers',
+    icon: 'Sparkles',
+  },
 ];

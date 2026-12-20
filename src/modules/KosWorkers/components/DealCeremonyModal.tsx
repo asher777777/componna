@@ -43,9 +43,11 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const [paymentMode, setPaymentMode] = useState<'wallet' | 'kesher'>(
-    selection?.kind === 'wallet_topup' ? 'kesher' : 'wallet'
-  );
+  const [ceremonyStep, setCeremonyStep] = useState<1 | 2>(1);
+  const [paymentMode, setPaymentMode] = useState<'wallet' | 'kesher'>(() => {
+    if (selection?.kind === 'wallet_topup') return 'kesher';
+    return currentBalanceILS >= (selection?.amountILS || 0) ? 'wallet' : 'kesher';
+  });
   const [whatsappPhone, setWhatsappPhone] = useState(ownerPhone || '');
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
@@ -89,9 +91,9 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
     const { x, y } = getPoint(e);
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.8;
     ctx.lineCap = 'round';
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = '#d97706';
   };
 
   const moveDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -235,296 +237,310 @@ export const DealCeremonyModal: React.FC<DealCeremonyModalProps> = ({
   };
 
   return (
-    <div dir="rtl" className="fixed inset-0 z-50 bg-slate-950 text-slate-100 overflow-y-auto">
-      <div className="max-w-4xl mx-auto px-5 py-8 space-y-6">
-        {/* Top Bar inside 100% Fullscreen Modal */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-400">
-              <FileText className="w-5 h-5" />
+    <div dir="rtl" className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center">
+      {/* Centered 9:16 Living Office Frame (Matches Office & Action Stages) */}
+      <div className="relative w-full h-full md:w-auto md:h-[96dvh] md:aspect-[9/16] md:rounded-3xl bg-[#060e1a] border border-amber-300/35 shadow-[0_28px_80px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden text-slate-100">
+        {/* Top Obsidian Header */}
+        <div className="shrink-0 px-4 pt-4 pb-3 border-b border-white/10 flex items-center justify-between gap-2 bg-[#071222]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-full bg-amber-400/15 border border-amber-300/40 flex items-center justify-center text-amber-300 shrink-0">
+              <FileText className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-xl font-black text-white">מעמד חתימה והסכם משרד רשמי</h2>
-              <p className="text-xs text-slate-400">
-                {fullDomain} · כל רכישה מתועדת ב-PDF חתום על בלנק KOSUN ונשלחת ישירות לוואטסאפ שלך
-              </p>
+            <div className="min-w-0">
+              <h2 className="text-sm font-black text-white truncate">הצטרפות והסכם משרד</h2>
+              <p className="text-[10px] text-slate-400 truncate">{fullDomain}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
-            title="סגור"
+            className="p-2 rounded-full bg-white/[0.06] hover:bg-white/15 border border-white/15 text-slate-300 hover:text-white transition cursor-pointer shrink-0"
+            title="חזרה למשרד"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {signedContract ? (
-          <div className="rounded-3xl border border-emerald-500/40 bg-emerald-950/20 p-8 text-center space-y-5">
-            <div className="mx-auto w-16 h-16 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-400">
-              <CheckCircle2 className="w-9 h-9" />
-            </div>
-            <div className="space-y-1">
-              {signedContract.isSimulated && (
-                <div className="inline-block px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold mb-2">
-                  מצב טסט — דילוג על חיוב כספי (PDF + וואטסאפ + עדכון משרד פעילים)
-                </div>
-              )}
-              <h3 className="text-2xl font-black text-white">
-                הסכם נחתם והנכס הופעל במשרד שלך
-              </h3>
-              <p className="text-sm text-slate-300">
-                מספר אסמכתא: <span className="font-mono text-emerald-300">{signedContract.contractId}</span>
-                {signedContract.whatsappSent === true
-                  ? ' · העתק ה-PDF החתום נשלח כעת לוואטסאפ שלך ונשמר בקלסר המסמכים של המשרד.'
-                  : signedContract.whatsappError
-                    ? ` · נשמר בקלסר המשרד (וואטסאפ: ${signedContract.whatsappError}).`
-                    : ' · נשמר בקלסר המסמכים של המשרד.'}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              {signedContract.pdfUrl && (
-                <a
-                  href={signedContract.pdfUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm transition"
-                >
-                  <FileText className="w-4 h-4" />
-                  <span>צפייה והורדת ההסכם החתום (PDF)</span>
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setSignedContract(null);
-                  onClose();
-                }}
-                className="px-6 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm transition"
-              >
-                חזרה למשרד
-              </button>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleConfirm} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Right: Summary + Highlights + Charter */}
-            <div className="lg:col-span-6 space-y-4">
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-amber-300">פירוט הנכס הנרכש</span>
-                  <span className="text-xl font-black text-white">₪{effectiveAmount}</span>
-                </div>
-                <h3 className="text-lg font-extrabold text-white">{selection.titleHe}</h3>
-                {selection.kind === 'wallet_topup' && (
-                  <div className="pt-1">
-                    <label className="block text-xs text-slate-400 mb-1">בחר סכום טעינה בשקלים:</label>
-                    <div className="flex gap-2">
-                      {[100, 249, 379, 649].map((amt) => (
-                        <button
-                          key={amt}
-                          type="button"
-                          onClick={() => setTopupAmount(amt)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
-                            topupAmount === amt
-                              ? 'bg-amber-400 text-slate-950 border-amber-400'
-                              : 'bg-slate-950 text-slate-200 border-slate-700'
-                          }`}
-                        >
-                          ₪{amt}
-                        </button>
-                      ))}
-                    </div>
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
+          {signedContract ? (
+            <div className="rounded-2xl border border-emerald-400/40 bg-emerald-950/25 p-5 text-center space-y-4">
+              <div className="mx-auto w-14 h-14 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+              <div className="space-y-1.5">
+                {signedContract.isSimulated && (
+                  <div className="inline-block px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/45 text-amber-200 text-[10px] font-extrabold">
+                    מצב בדיקה — הופעל ללא חיוב
                   </div>
                 )}
-                <ul className="space-y-1.5 text-xs text-slate-300 pt-2 border-t border-slate-800">
-                  {selection.highlightsHe.map((h, i) => (
-                    <li key={i} className="flex items-start gap-2">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                      <span>{h}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2 text-xs text-slate-300">
-                <div className="flex items-center gap-1.5 font-bold text-white">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <span>אמנת שירות, החזר כספי והגשת תלונה</span>
-                </div>
-                <p>
-                  אצלנו אין התחייבות ואין מינוס — בהגעה ל-0 יתרה המשרד מוקפא אוטומטית והנכסים נשמרים. ניתן לבקש החזר על יתרה שלא נוצלה תוך 14 יום (בניכוי 2% עמלת סליקה), או לשלוח "תלונה" בוואטסאפ למענה אנושי מתועד תוך 24 שעות עסקים.
+                <h3 className="text-lg font-black text-white">ההסכם נחתם והעובד פעיל!</h3>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  אסמכתא: <span className="font-mono text-emerald-300">{signedContract.contractId}</span>
+                  {signedContract.whatsappSent === true
+                    ? ' · ה-PDF החתום נשלח לוואטסאפ שלך ונשמר ב-KosCloud.'
+                    : ' · ההסכם נשמר בקלסר המסמכים של המשרד.'}
                 </p>
-                <label className="flex items-center gap-2 pt-1 cursor-pointer text-slate-200 font-semibold">
-                  <input
-                    type="checkbox"
-                    checked={acceptedCharter}
-                    onChange={(e) => setAcceptedCharter(e.target.checked)}
-                    className="accent-emerald-400 w-4 h-4"
-                  />
-                  <span>קראתי ואני מאשר את תנאי השכירות ואמנת השירות</span>
-                </label>
+              </div>
+              <div className="flex flex-col gap-2 pt-1">
+                {signedContract.pdfUrl && (
+                  <a
+                    href={signedContract.pdfUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>צפה בהסכם החתום (PDF)</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSignedContract(null);
+                    setCeremonyStep(1);
+                    onClose();
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs transition cursor-pointer"
+                >
+                  חזרה למשרד
+                </button>
               </div>
             </div>
+          ) : (
+            <form onSubmit={handleConfirm} className="space-y-3.5">
+              {/* Step Indicator */}
+              <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setCeremonyStep(1)}
+                  className={`flex-1 py-1.5 rounded-full border transition cursor-pointer ${
+                    ceremonyStep === 1
+                      ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
+                      : 'bg-white/[0.03] border-white/10 text-slate-400'
+                  }`}
+                >
+                  1. פרטי ההצטרפות ותשלום
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCeremonyStep(2)}
+                  className={`flex-1 py-1.5 rounded-full border transition cursor-pointer ${
+                    ceremonyStep === 2
+                      ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
+                      : 'bg-white/[0.03] border-white/10 text-slate-400'
+                  }`}
+                >
+                  2. חתימה ואישור סופי
+                </button>
+              </div>
 
-            {/* Left: Payment Method + Digital Signature Canvas */}
-            <div className="lg:col-span-6 space-y-4">
-              {selection.kind !== 'wallet_topup' && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMode('wallet')}
-                    className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 ${
-                      paymentMode === 'wallet'
-                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                        : 'bg-slate-900 border-slate-800 text-slate-400'
-                    }`}
-                  >
-                    <Wallet className="w-4 h-4" />
-                    <span>מארנק המשרד (₪{currentBalanceILS})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMode('kesher')}
-                    className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 ${
-                      paymentMode === 'kesher'
-                        ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                        : 'bg-slate-900 border-slate-800 text-slate-400'
-                    }`}
-                  >
-                    <CreditCard className="w-4 h-4" />
-                    <span>סליקת אשראי (קשר)</span>
-                  </button>
-                </div>
-              )}
-
-              {paymentMode === 'wallet' && selection.kind !== 'wallet_topup' && !hasEnoughWallet && (
-                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
-                  יתרת הארנק (₪{currentBalanceILS}) נמוכה ממחיר הרכישה (₪{effectiveAmount}). עבור לטאב "סליקת אשראי (קשר)" כדי לטעון ולהפעיל מיד.
-                </div>
-              )}
-
-              {(paymentMode === 'kesher' || selection.kind === 'wallet_topup') && (
-                <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3">
-                  <div className="text-xs font-bold text-amber-300">סליקה מאובטחת באמצעות קשר</div>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={cardNumber}
-                    onChange={(e) => setCardNumber(e.target.value)}
-                    placeholder="מספר כרטיס אשראי"
-                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white font-mono"
-                    required
-                  />
-                  <div className="grid grid-cols-3 gap-2">
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={cardExpiry}
-                      onChange={(e) => setCardExpiry(e.target.value)}
-                      placeholder="MMYY"
-                      className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white font-mono"
-                      required
-                    />
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={cardCvv}
-                      onChange={(e) => setCardCvv(e.target.value)}
-                      placeholder="CVV"
-                      className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white font-mono"
-                      required
-                    />
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={cardHolderId}
-                      onChange={(e) => setCardHolderId(e.target.value)}
-                      placeholder="ת.ז."
-                      className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white font-mono"
-                      required
-                    />
+              {ceremonyStep === 1 ? (
+                <div className="space-y-3">
+                  {/* Compact Executive Summary Card */}
+                  <div className="rounded-2xl border border-amber-300/30 bg-white/[0.04] p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-amber-300">סיכום הפעלה</span>
+                      <span className="text-lg font-black text-white tabular-nums">₪{effectiveAmount}/ח׳</span>
+                    </div>
+                    <h3 className="text-sm font-extrabold text-white leading-snug">{selection.titleHe}</h3>
+                    {selection.kind === 'wallet_topup' && (
+                      <div className="flex gap-1.5 pt-1">
+                        {[100, 249, 379, 649].map((amt) => (
+                          <button
+                            key={amt}
+                            type="button"
+                            onClick={() => setTopupAmount(amt)}
+                            className={`flex-1 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                              topupAmount === amt
+                                ? 'bg-amber-400 text-slate-950 border-amber-400'
+                                : 'bg-slate-950 text-slate-200 border-white/15'
+                            }`}
+                          >
+                            ₪{amt}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <ul className="space-y-1 text-[11px] text-slate-300 pt-2 border-t border-white/10">
+                      {selection.highlightsHe.slice(0, 3).map((h, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                          <span>{h}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                </div>
-              )}
 
-              {/* Digital Signature Canvas */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white">
-                    <PenTool className="w-3.5 h-3.5 text-amber-400" />
-                    <span>חתימה דיגיטלית להטבעה בחוזה ה-PDF</span>
-                  </span>
+                  {/* Payment Method Pills */}
+                  {selection.kind !== 'wallet_topup' && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMode('wallet')}
+                        className={`py-2 px-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                          paymentMode === 'wallet'
+                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                            : 'bg-white/[0.03] border-white/10 text-slate-400'
+                        }`}
+                      >
+                        <Wallet className="w-3.5 h-3.5" />
+                        <span>ארנק (₪{currentBalanceILS})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMode('kesher')}
+                        className={`py-2 px-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                          paymentMode === 'kesher'
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                            : 'bg-white/[0.03] border-white/10 text-slate-400'
+                        }`}
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        <span>אשראי (קשר)</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {(paymentMode === 'kesher' || selection.kind === 'wallet_topup') && (
+                    <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
+                      <div className="text-[11px] font-bold text-amber-200">פרטי סליקה מאובטחת (קשר)</div>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={cardNumber}
+                        onChange={(e) => setCardNumber(e.target.value)}
+                        placeholder="מספר כרטיס אשראי"
+                        className="w-full rounded-xl bg-slate-950/80 border border-white/15 px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-300"
+                      />
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={cardExpiry}
+                          onChange={(e) => setCardExpiry(e.target.value)}
+                          placeholder="MMYY"
+                          className="rounded-xl bg-slate-950/80 border border-white/15 px-2.5 py-2 text-xs text-white font-mono"
+                        />
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={cardCvv}
+                          onChange={(e) => setCardCvv(e.target.value)}
+                          placeholder="CVV"
+                          className="rounded-xl bg-slate-950/80 border border-white/15 px-2.5 py-2 text-xs text-white font-mono"
+                        />
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={cardHolderId}
+                          onChange={(e) => setCardHolderId(e.target.value)}
+                          placeholder="ת.ז."
+                          className="rounded-xl bg-slate-950/80 border border-white/15 px-2.5 py-2 text-xs text-white font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <button
                     type="button"
-                    onClick={clearSignature}
-                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white"
+                    onClick={() => setCeremonyStep(2)}
+                    className="w-full rounded-xl py-3 px-4 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition cursor-pointer"
                   >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>נקה חתימה</span>
+                    המשך לחתימה דיגיטלית ←
                   </button>
                 </div>
-                <canvas
-                  ref={canvasRef}
-                  width={520}
-                  height={160}
-                  onPointerDown={startDraw}
-                  onPointerMove={moveDraw}
-                  onPointerUp={endDraw}
-                  onPointerLeave={endDraw}
-                  className="w-full h-36 rounded-xl bg-white border-2 border-dashed border-slate-400 touch-none cursor-crosshair"
-                />
-                <p className="text-[11px] text-slate-400">
-                  חתום בעכבר או באצבע — החתימה תוטבע אוטומטית על בלנק KOSUN יחד עם תאריך ושעה מדויקים.
-                </p>
-              </div>
+              ) : (
+                <div className="space-y-3">
+                  {/* Dark Obsidian Signature Pad with Gold Ink (Matches Office Brand) */}
+                  <div className="rounded-2xl border border-white/15 bg-white/[0.03] p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white">
+                        <PenTool className="w-3.5 h-3.5 text-amber-300" />
+                        <span>חתימה על ההסכם</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={clearSignature}
+                        className="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>נקה</span>
+                      </button>
+                    </div>
+                    <canvas
+                      ref={canvasRef}
+                      width={520}
+                      height={160}
+                      onPointerDown={startDraw}
+                      onPointerMove={moveDraw}
+                      onPointerUp={endDraw}
+                      onPointerLeave={endDraw}
+                      className="w-full h-32 rounded-xl bg-[#0a1628] border border-amber-300/40 touch-none cursor-crosshair"
+                    />
+                    <p className="text-[10px] text-slate-400">
+                      חתום באצבע או בעכבר — החתימה תוטבע בזהב על גבי מסמך ה-PDF.
+                    </p>
+                  </div>
 
-              {errorMsg && (
-                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
-                  {errorMsg}
+                  {/* WhatsApp + Charter */}
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
+                    <label className="text-[11px] font-bold text-cyan-200 block">
+                      וואטסאפ לקבלת ההסכם (PDF)
+                    </label>
+                    <input
+                      type="tel"
+                      dir="ltr"
+                      value={whatsappPhone}
+                      onChange={(e) => setWhatsappPhone(e.target.value)}
+                      placeholder="052-0000000"
+                      className="w-full rounded-xl border border-white/15 bg-slate-950/80 px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-400"
+                    />
+                    <label className="flex items-start gap-2 pt-1 cursor-pointer text-[11px] text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={acceptedCharter}
+                        onChange={(e) => setAcceptedCharter(e.target.checked)}
+                        className="accent-amber-400 w-3.5 h-3.5 mt-0.5 shrink-0"
+                      />
+                      <span>
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 inline ml-1" />
+                        מאשר את תנאי השכירות ואמנת השירות (ללא התחייבות וללא מינוס)
+                      </span>
+                    </label>
+                  </div>
+
+                  {errorMsg && (
+                    <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                      {errorMsg}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting || (paymentMode === 'wallet' && selection.kind !== 'wallet_topup' && !hasEnoughWallet)}
+                    className="w-full rounded-xl py-3 px-4 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                    <span>
+                      {submitting
+                        ? 'מפיק הסכם PDF ומפעיל...'
+                        : `חתימה והפעלה במשרד (₪${effectiveAmount})`}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleTestBypass}
+                    disabled={submitting}
+                    className="w-full rounded-xl py-2 px-3 bg-white/[0.04] hover:bg-white/[0.09] border border-white/15 text-slate-300 font-bold text-[11px] transition cursor-pointer disabled:opacity-50"
+                  >
+                    {submitting ? 'מפעיל ושולח מסמך...' : 'הפעלת ניסיון (דילוג על חיוב + שליחת PDF)'}
+                  </button>
                 </div>
               )}
-
-              {/* WhatsApp Target Phone Input */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-1.5">
-                <label className="text-xs font-bold text-cyan-300 block">
-                  מספר וואטסאפ לקבלת ההסכם החתום (PDF)
-                </label>
-                <input
-                  type="tel"
-                  dir="ltr"
-                  value={whatsappPhone}
-                  onChange={(e) => setWhatsappPhone(e.target.value)}
-                  placeholder="למשל: 052-6968008"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-cyan-400"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting || (paymentMode === 'wallet' && selection.kind !== 'wallet_topup' && !hasEnoughWallet)}
-                className="w-full rounded-2xl py-3.5 px-5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm transition disabled:opacity-50 inline-flex items-center justify-center gap-2"
-              >
-                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                <span>
-                  {submitting
-                    ? 'מפיק חוזה PDF חתום ומפעיל נכס...'
-                    : `חתימה ואישור סופי (₪${effectiveAmount})`}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleTestBypass}
-                disabled={submitting}
-                className="w-full rounded-2xl py-2.5 px-4 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200 font-bold text-xs transition cursor-pointer disabled:opacity-50"
-              >
-                {submitting ? 'מפעיל עובד ושולח מסמך לוואטסאפ...' : 'בדיקת טסט — דלג על תשלום (הפעל עובד + שלח PDF בוואטסאפ)'}
-              </button>
-            </div>
-          </form>
-        )}
+            </form>
+          )}
+        </div>
       </div>
     </div>
   );

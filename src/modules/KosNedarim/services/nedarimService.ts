@@ -39,10 +39,26 @@ class NedarimService {
     return explicitTenantId || (typeof window !== 'undefined' ? resolveCurrentTenantId() : ROOT_TENANT_ID) || '_master';
   }
 
+  private async getAuthHeaders(): Promise<Record<string, string>> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    try {
+      const { getAuth } = await import('firebase/auth');
+      const user = getAuth().currentUser;
+      if (user && !user.isAnonymous) {
+        const token = await user.getIdToken();
+        if (token) headers.Authorization = `Bearer ${token}`;
+      }
+    } catch {
+      // Public visitors do not have an admin token
+    }
+    return headers;
+  }
+
   private async callProxy<T = any>(action: string, payload: Record<string, any> = {}, credentials?: Record<string, any>, tenantId?: string): Promise<T> {
+    const headers = await this.getAuthHeaders();
     const res = await fetch(this.getProxyUrl(), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         action,
         tenantId: this.getTenantId(tenantId),

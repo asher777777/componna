@@ -87,6 +87,25 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
     return () => window.removeEventListener('kosun_theme_changed', handleThemeChange);
   }, []);
 
+  // Listen to dock "Add Section" shortcut event (dispatched from KosunUniversalDock)
+  useEffect(() => {
+    const handleOpenAddSection = () => {
+      if (isEditing && onAddSection) {
+        setAddSectionInsertIndex(undefined);
+        setIsAddSectionModalOpen(true);
+      }
+    };
+    window.addEventListener('kosun_open_add_section', handleOpenAddSection);
+    return () => window.removeEventListener('kosun_open_add_section', handleOpenAddSection);
+  }, [isEditing, onAddSection]);
+
+  // Ensure every frontend page always starts at the top on initial load / page change (unless anchored by hash)
+  useEffect(() => {
+    if (!isEditing && typeof window !== 'undefined' && !window.location.hash) {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, [config.pageId, isEditing]);
+
   // Pure KosWorkers Broadcast Mode: hide all PageBuilder sections/chrome and broadcast ONLY the agent/office
   if (globalSettings?.officeBroadcast?.enabled) {
     return (
@@ -664,7 +683,7 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
           if (!reg || !reg.editorComponent) return null;
           const EditorComponent = reg.editorComponent;
 
-          if (sec.type === 'hero' || sec.type === 'richContent' || sec.type === 'faq' || sec.type === 'contact' || sec.type === 'imageListing' || sec.type === 'videoGallery' || sec.type === 'timer' || sec.type === 'livePosts' || sec.type === 'kosvidio' || sec.type === 'mainContent' || sec.type === 'videoEngagement' || sec.type === 'kosvidioGallery' || sec.type === 'statsBento' || sec.type === 'landingSection') {
+          if (sec.type === 'hero' || sec.type === 'richContent' || sec.type === 'faq' || sec.type === 'contact' || sec.type === 'imageListing' || sec.type === 'videoGallery' || sec.type === 'videoBanner' || sec.type === 'timer' || sec.type === 'livePosts' || sec.type === 'kosvidio' || sec.type === 'mainContent' || sec.type === 'videoEngagement' || sec.type === 'kosvidioGallery' || sec.type === 'statsBento' || sec.type === 'landingSection') {
             return (
               <div
                 className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-300 font-sans"
@@ -757,9 +776,18 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
           sectionType={sections[designLibrarySectionId].type}
           currentSectionConfig={sections[designLibrarySectionId]}
           onApplyDesign={(updatedConfig) => {
+            console.log('[SectionDesignLibrary] Applying design to section:', designLibrarySectionId, {
+              stylePreset: updatedConfig?.stylePreset,
+              layout: updatedConfig?.layout,
+            });
             if (onUpdateSection) {
               onUpdateSection(designLibrarySectionId, updatedConfig);
             }
+            if (onSaveSection) {
+              Promise.resolve(onSaveSection(designLibrarySectionId, updatedConfig)).catch(console.warn);
+            }
+            setSavedNotificationSectionId(designLibrarySectionId);
+            setTimeout(() => setSavedNotificationSectionId(null), 2500);
             setDesignLibrarySectionId(null);
           }}
         />
