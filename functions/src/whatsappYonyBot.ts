@@ -3,18 +3,24 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import { resolveSenderTenantScope, sendGreenApiText } from './whatsappFlyerLanding';
 import { handleExecuteWorkerAction } from './workerActionExecutor';
 import {
+  addSectionToPageFromWhatsApp,
   appendItemToSection,
   applyStylePresetFromWhatsApp,
+  buildTenantSiteIndexContext,
+  deleteSectionItemByIndex,
   getWebPageSectionsSummary,
+  listSectionItems,
   listTenantWebPages,
   reorderOrToggleSectionFromWhatsApp,
   restoreLastWebPageSnapshot,
   rewriteSectionTitleWithMinimalTokens,
   updateSectionColorSchemeFromWhatsApp,
   updateSectionImageFromWhatsApp,
+  updateSectionItemByIndex,
   updateSectionLayoutFromWhatsApp,
   updateSectionTextField,
   type WebPageSummary,
+  type WebSectionItemSummary,
   type WebSectionSummary,
   type WebStylePresetKey,
 } from './whatsappYonyWebEditor';
@@ -66,8 +72,24 @@ interface YonyWaSession {
   editSections?: WebSectionSummary[];
   editSectionId?: string;
   editSectionLabel?: string;
-  editInputMode?: 'title' | 'subtitle' | 'ctaText' | 'image' | 'add_item_title' | 'add_item_body' | 'preset_pick' | 'layout_pick' | 'color_pick';
+  editInputMode?:
+    | 'title'
+    | 'subtitle'
+    | 'ctaText'
+    | 'image'
+    | 'add_item_title'
+    | 'add_item_body'
+    | 'edit_item_pick'
+    | 'edit_item_action'
+    | 'edit_item_title'
+    | 'edit_item_body'
+    | 'add_section_pick'
+    | 'preset_pick'
+    | 'layout_pick'
+    | 'color_pick';
   editPendingItemTitle?: string;
+  editItems?: WebSectionItemSummary[];
+  editItemIndex?: number;
   updatedAtMs: number;
 }
 
@@ -294,8 +316,16 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
         return true;
       }
       await saveSession({ stage: 'edit_select_page', editPages: pages });
-      const lines = pages.map((p, i) => `${i + 1}. ${p.title} (/${p.slug})`);
-      await reply(['✏️ *בחר עמוד לעריכת תוכן ועיצוב (שלח מספר):*', ...lines, '9️⃣ חזרה | 0️⃣ סגירה'].join('\n'));
+      const lines = pages.map(
+        (p, i) => `${i + 1}. ${p.title} (/${p.slug})${p.category ? ` [${p.category}]` : ''}`
+      );
+      await reply(
+        [
+          `✏️ *כל הסלאגים והעמודים במשרד (${pages.length}) — שלח מספר או שם סלאג:*`,
+          ...lines,
+          '9️⃣ חזרה | 0️⃣ סגירה',
+        ].join('\n')
+      );
       return true;
     }
     await reply(buildActionsMenuText());
@@ -306,9 +336,19 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
   if (session.stage === 'edit_select_page') {
     const idx = parseInt(cleanText, 10) - 1;
     const pages = session.editPages || [];
-    const chosen = idx >= 0 && idx < pages.length ? pages[idx] : null;
+    const lowerQ = cleanText.toLowerCase().replace(/^\//, '');
+    const chosen =
+      idx >= 0 && idx < pages.length
+        ? pages[idx]
+        : pages.find(
+            (p) =>
+              p.slug.toLowerCase() === lowerQ ||
+              p.id.toLowerCase() === lowerQ ||
+              p.title.toLowerCase().includes(lowerQ) ||
+              p.slug.toLowerCase().includes(lowerQ)
+          ) || null;
     if (!chosen) {
-      await reply('בחר מספר עמוד תקין מהרשימה (או *9* לתפריט הראשי):');
+      await reply('בחר מספר עמוד תקין או הקלד שם/סלאג מהרשימה (או *9* לתפריט הראשי):');
       return true;
     }
     const sections = await getWebPageSectionsSummary(input.db, resolvedTenant, chosen.id);
@@ -327,11 +367,12 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
     );
     await reply(
       [
-        `🧩 *אזורים בעמוד "${chosen.title}"*`,
+        `🧩 *אזורים בעמוד "${chosen.title}" (/${chosen.slug})*`,
         'בחר מספר אזור לעריכה:',
         ...secLines,
-        `${sections.length + 1}. 🎨 החלפת סגנון על העמוד כולו`,
-        `${sections.length + 2}. ↩️ שחזור גרסה קודמת (Undo)`,
+        `${sections.length + 1}. ➕ הוספת אזור חדש לעמוד (שירותים / FAQ / תוכן / המלצות / טופס)`,
+        `${sections.length + 2}. 🎨 החלפת סגנון על העמוד כולו`,
+        `${sections.length + 3}. ↩️ שחזור גרסה קודמת (Undo)`,
       ].join('\n')
     );
     return true;
@@ -344,6 +385,20 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
     const pageId = session.editPageId || 'home';
 
     if (idx === sections.length) {
+      await saveSession({ stage: 'edit_input', editSectionId: 'NEW', editSectionLabel: 'הוספת אזור', editInputMode: 'add_section_pick' });
+      await reply(
+        [
+          '➕ *איזה אזור חדש להוסיף לעמוד?*',
+          '1️⃣ שירותים (רשימת שירותים וכרטיסים)',
+          '2️⃣ שאלות ותשובות (FAQ)',
+          '3️⃣ תוכן ומידע חופשי',
+          '4️⃣ המלצות לקוחות',
+          '5️⃣ טופס השארת פרטים',
+        ].join('\n')
+      );
+      return true;
+    }
+    if (idx === sections.length + 1) {
       await saveSession({ stage: 'edit_input', editSectionId: 'ALL', editSectionLabel: 'העמוד כולו', editInputMode: 'preset_pick' });
       await reply(
         [
@@ -358,7 +413,7 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
       );
       return true;
     }
-    if (idx === sections.length + 1) {
+    if (idx === sections.length + 2) {
       const rest = await restoreLastWebPageSnapshot(input.db, resolvedTenant, pageId);
       await saveSession({ stage: 'actions_menu' });
       await reply(
@@ -403,7 +458,8 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
           '3️⃣ עדכון טקסט כפתור (CTA)',
           '4️⃣ החלפת תמונת רקע/אזור (שליחת תמונה בוואטסאפ)',
           '5️⃣ הוספת פריט חדש (שירות / שאלה ב-FAQ / מאמר)',
-          '6️⃣ שדרוג כותרת בטון המותג (AI קצר)',
+          '6️⃣ צפייה, שינוי או מחיקה של שירות / פריט קיים',
+          '7️⃣ שדרוג כותרת בטון המותג (AI קצר)',
           '9️⃣ חזרה לראשי | 0️⃣ סגירה',
         ].join('\n')
       );
@@ -459,6 +515,17 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
       return true;
     }
     if (cleanText === '6') {
+      const items = await listSectionItems(input.db, resolvedTenant, pageId, sectionId);
+      if (!items.length) {
+        await reply('באזור זה אין פריטים/שירותים ברשימה עדיין. שלח *5* כדי להוסיף פריט חדש!');
+        return true;
+      }
+      await saveSession({ stage: 'edit_input', editInputMode: 'edit_item_pick', editItems: items });
+      const itemLines = items.slice(0, 20).map((it, i) => `${i + 1}. *${it.title}*${it.body ? ` — ${it.body.slice(0, 40)}` : ''}`);
+      await reply(['📋 *פריטים / שירותים באזור זה (שלח מספר לעריכה או מחיקה):*', ...itemLines].join('\n'));
+      return true;
+    }
+    if (cleanText === '7') {
       const rw = await rewriteSectionTitleWithMinimalTokens(input.db, resolvedTenant, pageId, sectionId, input.geminiKey);
       await saveSession({ stage: 'edit_section_mode' });
       await reply(
@@ -468,7 +535,7 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
       );
       return true;
     }
-    await reply('בחר מספר 1–6 (או *9* לתפריט הראשי):');
+    await reply('בחר מספר 1–7 (או *9* לתפריט הראשי):');
     return true;
   }
 
@@ -566,6 +633,86 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
       );
       await saveSession({ stage: 'edit_section_mode', editPendingItemTitle: undefined });
       await reply('✅ הפריט נוסף בהצלחה לאזור בעמוד!\n\n_(שלח *1* לתוכן, *2* לעיצוב, או *9* לראשי)_');
+      return true;
+    }
+    if (mode === 'edit_item_pick') {
+      const items = session.editItems || [];
+      const itemIdx = parseInt(cleanText, 10) - 1;
+      const chosen = itemIdx >= 0 && itemIdx < items.length ? items[itemIdx] : null;
+      if (!chosen) {
+        await reply('בחר מספר פריט תקין מהרשימה:');
+        return true;
+      }
+      await saveSession({ stage: 'edit_input', editInputMode: 'edit_item_action', editItemIndex: chosen.index });
+      await reply(
+        [
+          `✏️ *נבחר: ${chosen.title}*`,
+          '1️⃣ עריכה ושינוי שם ותיאור',
+          '2️⃣ מחיקת הפריט מהרשימה',
+        ].join('\n')
+      );
+      return true;
+    }
+    if (mode === 'edit_item_action') {
+      const itemIdx = session.editItemIndex ?? 0;
+      if (cleanText === '1') {
+        await saveSession({ stage: 'edit_input', editInputMode: 'edit_item_title' });
+        await reply('מה השם / הכותרת החדשה לפריט?');
+        return true;
+      }
+      if (cleanText === '2') {
+        await deleteSectionItemByIndex(input.db, resolvedTenant, pageId, sectionId, itemIdx);
+        await saveSession({ stage: 'edit_section_mode', editItems: undefined, editItemIndex: undefined });
+        await reply('🗑️ הפריט נמחק בהצלחה מהאזור! (נשמר גיבוי לשחזור)\n\n_(שלח *1* לתוכן, *2* לעיצוב, או *9* לראשי)_');
+        return true;
+      }
+      await reply('שלח *1* לעריכה או *2* למחיקה:');
+      return true;
+    }
+    if (mode === 'edit_item_title') {
+      await saveSession({ stage: 'edit_input', editInputMode: 'edit_item_body', editPendingItemTitle: cleanText });
+      await reply('מעולה! מה התיאור / התוכן המעודכן לפריט?');
+      return true;
+    }
+    if (mode === 'edit_item_body') {
+      const itemIdx = session.editItemIndex ?? 0;
+      await updateSectionItemByIndex(
+        input.db,
+        resolvedTenant,
+        pageId,
+        sectionId,
+        itemIdx,
+        session.editPendingItemTitle || 'פריט מעודכן',
+        cleanText
+      );
+      await saveSession({ stage: 'edit_section_mode', editPendingItemTitle: undefined, editItems: undefined, editItemIndex: undefined });
+      await reply('✅ הפריט עודכן ונשמר באתר!\n\n_(שלח *1* לתוכן, *2* לעיצוב, או *9* לראשי)_');
+      return true;
+    }
+    if (mode === 'add_section_pick') {
+      const typeMap: Record<string, 'services' | 'faq' | 'richContent' | 'testimonials' | 'contact'> = {
+        '1': 'services',
+        '2': 'faq',
+        '3': 'richContent',
+        '4': 'testimonials',
+        '5': 'contact',
+      };
+      const secType = typeMap[cleanText];
+      if (!secType) {
+        await reply('בחר מספר 1–5 לסוג האזור שברצונך להוסיף:');
+        return true;
+      }
+      const added = await addSectionToPageFromWhatsApp(input.db, resolvedTenant, pageId, secType);
+      const refreshed = await getWebPageSectionsSummary(input.db, resolvedTenant, pageId);
+      await saveSession({
+        stage: 'edit_section_mode',
+        editSectionId: added.sectionId,
+        editSectionLabel: added.labelHe,
+        editSections: refreshed,
+      });
+      await reply(
+        `✅ האזור *${added.labelHe}* נוסף לעמוד ונבחר אוטומטית לעריכה!\n\n_(שלח *1* לערוך תוכן, *2* לעיצוב, או *9* לראשי)_`
+      );
       return true;
     }
     if (mode === 'preset_pick') {
@@ -821,8 +968,9 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
           `🧩 *אזורים בעמוד "${session.editPageTitle || 'עמוד נחיתה חדש'}"*`,
           'בחר מספר אזור לעריכה:',
           ...secLines,
-          `${sections.length + 1}. 🎨 החלפת סגנון על העמוד כולו`,
-          `${sections.length + 2}. ↩️ שחזור גרסה קודמת (Undo)`,
+          `${sections.length + 1}. ➕ הוספת אזור חדש לעמוד (שירותים / FAQ / תוכן / המלצות / טופס)`,
+          `${sections.length + 2}. 🎨 החלפת סגנון על העמוד כולו`,
+          `${sections.length + 3}. ↩️ שחזור גרסה קודמת (Undo)`,
         ].join('\n')
       );
       return true;
@@ -857,19 +1005,28 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
     kind: 'views' | 'brand_dna' | 'market_research' | 'storage' | 'page_quota'
   ): Promise<string> {
     if (kind === 'views') {
-      const [pagesSnap, lpSnap] = await Promise.all([
-        db.collection('tenants').doc(tenantId).collection('pages').limit(20).get(),
-        db.collection('tenants').doc(tenantId).collection('landing_pages').limit(20).get(),
+      const [kosWebSnap, modPagesSnap, legacyPagesSnap, lpSnap] = await Promise.all([
+        db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').limit(25).get(),
+        db.collection('tenants').doc(tenantId).collection('mod_pages_documents').limit(25).get(),
+        db.collection('tenants').doc(tenantId).collection('pages').limit(25).get(),
+        db.collection('tenants').doc(tenantId).collection('landing_pages').limit(25).get(),
       ]);
+      const seenIds = new Set<string>();
       const rows: Array<{ title: string; views: number }> = [];
-      pagesSnap.forEach((d) => {
-        const data = d.data() || {};
-        rows.push({
-          title: String(data.pageTitle || data.title || d.id),
-          views: Number(data.views || data.viewCount || 0) || 0,
+      for (const snap of [kosWebSnap, modPagesSnap, legacyPagesSnap]) {
+        snap.forEach((d) => {
+          if (seenIds.has(d.id)) return;
+          seenIds.add(d.id);
+          const data = d.data() || {};
+          rows.push({
+            title: String(data.pageTitle || data.title || (d.id === 'home' ? 'עמוד הבית' : d.id)),
+            views: Number(data.views || data.viewCount || 0) || 0,
+          });
         });
-      });
+      }
       lpSnap.forEach((d) => {
+        if (seenIds.has(d.id)) return;
+        seenIds.add(d.id);
         const data = d.data() || {};
         rows.push({
           title: String(data.titleHe || data.title || d.id),
@@ -1044,8 +1201,16 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
           return true;
         }
         await saveSession({ stage: 'edit_select_page', editPages: pages });
-        const lines = pages.map((p, i) => `${i + 1}. ${p.title} (/${p.slug})`);
-        await reply(['✏️ *בחר עמוד לעריכת תוכן ועיצוב (שלח מספר):*', ...lines, '9️⃣ חזרה | 0️⃣ סגירה'].join('\n'));
+        const lines = pages.map(
+          (p, i) => `${i + 1}. ${p.title} (/${p.slug})${p.category ? ` [${p.category}]` : ''}`
+        );
+        await reply(
+          [
+            `✏️ *כל הסלאגים והעמודים במשרד (${pages.length}) — שלח מספר או שם סלאג:*`,
+            ...lines,
+            '9️⃣ חזרה | 0️⃣ סגירה',
+          ].join('\n')
+        );
         return true;
       }
       if (payingIntent.type === 'data') {
@@ -1069,9 +1234,10 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
       return true;
     }
     try {
-      const [modSnap, setSnap] = await Promise.all([
+      const [modSnap, setSnap, siteIndexContext] = await Promise.all([
         input.db.doc(`tenants/${resolvedTenant}/mod_brand_dna/main`).get(),
         input.db.doc(`tenants/${resolvedTenant}/settings/brand_dna`).get(),
+        buildTenantSiteIndexContext(input.db, resolvedTenant),
       ]);
       const dna = (modSnap.exists ? modSnap.data() : setSnap.exists ? setSnap.data() : null) as any;
       const brandLine = dna
@@ -1080,10 +1246,13 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
 
       const genAI = new GoogleGenerativeAI(input.geminiKey);
       const prompt = [
-        'אתה יוני, מעצב קריאייטיב ומנהל מותג ב-KOSUN. ענה קצר, מדויק ויישומי בעברית (עד 5 שורות, בלי להזכיר AI או טוקנים).',
+        'אתה יוני, מעצב קריאייטיב ומנהל מותג ב-KOSUN. ענה קצר, מדויק ויישומי בעברית (עד 6 שורות, בלי להזכיר AI או טוקנים). אם המשתמש רוצה לערוך עמוד או שירות באתר, ציין את שם העמוד והצע לו לשלוח "ערוך אתר".',
         brandLine,
+        siteIndexContext ? `סלאגים ותוכן קיים באתר:\n${siteIndexContext}` : '',
         `שאלה: ${cleanText}`,
-      ].join('\n');
+      ]
+        .filter(Boolean)
+        .join('\n');
 
       let answerText = '';
       for (const modelName of ['gemini-3.8-flash-lite', 'gemini-3.8-flash']) {

@@ -483,6 +483,79 @@ function encodeToWindows1255Url(str) {
     }
     return result;
 }
+function extractKesherDocUrl(obj) {
+    var _a, _b, _c, _d, _e, _f;
+    if (!obj || typeof obj !== 'object')
+        return '';
+    const direct = String(((_c = (_b = (_a = obj === null || obj === void 0 ? void 0 : obj.DocumentsDetails) === null || _a === void 0 ? void 0 : _a.DocumentDetails) === null || _b === void 0 ? void 0 : _b[0]) === null || _c === void 0 ? void 0 : _c.PdfLink) ||
+        ((_f = (_e = (_d = obj === null || obj === void 0 ? void 0 : obj.DocumentsDetails) === null || _d === void 0 ? void 0 : _d.DocumentDetails) === null || _e === void 0 ? void 0 : _e[0]) === null || _f === void 0 ? void 0 : _f.PdfLinkCopy) ||
+        (obj === null || obj === void 0 ? void 0 : obj.CopyDoc) ||
+        (obj === null || obj === void 0 ? void 0 : obj.DocUrl) ||
+        (obj === null || obj === void 0 ? void 0 : obj.Url) ||
+        (obj === null || obj === void 0 ? void 0 : obj.PdfLink) ||
+        (typeof (obj === null || obj === void 0 ? void 0 : obj.Data) === 'string' && obj.Data.startsWith('http') ? obj.Data : '') ||
+        '').trim();
+    return direct;
+}
+async function fetchKesherReceiptDetailsAfterTx(params) {
+    var _a, _b, _c;
+    try {
+        // Give Kesher / EZcount a brief moment to finalize the PDF document link
+        await new Promise((r) => setTimeout(r, 900));
+        const now = new Date();
+        const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+        const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+        const fmt = (d) => `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+        const headers = { 'Content-Type': 'application/json' };
+        if (params.bearerToken)
+            headers.Authorization = `Bearer ${params.bearerToken}`;
+        const resp = await fetch('https://kesherhk.info/ConnectToKesher/ConnectToKesher', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                Json: {
+                    userName: params.userName,
+                    password: params.apiKey,
+                    func: 'GetTrans',
+                    format: 'json',
+                    fromDate: fmt(yesterday),
+                    toDate: fmt(tomorrow),
+                },
+                format: 'json',
+            }),
+        });
+        const txt = await resp.text();
+        if (!txt || txt === 'null')
+            return { docUrl: '', docNumber: '' };
+        const parsed = JSON.parse(txt);
+        const rawTx = (_c = (_b = (_a = parsed === null || parsed === void 0 ? void 0 : parsed.Transaction) !== null && _a !== void 0 ? _a : parsed === null || parsed === void 0 ? void 0 : parsed.Transactions) !== null && _b !== void 0 ? _b : parsed === null || parsed === void 0 ? void 0 : parsed.Data) !== null && _c !== void 0 ? _c : parsed;
+        const list = Array.isArray(rawTx)
+            ? rawTx
+            : rawTx && typeof rawTx === 'object' && (rawTx.DocNumber || rawTx.TransactionId || rawTx.Total || rawTx.Amount)
+                ? [rawTx]
+                : [];
+        const targetAgorot = Math.round(params.amountILS * 100);
+        const match = list.find((tx) => {
+            const txIds = [tx.TransactionId, tx.NumTransaction, tx.DocNumber, tx.ReceiptNumber, tx.Id].map((v) => String(v || '').trim());
+            return params.refId && txIds.includes(params.refId);
+        }) ||
+            list.find((tx) => {
+                const rawTotal = Number(tx.Total || tx.Amount || 0);
+                const sameAmount = rawTotal === targetAgorot || Math.round(rawTotal * 100) === targetAgorot;
+                const txName = `${tx.FirstName || ''} ${tx.LastName || ''}`.trim();
+                const sameName = txName.includes(params.firstName);
+                return sameAmount && sameName;
+            });
+        if (!match)
+            return { docUrl: '', docNumber: '' };
+        const docUrl = extractKesherDocUrl(match);
+        const docNumber = String(match.DocNumber || match.ReceiptNumber || match.TransactionId || match.NumTransaction || '').trim();
+        return { docUrl, docNumber };
+    }
+    catch (_d) {
+        return { docUrl: '', docNumber: '' };
+    }
+}
 async function issueLiveManualReceiptForTenant(params) {
     const keysSnap = await params.db
         .collection('tenants')
@@ -542,11 +615,9 @@ async function issueLiveManualReceiptForTenant(params) {
             const txt = await resp.text();
             const parsed = JSON.parse(txt);
             if ((parsed === null || parsed === void 0 ? void 0 : parsed.Result) === 'OK' || (parsed === null || parsed === void 0 ? void 0 : parsed.Status) === 'OK' || (parsed === null || parsed === void 0 ? void 0 : parsed.ID) || (parsed === null || parsed === void 0 ? void 0 : parsed.AchnasotId)) {
-                return {
-                    issued: true,
-                    provider: 'נדרים פלוס',
-                    refId: String((parsed === null || parsed === void 0 ? void 0 : parsed.ID) || (parsed === null || parsed === void 0 ? void 0 : parsed.AchnasotId) || ''),
-                };
+                const refId = String((parsed === null || parsed === void 0 ? void 0 : parsed.ID) || (parsed === null || parsed === void 0 ? void 0 : parsed.AchnasotId) || '');
+                const docUrl = String((parsed === null || parsed === void 0 ? void 0 : parsed.PdfLink) || (parsed === null || parsed === void 0 ? void 0 : parsed.DocUrl) || (parsed === null || parsed === void 0 ? void 0 : parsed.Url) || '').trim();
+                return Object.assign({ issued: true, provider: 'נדרים פלוס', refId, docNumber: refId }, (docUrl ? { docUrl } : {}));
             }
             return {
                 issued: false,
@@ -642,14 +713,37 @@ async function issueLiveManualReceiptForTenant(params) {
             (data === null || data === void 0 ? void 0 : data.success) === true ||
             (data === null || data === void 0 ? void 0 : data.Status) === '000' ||
             (data === null || data === void 0 ? void 0 : data.TransactionId));
-        const refId = String((data === null || data === void 0 ? void 0 : data.Data) || (data === null || data === void 0 ? void 0 : data.ReceiptNumber) || (data === null || data === void 0 ? void 0 : data.TransactionId) || '');
-        return ok
-            ? { issued: true, provider: 'קשר / איזי קאונט', refId }
-            : {
+        const refId = String((data === null || data === void 0 ? void 0 : data.ReceiptNumber) ||
+            (data === null || data === void 0 ? void 0 : data.DocNumber) ||
+            (data === null || data === void 0 ? void 0 : data.TransactionId) ||
+            (data === null || data === void 0 ? void 0 : data.NumTransaction) ||
+            (typeof (data === null || data === void 0 ? void 0 : data.Data) === 'string' && !data.Data.startsWith('http') ? data.Data : '') ||
+            '').trim();
+        if (!ok) {
+            return {
                 issued: false,
                 provider: 'קשר / איזי קאונט',
-                note: String((data === null || data === void 0 ? void 0 : data.Description) || (data === null || data === void 0 ? void 0 : data.Message) || 'נשמר כטיוטה'),
+                note: String((data === null || data === void 0 ? void 0 : data.Description) || (data === null || data === void 0 ? void 0 : data.Message) || 'קשר לא אישר את הפקת הקבלה'),
             };
+        }
+        let docUrl = extractKesherDocUrl(data);
+        let docNumber = String((data === null || data === void 0 ? void 0 : data.DocNumber) || (data === null || data === void 0 ? void 0 : data.ReceiptNumber) || refId || '').trim();
+        if (!docUrl) {
+            const fetched = await fetchKesherReceiptDetailsAfterTx({
+                userName,
+                apiKey,
+                bearerToken,
+                refId,
+                firstName,
+                lastName,
+                amountILS: params.amountILS,
+            });
+            if (fetched.docUrl)
+                docUrl = fetched.docUrl;
+            if (fetched.docNumber)
+                docNumber = fetched.docNumber;
+        }
+        return Object.assign({ issued: true, provider: 'קשר / איזי קאונט', refId: refId || docNumber, docNumber: docNumber || refId }, (docUrl ? { docUrl } : {}));
     }
     catch (err) {
         return { issued: false, provider: 'קשר', note: (err === null || err === void 0 ? void 0 : err.message) || 'שגיאת רשת מול קשר' };
@@ -1162,18 +1256,7 @@ async function handleWhatsAppSaritBot(input) {
             if (step === 4) {
                 answers.descriptionHe = cleanText;
                 const amountILS = Number(answers.amount || 0);
-                const exec = await (0, workerActionExecutor_1.handleExecuteWorkerAction)(input.db, {
-                    tenantId: resolvedTenant,
-                    workerId: 'sarit_accounting',
-                    actionType: 'receipt_issue',
-                    payload: {
-                        docTypeHe: answers.docTypeHe,
-                        clientNameHe: answers.clientName,
-                        amountILS,
-                        descriptionHe: answers.descriptionHe,
-                        paymentMethodHe: answers.paymentMethodHe,
-                    },
-                });
+                // 1. Send request to Kesher / Nedarim FIRST and wait for confirmation (no dummy KOS receipt!)
                 const liveGateway = await issueLiveManualReceiptForTenant({
                     db: input.db,
                     tenantId: resolvedTenant,
@@ -1187,19 +1270,110 @@ async function handleWhatsAppSaritBot(input) {
                     branchNumber: answers.branchNumber,
                     accountNumber: answers.accountNumber,
                 });
-                if (answers.paymentMethodHe === 'צ׳ק' && answers.checkDepositReminder === 'yes') {
-                    await input.db.collection('tenants').doc(resolvedTenant).collection('check_deposit_reminders').add({
-                        clientName: answers.clientName,
+                if (!liveGateway.issued) {
+                    await saveSession({ stage: 'actions_menu' });
+                    await reply([
+                        `❌ *הפקת הקבלה ב-${liveGateway.provider} לא אושרה*`,
+                        liveGateway.note ? `סיבה: ${liveGateway.note}` : '',
+                        'לא נוצרה קבלה פיקטיבית במערכת.',
+                        '',
+                        '_(חזרנו לתפריט הפעולות — שלח *9* לתפריט ראשי או *0* לסגירה)_',
+                    ]
+                        .filter(Boolean)
+                        .join('\n'));
+                    return true;
+                }
+                const ts = Date.now();
+                const nowIso = new Date().toISOString();
+                const realDocNumber = String(liveGateway.docNumber || liveGateway.refId || ts).trim();
+                const realDocUrl = String(liveGateway.docUrl || '').trim();
+                const docId = `doc_${ts}`;
+                // 2. Save confirmed real receipt to accounting_documents & kesher_transactions
+                const tRef = input.db.collection('tenants').doc(resolvedTenant);
+                await Promise.all([
+                    tRef.collection('accounting_documents').doc(docId).set({
+                        id: docId,
+                        docNumber: realDocNumber,
+                        docTypeHe: answers.docTypeHe || 'קבלה',
+                        clientNameHe: answers.clientName || 'לקוח',
                         contactId: answers.clientId || null,
+                        amountILS,
+                        descriptionHe: answers.descriptionHe || '',
+                        paymentMethodHe: answers.paymentMethodHe || '',
+                        provider: liveGateway.provider,
+                        kesherTransactionId: liveGateway.refId || realDocNumber,
+                        docUrl: realDocUrl,
+                        receiptUrl: realDocUrl,
+                        status: 'issued_live',
+                        createdAtIso: nowIso,
+                        createdByWorkerId: 'sarit_accounting',
+                    }),
+                    tRef.collection('kesher_transactions').doc(`tx_${realDocNumber}_${ts}`).set({
+                        id: `tx_${realDocNumber}_${ts}`,
+                        transactionId: realDocNumber,
+                        date: nowIso,
+                        amount: amountILS,
+                        clientName: answers.clientName || 'לקוח',
+                        contactId: answers.clientId || null,
+                        paymentMethod: answers.paymentMethodHe || '',
+                        documentType: answers.docTypeHe === 'חשבונית מס קבלה' ? '320' : '400',
+                        status: 'Success',
+                        receiptUrl: realDocUrl,
+                        provider: liveGateway.provider,
+                        createdAtIso: nowIso,
+                    }),
+                ]);
+                // 3. Store the original receipt on the Contact Card in CRM
+                let resolvedContactId = answers.clientId || '';
+                if (!resolvedContactId && answers.clientName) {
+                    try {
+                        const cSnap = await tRef.collection('contacts').limit(80).get();
+                        const targetName = answers.clientName.trim().toLowerCase();
+                        const found = cSnap.docs.find((d) => {
+                            const cd = d.data() || {};
+                            const n = String(cd.full_name || cd.name || cd.conta_name || '').trim().toLowerCase();
+                            return n && n === targetName;
+                        });
+                        if (found)
+                            resolvedContactId = found.id;
+                    }
+                    catch (_f) { }
+                }
+                if (resolvedContactId) {
+                    try {
+                        const contactRef = tRef.collection('contacts').doc(resolvedContactId);
+                        const contactSnap = await contactRef.get();
+                        const cData = contactSnap.exists ? contactSnap.data() || {} : {};
+                        const existingPayments = Array.isArray(cData.payments) ? cData.payments : [];
+                        const newPaymentRecord = {
+                            id: `pay_${ts}`,
+                            date: nowIso.slice(0, 10),
+                            amount: amountILS,
+                            paymentType: answers.paymentMethodHe + (answers.checkNumber ? ` (${answers.checkNumber})` : ''),
+                            receiptType: answers.docTypeHe === 'חשבונית מס קבלה' ? '320' : '400',
+                            kesherStatus: 'Success',
+                            receiptLink: realDocUrl,
+                            receiptNumber: realDocNumber,
+                        };
+                        await contactRef.set(Object.assign(Object.assign({ payments: [newPaymentRecord, ...existingPayments], total_spent: (Number(cData.total_spent) || 0) + amountILS, order_count: (Number(cData.order_count) || 0) + 1, last_order_date: nowIso.slice(0, 10), last_receipt_number: realDocNumber }, (realDocUrl ? { last_receipt_url: realDocUrl } : {})), { updatedAtIso: nowIso }), { merge: true });
+                    }
+                    catch (err) {
+                        console.warn('[whatsappSaritBot] Failed to store receipt on contact card:', err);
+                    }
+                }
+                if (answers.paymentMethodHe === 'צ׳ק' && answers.checkDepositReminder === 'yes') {
+                    await tRef.collection('check_deposit_reminders').add({
+                        clientName: answers.clientName,
+                        contactId: resolvedContactId || null,
                         amountILS,
                         checkNumber: answers.checkNumber || '',
                         bankName: answers.bankName || '',
                         branchNumber: answers.branchNumber || '',
                         accountNumber: answers.accountNumber || '',
                         dueDate: answers.checkDueDate || '',
-                        receiptRefId: liveGateway.refId || exec.docNumber || '',
+                        receiptRefId: realDocNumber,
                         status: 'pending',
-                        createdAtIso: new Date().toISOString(),
+                        createdAtIso: nowIso,
                         createdByWorkerId: 'sarit_accounting',
                     });
                 }
@@ -1208,21 +1382,67 @@ async function handleWhatsAppSaritBot(input) {
                     tenantId: resolvedTenant,
                     actionId: 'qa_sarit_receipt_issue',
                     actionTitle: 'הפקת קבלה או חשבונית אוטומטית',
-                    outputSummary: `${answers.docTypeHe} #${exec.docNumber || ''} עבור ${answers.clientName} בסך ₪${amountILS.toLocaleString('he-IL')} (${answers.paymentMethodHe})`,
+                    outputSummary: `${answers.docTypeHe} #${realDocNumber} עבור ${answers.clientName} בסך ₪${amountILS.toLocaleString('he-IL')} (${answers.paymentMethodHe})`,
                     answers,
                 });
-                await saveSession({ stage: 'actions_menu' });
-                await reply([
-                    `✅ *המסמך הופק ונשמר במערכת!*`,
-                    `סוג: ${answers.docTypeHe} ${exec.docNumber ? `#${exec.docNumber}` : ''}`,
+                // 4. Send the original receipt document to the Tenant Manager's WhatsApp
+                let managerChatId = input.targetChatId;
+                try {
+                    const [tDoc, keysDoc] = await Promise.all([
+                        tRef.get(),
+                        tRef.collection('settings').doc('api_keys').get(),
+                    ]);
+                    const tData = tDoc.exists ? tDoc.data() || {} : {};
+                    const kData = keysDoc.exists ? keysDoc.data() || {} : {};
+                    const candidateRaw = tData.ownerPhone ||
+                        tData.whatsapp ||
+                        tData.adminPhone ||
+                        tData.contactPhone ||
+                        (Array.isArray(kData.whatsappAdminPhones) ? kData.whatsappAdminPhones[0] : kData.whatsappAdminPhones) ||
+                        (Array.isArray(kData.adminPhones) ? kData.adminPhones[0] : kData.adminPhones) ||
+                        '';
+                    const digits = String(candidateRaw || '').replace(/\D/g, '');
+                    const normMgr = digits.startsWith('0') ? `972${digits.slice(1)}` : digits;
+                    if (normMgr.length >= 9) {
+                        managerChatId = `${normMgr}@c.us`;
+                    }
+                }
+                catch (_g) { }
+                const docCaption = [
+                    `🧾 *${answers.docTypeHe} מקורית #${realDocNumber}*`,
                     `לקוח: ${answers.clientName}`,
                     `סכום: ₪${amountILS.toLocaleString('he-IL')} (${answers.paymentMethodHe})`,
                     `פירוט: ${answers.descriptionHe}`,
-                    liveGateway.issued
-                        ? `🟢 שודר והופק בזמן אמת ב-*${liveGateway.provider}*${liveGateway.refId ? ` (מזהה: ${liveGateway.refId})` : ''}`
-                        : liveGateway.note
-                            ? `ℹ️ ${liveGateway.note}`
-                            : '',
+                    resolvedContactId ? '📁 נשמר בכרטיס איש הקשר' : '',
+                ]
+                    .filter(Boolean)
+                    .join('\n');
+                let docSentToManager = false;
+                if (realDocUrl) {
+                    try {
+                        await (0, whatsappFlyerLanding_1.sendGreenApiFileByUrl)(input.greenApiInstanceId, input.greenApiToken, managerChatId, realDocUrl, `receipt_${realDocNumber}.pdf`, docCaption);
+                        docSentToManager = true;
+                    }
+                    catch (err) {
+                        console.warn('[whatsappSaritBot] sendGreenApiFileByUrl to manager failed:', err);
+                    }
+                }
+                else if (managerChatId !== input.targetChatId) {
+                    try {
+                        await (0, whatsappFlyerLanding_1.sendGreenApiText)(input.greenApiInstanceId, input.greenApiToken, managerChatId, docCaption);
+                    }
+                    catch (_h) { }
+                }
+                await saveSession({ stage: 'actions_menu' });
+                await reply([
+                    `✅ *המסמך המקורי הופק ואושר ב-${liveGateway.provider}!*`,
+                    `סוג: ${answers.docTypeHe} #${realDocNumber}`,
+                    `לקוח: ${answers.clientName}`,
+                    `סכום: ₪${amountILS.toLocaleString('he-IL')} (${answers.paymentMethodHe})`,
+                    `פירוט: ${answers.descriptionHe}`,
+                    resolvedContactId ? '📁 הקבלה נשמרה בכרטיס איש הקשר' : '',
+                    realDocUrl ? `🔗 *קישור לקבלה המקורית:* ${realDocUrl}` : '',
+                    docSentToManager ? '📲 *המסמך נשלח לוואטסאפ של מנהל הטננט*' : '',
                     answers.checkNumber ? `צ׳ק #${answers.checkNumber} · בנק ${answers.bankName || '—'}` : '',
                     answers.checkDepositReminder === 'yes' ? `🔔 נשמרה תזכורת להפקדת הצ׳ק!` : '',
                     '',
@@ -1371,7 +1591,7 @@ async function handleWhatsAppSaritBot(input) {
                         await (0, whatsappFlyerLanding_1.sendGreenApiText)(input.greenApiInstanceId, input.greenApiToken, `${waDigits}@c.us`, msgForClient);
                         sentDirect = true;
                     }
-                    catch (_f) {
+                    catch (_j) {
                         sentDirect = false;
                     }
                 }

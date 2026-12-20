@@ -13,6 +13,14 @@ export interface WebPageSummary {
   id: string;
   title: string;
   slug: string;
+  category?: string;
+}
+
+export interface WebSectionItemSummary {
+  index: number;
+  id: string;
+  title: string;
+  body: string;
 }
 
 export interface WebSectionSummary {
@@ -53,26 +61,48 @@ const PRESET_COLORS: Record<
   analytical: { primary: '#10b981', secondary: '#06b6d4', bg: '#ecfdf5', text: '#064e3b', radius: 'sm', labelHe: 'אנליטי ומדעי' },
 };
 
+const PAGE_COLLECTIONS = ['kos_web_ai_documents', 'mod_pages_documents', 'pages', 'mod_kos_tube_pages'] as const;
+
+async function resolvePageDocRef(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string
+): Promise<{ docRef: admin.firestore.DocumentReference; snap: admin.firestore.DocumentSnapshot }> {
+  for (const col of PAGE_COLLECTIONS) {
+    const docRef = db.collection('tenants').doc(tenantId).collection(col).doc(pageId);
+    const snap = await docRef.get();
+    if (snap.exists) return { docRef, snap };
+  }
+  const fallbackRef = db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId);
+  const fallbackSnap = await fallbackRef.get();
+  return { docRef: fallbackRef, snap: fallbackSnap };
+}
+
 export async function listTenantWebPages(
   db: admin.firestore.Firestore,
   tenantId: string
 ): Promise<WebPageSummary[]> {
-  const snap = await db
-    .collection('tenants')
-    .doc(tenantId)
-    .collection('kos_web_ai_documents')
-    .limit(15)
-    .get();
+  const snaps = await Promise.all(
+    PAGE_COLLECTIONS.map((col) =>
+      db.collection('tenants').doc(tenantId).collection(col).limit(100).get()
+    )
+  );
 
+  const seenIds = new Set<string>();
   const pages: WebPageSummary[] = [];
-  snap.forEach((d) => {
-    const data = d.data() || {};
-    pages.push({
-      id: d.id,
-      title: String(data.pageTitle || data.title || (d.id === 'home' ? 'עמוד הבית' : d.id)),
-      slug: String(data.slug || d.id),
+  for (const snap of snaps) {
+    snap.forEach((d) => {
+      if (seenIds.has(d.id)) return;
+      seenIds.add(d.id);
+      const data = d.data() || {};
+      pages.push({
+        id: d.id,
+        title: String(data.pageTitle || data.title || (d.id === 'home' ? 'עמוד הבית' : d.id)),
+        slug: String(data.slug || d.id),
+        category: String(data.category || data.pageCategory || '').trim() || undefined,
+      });
     });
-  });
+  }
 
   pages.sort((a, b) => {
     if (a.id === 'home' || a.slug === 'home') return -1;
@@ -80,7 +110,7 @@ export async function listTenantWebPages(
     return a.title.localeCompare(b.title, 'he');
   });
 
-  return pages.slice(0, 9);
+  return pages.slice(0, 40);
 }
 
 export async function getWebPageSectionsSummary(
@@ -88,12 +118,7 @@ export async function getWebPageSectionsSummary(
   tenantId: string,
   pageId: string
 ): Promise<WebSectionSummary[]> {
-  const snap = await db
-    .collection('tenants')
-    .doc(tenantId)
-    .collection('kos_web_ai_documents')
-    .doc(pageId)
-    .get();
+  const { snap } = await resolvePageDocRef(db, tenantId, pageId);
 
   if (!snap.exists) return [];
   const data = snap.data() || {};
@@ -126,8 +151,7 @@ async function mutatePageWithSnapshot(
   labelHe: string,
   mutator: (pageData: Record<string, any>) => Record<string, any>
 ): Promise<{ success: boolean; error?: string }> {
-  const docRef = db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId);
-  const snap = await docRef.get();
+  const { docRef, snap } = await resolvePageDocRef(db, tenantId, pageId);
   if (!snap.exists) {
     return { success: false, error: 'העמוד לא נמצא במערכת.' };
   }
@@ -167,8 +191,7 @@ export async function restoreLastWebPageSnapshot(
   tenantId: string,
   pageId: string
 ): Promise<{ success: boolean; restoredLabel?: string }> {
-  const docRef = db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId);
-  const snap = await docRef.get();
+  const { docRef, snap } = await resolvePageDocRef(db, tenantId, pageId);
   if (!snap.exists) return { success: false };
   const data = snap.data() || {};
   const snapshots: any[] = Array.isArray(data.designSnapshots) ? data.designSnapshots : [];
@@ -394,7 +417,7 @@ export async function rewriteSectionTitleWithMinimalTokens(
   geminiKey: string
 ): Promise<{ success: boolean; newTitle?: string }> {
   if (!geminiKey) return { success: false };
-  const snap = await db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId).get();
+  const { snap } = await resolvePageDocRef(db, tenantId, pageId);
   if (!snap.exists) return { success: false };
   const sec = (snap.data()?.sections || {})[sectionId] || {};
   const currentTitle = String(sec.title || sec.headline || '').trim() || 'שירותי העסק';
@@ -419,4 +442,193 @@ export async function rewriteSectionTitleWithMinimalTokens(
     }
   }
   return { success: false };
+}
+
+export async function listSectionItems(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionId: string
+): Promise<WebSectionItemSummary[]> {
+  const { snap } = await resolvePageDocRef(db, tenantId, pageId);
+  if (!snap.exists) return [];
+  const sec = (snap.data()?.sections || {})[sectionId] || {};
+  const rawList: any[] =
+    sec.type === 'faq'
+      ? Array.isArray(sec.faqs)
+        ? sec.faqs
+        : Array.isArray(sec.items)
+        ? sec.items
+        : []
+      : Array.isArray(sec.items)
+      ? sec.items
+      : [];
+
+  return rawList.map((item, idx) => ({
+    index: idx,
+    id: String(item?.id || `item_${idx}`),
+    title: String(item?.title || item?.question || item?.name || `פריט ${idx + 1}`).trim(),
+    body: String(item?.description || item?.subtitle || item?.answer || item?.price || '').trim(),
+  }));
+}
+
+export async function updateSectionItemByIndex(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionId: string,
+  itemIndex: number,
+  nextTitle: string,
+  nextBody: string
+): Promise<{ success: boolean }> {
+  return mutatePageWithSnapshot(db, tenantId, pageId, `עדכון פריט באזור ${sectionId}`, (page) => {
+    const sec = { ...(page.sections[sectionId] || {}) };
+    if (sec.type === 'faq') {
+      const list = Array.isArray(sec.faqs) ? [...sec.faqs] : Array.isArray(sec.items) ? [...sec.items] : [];
+      if (itemIndex >= 0 && itemIndex < list.length) {
+        list[itemIndex] = { ...list[itemIndex], question: nextTitle, answer: nextBody };
+        sec.faqs = list;
+        if (Array.isArray(sec.items)) sec.items = list;
+      }
+    } else {
+      const list = Array.isArray(sec.items) ? [...sec.items] : [];
+      if (itemIndex >= 0 && itemIndex < list.length) {
+        list[itemIndex] = {
+          ...list[itemIndex],
+          title: nextTitle,
+          description: nextBody,
+          subtitle: nextBody,
+        };
+        sec.items = list;
+      }
+    }
+    page.sections[sectionId] = sec;
+    return page;
+  });
+}
+
+export async function deleteSectionItemByIndex(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionId: string,
+  itemIndex: number
+): Promise<{ success: boolean }> {
+  return mutatePageWithSnapshot(db, tenantId, pageId, `מחיקת פריט באזור ${sectionId}`, (page) => {
+    const sec = { ...(page.sections[sectionId] || {}) };
+    if (sec.type === 'faq') {
+      const list = Array.isArray(sec.faqs) ? [...sec.faqs] : Array.isArray(sec.items) ? [...sec.items] : [];
+      if (itemIndex >= 0 && itemIndex < list.length) {
+        list.splice(itemIndex, 1);
+        sec.faqs = list;
+        if (Array.isArray(sec.items)) sec.items = list;
+      }
+    } else {
+      const list = Array.isArray(sec.items) ? [...sec.items] : [];
+      if (itemIndex >= 0 && itemIndex < list.length) {
+        list.splice(itemIndex, 1);
+        sec.items = list;
+      }
+    }
+    page.sections[sectionId] = sec;
+    return page;
+  });
+}
+
+export async function addSectionToPageFromWhatsApp(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionType: 'services' | 'faq' | 'richContent' | 'testimonials' | 'contact'
+): Promise<{ success: boolean; sectionId: string; labelHe: string }> {
+  const sectionId = `${sectionType}-${Date.now().toString().slice(-5)}`;
+  const defaults: Record<typeof sectionType, Record<string, any>> = {
+    services: {
+      id: sectionId,
+      type: 'services',
+      visible: true,
+      layout: 'grid-3',
+      title: 'השירותים שלנו',
+      subtitle: 'פתרונות מותאמים אישית עבורכם',
+      items: [{ id: `srv_${Date.now()}`, title: 'שירות ראשון', description: 'תיאור השירות' }],
+    },
+    faq: {
+      id: sectionId,
+      type: 'faq',
+      visible: true,
+      title: 'שאלות ותשובות',
+      subtitle: 'תשובות לשאלות נפוצות',
+      items: [{ id: `faq_${Date.now()}`, question: 'איך מתחילים?', answer: 'משאירים פרטים ונחזור אליכם.' }],
+    },
+    richContent: {
+      id: sectionId,
+      type: 'richContent',
+      visible: true,
+      title: 'מידע נוסף',
+      subtitle: 'תוכן מפורט על הפעילות והיתרונות שלנו',
+    },
+    testimonials: {
+      id: sectionId,
+      type: 'testimonials',
+      visible: true,
+      title: 'לקוחות ממליצים',
+      subtitle: 'סיפורי הצלחה אמיתיים',
+      items: [{ id: `test_${Date.now()}`, title: 'לקוח מרוצה', description: 'שירות מקצועי ומדויק!' }],
+    },
+    contact: {
+      id: sectionId,
+      type: 'contact',
+      visible: true,
+      title: 'השאירו פרטים ונחזור אליכם',
+      subtitle: 'נשמח לעמוד לשירותכם',
+      submitButtonText: 'שליחה',
+    },
+  };
+
+  const labelHe = SECTION_TYPE_LABELS_HE[sectionType] || sectionType;
+  const res = await mutatePageWithSnapshot(db, tenantId, pageId, `הוספת אזור ${labelHe}`, (page) => {
+    page.sections[sectionId] = defaults[sectionType];
+    page.sectionOrder = [...page.sectionOrder, sectionId];
+    return page;
+  });
+
+  return { success: res.success, sectionId, labelHe };
+}
+
+export async function buildTenantSiteIndexContext(
+  db: admin.firestore.Firestore,
+  tenantId: string
+): Promise<string> {
+  const snaps = await Promise.all(
+    PAGE_COLLECTIONS.map((col) =>
+      db.collection('tenants').doc(tenantId).collection(col).limit(40).get()
+    )
+  );
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const snap of snaps) {
+    snap.forEach((d) => {
+      if (seen.has(d.id)) return;
+      seen.add(d.id);
+      const data = d.data() || {};
+      const title = String(data.pageTitle || data.title || d.id).trim();
+      const slug = String(data.slug || d.id).trim();
+      const sections = (data.sections || {}) as Record<string, any>;
+      const secSummaries: string[] = [];
+      for (const [sid, sec] of Object.entries(sections)) {
+        if (!sec) continue;
+        const sTitle = String(sec.title || sec.headline || sec.type || sid).trim();
+        const items = Array.isArray(sec.items) ? sec.items : Array.isArray(sec.faqs) ? sec.faqs : [];
+        const itemNames = items
+          .slice(0, 5)
+          .map((it: any) => String(it?.title || it?.question || it?.name || '').trim())
+          .filter(Boolean);
+        secSummaries.push(
+          itemNames.length ? `${sTitle} (${itemNames.join(', ')})` : sTitle
+        );
+      }
+      lines.push(`/${slug} [${title}]: ${secSummaries.slice(0, 4).join(' | ')}`);
+    });
+  }
+  return lines.slice(0, 18).join('\n').slice(0, 1400);
 }

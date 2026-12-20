@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.rewriteSectionTitleWithMinimalTokens = exports.reorderOrToggleSectionFromWhatsApp = exports.updateSectionColorSchemeFromWhatsApp = exports.updateSectionLayoutFromWhatsApp = exports.applyStylePresetFromWhatsApp = exports.appendItemToSection = exports.updateSectionImageFromWhatsApp = exports.updateSectionTextField = exports.restoreLastWebPageSnapshot = exports.getWebPageSectionsSummary = exports.listTenantWebPages = void 0;
+exports.buildTenantSiteIndexContext = exports.addSectionToPageFromWhatsApp = exports.deleteSectionItemByIndex = exports.updateSectionItemByIndex = exports.listSectionItems = exports.rewriteSectionTitleWithMinimalTokens = exports.reorderOrToggleSectionFromWhatsApp = exports.updateSectionColorSchemeFromWhatsApp = exports.updateSectionLayoutFromWhatsApp = exports.applyStylePresetFromWhatsApp = exports.appendItemToSection = exports.updateSectionImageFromWhatsApp = exports.updateSectionTextField = exports.restoreLastWebPageSnapshot = exports.getWebPageSectionsSummary = exports.listTenantWebPages = void 0;
 const generative_ai_1 = require("@google/generative-ai");
 const SECTION_TYPE_LABELS_HE = {
     hero: 'Hero (כותרת ראשית ותמונה)',
@@ -27,22 +27,36 @@ const PRESET_COLORS = {
     sharp: { primary: '#06b6d4', secondary: '#0891b2', bg: '#05070a', text: '#ecfeff', radius: 'none', labelHe: 'חד וטכנולוגי' },
     analytical: { primary: '#10b981', secondary: '#06b6d4', bg: '#ecfdf5', text: '#064e3b', radius: 'sm', labelHe: 'אנליטי ומדעי' },
 };
+const PAGE_COLLECTIONS = ['kos_web_ai_documents', 'mod_pages_documents', 'pages', 'mod_kos_tube_pages'];
+async function resolvePageDocRef(db, tenantId, pageId) {
+    for (const col of PAGE_COLLECTIONS) {
+        const docRef = db.collection('tenants').doc(tenantId).collection(col).doc(pageId);
+        const snap = await docRef.get();
+        if (snap.exists)
+            return { docRef, snap };
+    }
+    const fallbackRef = db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId);
+    const fallbackSnap = await fallbackRef.get();
+    return { docRef: fallbackRef, snap: fallbackSnap };
+}
 async function listTenantWebPages(db, tenantId) {
-    const snap = await db
-        .collection('tenants')
-        .doc(tenantId)
-        .collection('kos_web_ai_documents')
-        .limit(15)
-        .get();
+    const snaps = await Promise.all(PAGE_COLLECTIONS.map((col) => db.collection('tenants').doc(tenantId).collection(col).limit(100).get()));
+    const seenIds = new Set();
     const pages = [];
-    snap.forEach((d) => {
-        const data = d.data() || {};
-        pages.push({
-            id: d.id,
-            title: String(data.pageTitle || data.title || (d.id === 'home' ? 'עמוד הבית' : d.id)),
-            slug: String(data.slug || d.id),
+    for (const snap of snaps) {
+        snap.forEach((d) => {
+            if (seenIds.has(d.id))
+                return;
+            seenIds.add(d.id);
+            const data = d.data() || {};
+            pages.push({
+                id: d.id,
+                title: String(data.pageTitle || data.title || (d.id === 'home' ? 'עמוד הבית' : d.id)),
+                slug: String(data.slug || d.id),
+                category: String(data.category || data.pageCategory || '').trim() || undefined,
+            });
         });
-    });
+    }
     pages.sort((a, b) => {
         if (a.id === 'home' || a.slug === 'home')
             return -1;
@@ -50,16 +64,11 @@ async function listTenantWebPages(db, tenantId) {
             return 1;
         return a.title.localeCompare(b.title, 'he');
     });
-    return pages.slice(0, 9);
+    return pages.slice(0, 40);
 }
 exports.listTenantWebPages = listTenantWebPages;
 async function getWebPageSectionsSummary(db, tenantId, pageId) {
-    const snap = await db
-        .collection('tenants')
-        .doc(tenantId)
-        .collection('kos_web_ai_documents')
-        .doc(pageId)
-        .get();
+    const { snap } = await resolvePageDocRef(db, tenantId, pageId);
     if (!snap.exists)
         return [];
     const data = snap.data() || {};
@@ -85,8 +94,7 @@ async function getWebPageSectionsSummary(db, tenantId, pageId) {
 }
 exports.getWebPageSectionsSummary = getWebPageSectionsSummary;
 async function mutatePageWithSnapshot(db, tenantId, pageId, labelHe, mutator) {
-    const docRef = db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId);
-    const snap = await docRef.get();
+    const { docRef, snap } = await resolvePageDocRef(db, tenantId, pageId);
     if (!snap.exists) {
         return { success: false, error: 'העמוד לא נמצא במערכת.' };
     }
@@ -105,8 +113,7 @@ async function mutatePageWithSnapshot(db, tenantId, pageId, labelHe, mutator) {
     return { success: true };
 }
 async function restoreLastWebPageSnapshot(db, tenantId, pageId) {
-    const docRef = db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId);
-    const snap = await docRef.get();
+    const { docRef, snap } = await resolvePageDocRef(db, tenantId, pageId);
     if (!snap.exists)
         return { success: false };
     const data = snap.data() || {};
@@ -276,7 +283,7 @@ async function rewriteSectionTitleWithMinimalTokens(db, tenantId, pageId, sectio
     var _a;
     if (!geminiKey)
         return { success: false };
-    const snap = await db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId).get();
+    const { snap } = await resolvePageDocRef(db, tenantId, pageId);
     if (!snap.exists)
         return { success: false };
     const sec = (((_a = snap.data()) === null || _a === void 0 ? void 0 : _a.sections) || {})[sectionId] || {};
@@ -302,4 +309,159 @@ async function rewriteSectionTitleWithMinimalTokens(db, tenantId, pageId, sectio
     return { success: false };
 }
 exports.rewriteSectionTitleWithMinimalTokens = rewriteSectionTitleWithMinimalTokens;
+async function listSectionItems(db, tenantId, pageId, sectionId) {
+    var _a;
+    const { snap } = await resolvePageDocRef(db, tenantId, pageId);
+    if (!snap.exists)
+        return [];
+    const sec = (((_a = snap.data()) === null || _a === void 0 ? void 0 : _a.sections) || {})[sectionId] || {};
+    const rawList = sec.type === 'faq'
+        ? Array.isArray(sec.faqs)
+            ? sec.faqs
+            : Array.isArray(sec.items)
+                ? sec.items
+                : []
+        : Array.isArray(sec.items)
+            ? sec.items
+            : [];
+    return rawList.map((item, idx) => ({
+        index: idx,
+        id: String((item === null || item === void 0 ? void 0 : item.id) || `item_${idx}`),
+        title: String((item === null || item === void 0 ? void 0 : item.title) || (item === null || item === void 0 ? void 0 : item.question) || (item === null || item === void 0 ? void 0 : item.name) || `פריט ${idx + 1}`).trim(),
+        body: String((item === null || item === void 0 ? void 0 : item.description) || (item === null || item === void 0 ? void 0 : item.subtitle) || (item === null || item === void 0 ? void 0 : item.answer) || (item === null || item === void 0 ? void 0 : item.price) || '').trim(),
+    }));
+}
+exports.listSectionItems = listSectionItems;
+async function updateSectionItemByIndex(db, tenantId, pageId, sectionId, itemIndex, nextTitle, nextBody) {
+    return mutatePageWithSnapshot(db, tenantId, pageId, `עדכון פריט באזור ${sectionId}`, (page) => {
+        const sec = Object.assign({}, (page.sections[sectionId] || {}));
+        if (sec.type === 'faq') {
+            const list = Array.isArray(sec.faqs) ? [...sec.faqs] : Array.isArray(sec.items) ? [...sec.items] : [];
+            if (itemIndex >= 0 && itemIndex < list.length) {
+                list[itemIndex] = Object.assign(Object.assign({}, list[itemIndex]), { question: nextTitle, answer: nextBody });
+                sec.faqs = list;
+                if (Array.isArray(sec.items))
+                    sec.items = list;
+            }
+        }
+        else {
+            const list = Array.isArray(sec.items) ? [...sec.items] : [];
+            if (itemIndex >= 0 && itemIndex < list.length) {
+                list[itemIndex] = Object.assign(Object.assign({}, list[itemIndex]), { title: nextTitle, description: nextBody, subtitle: nextBody });
+                sec.items = list;
+            }
+        }
+        page.sections[sectionId] = sec;
+        return page;
+    });
+}
+exports.updateSectionItemByIndex = updateSectionItemByIndex;
+async function deleteSectionItemByIndex(db, tenantId, pageId, sectionId, itemIndex) {
+    return mutatePageWithSnapshot(db, tenantId, pageId, `מחיקת פריט באזור ${sectionId}`, (page) => {
+        const sec = Object.assign({}, (page.sections[sectionId] || {}));
+        if (sec.type === 'faq') {
+            const list = Array.isArray(sec.faqs) ? [...sec.faqs] : Array.isArray(sec.items) ? [...sec.items] : [];
+            if (itemIndex >= 0 && itemIndex < list.length) {
+                list.splice(itemIndex, 1);
+                sec.faqs = list;
+                if (Array.isArray(sec.items))
+                    sec.items = list;
+            }
+        }
+        else {
+            const list = Array.isArray(sec.items) ? [...sec.items] : [];
+            if (itemIndex >= 0 && itemIndex < list.length) {
+                list.splice(itemIndex, 1);
+                sec.items = list;
+            }
+        }
+        page.sections[sectionId] = sec;
+        return page;
+    });
+}
+exports.deleteSectionItemByIndex = deleteSectionItemByIndex;
+async function addSectionToPageFromWhatsApp(db, tenantId, pageId, sectionType) {
+    const sectionId = `${sectionType}-${Date.now().toString().slice(-5)}`;
+    const defaults = {
+        services: {
+            id: sectionId,
+            type: 'services',
+            visible: true,
+            layout: 'grid-3',
+            title: 'השירותים שלנו',
+            subtitle: 'פתרונות מותאמים אישית עבורכם',
+            items: [{ id: `srv_${Date.now()}`, title: 'שירות ראשון', description: 'תיאור השירות' }],
+        },
+        faq: {
+            id: sectionId,
+            type: 'faq',
+            visible: true,
+            title: 'שאלות ותשובות',
+            subtitle: 'תשובות לשאלות נפוצות',
+            items: [{ id: `faq_${Date.now()}`, question: 'איך מתחילים?', answer: 'משאירים פרטים ונחזור אליכם.' }],
+        },
+        richContent: {
+            id: sectionId,
+            type: 'richContent',
+            visible: true,
+            title: 'מידע נוסף',
+            subtitle: 'תוכן מפורט על הפעילות והיתרונות שלנו',
+        },
+        testimonials: {
+            id: sectionId,
+            type: 'testimonials',
+            visible: true,
+            title: 'לקוחות ממליצים',
+            subtitle: 'סיפורי הצלחה אמיתיים',
+            items: [{ id: `test_${Date.now()}`, title: 'לקוח מרוצה', description: 'שירות מקצועי ומדויק!' }],
+        },
+        contact: {
+            id: sectionId,
+            type: 'contact',
+            visible: true,
+            title: 'השאירו פרטים ונחזור אליכם',
+            subtitle: 'נשמח לעמוד לשירותכם',
+            submitButtonText: 'שליחה',
+        },
+    };
+    const labelHe = SECTION_TYPE_LABELS_HE[sectionType] || sectionType;
+    const res = await mutatePageWithSnapshot(db, tenantId, pageId, `הוספת אזור ${labelHe}`, (page) => {
+        page.sections[sectionId] = defaults[sectionType];
+        page.sectionOrder = [...page.sectionOrder, sectionId];
+        return page;
+    });
+    return { success: res.success, sectionId, labelHe };
+}
+exports.addSectionToPageFromWhatsApp = addSectionToPageFromWhatsApp;
+async function buildTenantSiteIndexContext(db, tenantId) {
+    const snaps = await Promise.all(PAGE_COLLECTIONS.map((col) => db.collection('tenants').doc(tenantId).collection(col).limit(40).get()));
+    const seen = new Set();
+    const lines = [];
+    for (const snap of snaps) {
+        snap.forEach((d) => {
+            if (seen.has(d.id))
+                return;
+            seen.add(d.id);
+            const data = d.data() || {};
+            const title = String(data.pageTitle || data.title || d.id).trim();
+            const slug = String(data.slug || d.id).trim();
+            const sections = (data.sections || {});
+            const secSummaries = [];
+            for (const [sid, sec] of Object.entries(sections)) {
+                if (!sec)
+                    continue;
+                const sTitle = String(sec.title || sec.headline || sec.type || sid).trim();
+                const items = Array.isArray(sec.items) ? sec.items : Array.isArray(sec.faqs) ? sec.faqs : [];
+                const itemNames = items
+                    .slice(0, 5)
+                    .map((it) => String((it === null || it === void 0 ? void 0 : it.title) || (it === null || it === void 0 ? void 0 : it.question) || (it === null || it === void 0 ? void 0 : it.name) || '').trim())
+                    .filter(Boolean);
+                secSummaries.push(itemNames.length ? `${sTitle} (${itemNames.join(', ')})` : sTitle);
+            }
+            lines.push(`/${slug} [${title}]: ${secSummaries.slice(0, 4).join(' | ')}`);
+        });
+    }
+    return lines.slice(0, 18).join('\n').slice(0, 1400);
+}
+exports.buildTenantSiteIndexContext = buildTenantSiteIndexContext;
 //# sourceMappingURL=whatsappYonyWebEditor.js.map

@@ -514,6 +514,12 @@ export async function fetchTenantWorkerAnalyticsCards(params: {
     ? [
         ...accountingDocs.slice(0, 10).map((d) => {
           const data = d.data();
+          const url =
+            typeof data?.docUrl === 'string' && data.docUrl
+              ? data.docUrl
+              : typeof data?.receiptUrl === 'string' && data.receiptUrl
+                ? data.receiptUrl
+                : undefined;
           return {
             id: `acct_${d.id}`,
             actionId: 'qa_sarit_receipt_issue',
@@ -521,6 +527,7 @@ export async function fetchTenantWorkerAnalyticsCards(params: {
             metaHe: `₪${Number(data?.amountILS || 0).toLocaleString('he-IL')} · ${String(data?.paymentMethodHe || '')} · ${String(data?.descriptionHe || '')}`,
             badgeHe: 'הושלם · פתח',
             progressPct: 100,
+            ...(url ? { url } : {}),
           };
         }),
         ...paymentRequestDocs.slice(0, 10).map((d) => {
