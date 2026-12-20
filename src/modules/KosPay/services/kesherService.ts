@@ -463,8 +463,6 @@ export class KesherService {
           Total: Math.round(Number(req.amount) * 100), // באגורות
           Branch: req.branchNumber || '',
           Account: req.accountNumber || '',
-          Address: '',
-          Comment1: req.details || req.purpose || '',
           Currency: 1, // ILS
           LastName: lastName,
           FirstName: firstName,

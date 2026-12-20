@@ -14,6 +14,7 @@ import {
   fetchKoswebDynamicFeed,
   shouldHideEmptySection,
 } from '../../services/koswebDynamicFeedService';
+import { resolveSectionTheme } from '../../styles';
 import {
   Mic,
   Heart,
@@ -100,6 +101,8 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
     showItemCounts = true,
     hideEmptyCategories = true,
     visibilityRule = 'always',
+    displayMode = 'arch-grid',
+    maxColumns = 4,
   } = config;
 
   const isAutoSlugMode =
@@ -193,7 +196,33 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
     return null;
   }
 
-  const activeAccentColor = accentColor || brandDna?.designTokens?.primaryColor || '#0ea5e9';
+  const { tokens, resolvedColors } = resolveSectionTheme(
+    { layout, backgroundColor, titleColor, accentColor },
+    brandDna
+  );
+  const activeAccentColor = resolvedColors.accentColor || accentColor || brandDna?.designTokens?.primaryColor || '#0ea5e9';
+  const isDarkPreset = layout === 'masculine' || layout === 'sharp' || layout === 'analytical';
+
+  const getSmartGridClass = () => {
+    const count = effectiveCategories.length;
+    if (displayMode === 'pill-strip') {
+      return 'flex flex-wrap items-center justify-center gap-3 pt-2';
+    }
+    if (count === 1) return 'grid grid-cols-1 max-w-md mx-auto gap-5 pt-2';
+    if (count === 2) return 'grid grid-cols-1 sm:grid-cols-2 max-w-3xl mx-auto gap-5 pt-2';
+    if (count === 3) return 'grid grid-cols-1 sm:grid-cols-3 max-w-5xl mx-auto gap-5 pt-2';
+    if (displayMode === 'compact-tiles') {
+      return maxColumns === 6
+        ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 pt-2'
+        : maxColumns === 5
+        ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 pt-2'
+        : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 pt-2';
+    }
+    if (maxColumns === 3) return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 pt-2';
+    if (maxColumns === 5) return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 pt-2';
+    if (maxColumns === 6) return 'grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-4 pt-2';
+    return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 pt-2';
+  };
 
   // 6 Visual Styles Presets
   const getLayoutClasses = (preset: DynamicCategoriesLayoutPreset) => {
@@ -304,8 +333,11 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
     <section
       id={anchorId}
       dir="rtl"
-      className="relative py-16 md:py-24 px-4 sm:px-6 lg:px-8 overflow-hidden font-sans transition-colors duration-300"
-      style={{ backgroundColor }}
+      className={clsx(
+        'relative py-10 md:py-16 px-4 sm:px-6 lg:px-8 overflow-hidden font-sans transition-colors duration-300',
+        tokens.sectionClass
+      )}
+      style={{ backgroundColor: resolvedColors.backgroundColor }}
     >
       {/* Background Cloud Media Support */}
       {bgMediaUrl && (
@@ -336,7 +368,7 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto space-y-10">
+      <div className="max-w-7xl mx-auto space-y-6">
         {/* Section Header */}
         <div className={clsx('space-y-3 max-w-3xl mx-auto', titleAlignMap[titleAlignment] || 'text-center')}>
           {badge && (
@@ -383,18 +415,71 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
           )}
         </div>
 
-        {/* Dynamic Category Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-4">
+        {/* Dynamic Category Cards Grid (Smart Centering + High Density) */}
+        <div className={getSmartGridClass()}>
           {effectiveCategories.map((cat, idx) => {
             const IconComponent = cat.iconName && ICON_LOOKUP[cat.iconName] ? ICON_LOOKUP[cat.iconName] : BookOpen;
+
+            if (displayMode === 'pill-strip') {
+              return (
+                <a
+                  key={cat.id || idx}
+                  href={cat.linkUrl || '#'}
+                  className={clsx(
+                    'group inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full border transition-all duration-200 hover:-translate-y-0.5 shadow-sm hover:shadow-md cursor-pointer',
+                    styleTheme.cardBg,
+                    styleTheme.hoverBorder
+                  )}
+                  style={borderColor ? { borderColor } : undefined}
+                >
+                  <span
+                    className={clsx(
+                      'w-8 h-8 rounded-full flex items-center justify-center shrink-0',
+                      styleTheme.iconWrapper
+                    )}
+                  >
+                    {cat.iconUrl ? (
+                      <img src={cat.iconUrl} alt={cat.title} className="w-4 h-4 object-contain" />
+                    ) : (
+                      <IconComponent className="w-4 h-4" />
+                    )}
+                  </span>
+                  <span
+                    className={clsx(
+                      'text-sm font-bold',
+                      !cardTitleColor && (isDarkPreset ? 'text-white' : 'text-slate-900 dark:text-white')
+                    )}
+                    style={cardTitleColor ? { color: cardTitleColor } : undefined}
+                  >
+                    {cat.title}
+                  </span>
+                  {showItemCounts && typeof cat.itemCount === 'number' && (
+                    <span
+                      className="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                      style={{
+                        backgroundColor: `${activeAccentColor}18`,
+                        color: activeAccentColor,
+                      }}
+                    >
+                      {cat.itemCount}
+                    </span>
+                  )}
+                </a>
+              );
+            }
+
+            const isCompact = displayMode === 'compact-tiles';
+            const isBentoLead = displayMode === 'bento-hub' && idx === 0 && effectiveCategories.length >= 4;
 
             return (
               <a
                 key={cat.id || idx}
                 href={cat.linkUrl || '#'}
                 className={clsx(
-                  'group relative flex flex-col items-center text-center p-8 transition-all duration-300 cursor-pointer',
-                  styleTheme.cardShape,
+                  'group relative flex flex-col items-center text-center transition-all duration-300 cursor-pointer hover:-translate-y-1',
+                  isCompact ? 'p-4 md:p-5 rounded-2xl border' : 'p-5 md:p-6',
+                  isBentoLead && 'sm:col-span-2',
+                  !isCompact && styleTheme.cardShape,
                   styleTheme.cardBg,
                   styleTheme.hoverBorder
                 )}
@@ -403,7 +488,8 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
                 {/* Moving Animated Icon */}
                 <div
                   className={clsx(
-                    'w-16 h-16 rounded-full flex items-center justify-center mb-6 shadow-sm transition-transform duration-300',
+                    'rounded-full flex items-center justify-center shadow-sm transition-transform duration-300',
+                    isCompact ? 'w-11 h-11 mb-3' : 'w-14 h-14 mb-4',
                     styleTheme.iconWrapper,
                     motionClass
                   )}
@@ -415,20 +501,20 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
                     <img
                       src={cat.iconUrl}
                       alt={cat.title}
-                      className="w-8 h-8 object-contain"
+                      className={isCompact ? 'w-5 h-5 object-contain' : 'w-7 h-7 object-contain'}
                     />
                   ) : (
-                    <IconComponent className="w-8 h-8 stroke-[1.75]" />
+                    <IconComponent className={isCompact ? 'w-5 h-5 stroke-[1.75]' : 'w-7 h-7 stroke-[1.75]'} />
                   )}
                 </div>
 
                 {/* Card Title */}
                 <h3
                   className={clsx(
-                    'leading-tight mb-2 tracking-tight group-hover:text-primary transition-colors',
-                    cardTitleSizeMap[cardTitleFontSize] || 'text-xl',
+                    'leading-tight mb-1.5 tracking-tight group-hover:text-primary transition-colors',
+                    isCompact ? 'text-sm md:text-base' : cardTitleSizeMap[cardTitleFontSize] || 'text-xl',
                     cardTitleFontWeight === 'bold' ? 'font-bold' : 'font-semibold',
-                    !cardTitleColor && 'text-slate-900 dark:text-white'
+                    !cardTitleColor && (isDarkPreset ? 'text-white' : 'text-slate-900 dark:text-white')
                   )}
                   style={cardTitleColor ? { color: cardTitleColor } : undefined}
                 >
@@ -436,12 +522,12 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
                 </h3>
 
                 {/* Card Subtitle */}
-                {cat.subtitle && (
+                {cat.subtitle && !isCompact && (
                   <p
                     className={clsx(
-                      'leading-relaxed font-normal',
+                      'leading-relaxed font-normal line-clamp-2',
                       cardSubtitleFontSize === 'xs' ? 'text-xs' : 'text-sm',
-                      !cardSubtitleColor && 'text-slate-600 dark:text-slate-400'
+                      !cardSubtitleColor && (isDarkPreset ? 'text-slate-300' : 'text-slate-600 dark:text-slate-400')
                     )}
                     style={cardSubtitleColor ? { color: cardSubtitleColor } : undefined}
                   >
@@ -452,7 +538,7 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
                 {/* Subtle Hover Action Arrow + Live Slug Item Count */}
                 {showItemCounts && typeof cat.itemCount === 'number' && (
                   <span
-                    className="mt-3 px-2.5 py-0.5 rounded-full text-[11px] font-bold border"
+                    className="mt-2.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border"
                     style={{
                       borderColor: `${activeAccentColor}35`,
                       backgroundColor: `${activeAccentColor}12`,
@@ -462,13 +548,15 @@ export const DynamicCategoriesSection: React.FC<{ config: DynamicCategoriesSecti
                     {cat.itemCount} פריטים פעילים
                   </span>
                 )}
-                <div
-                  className="mt-3 opacity-0 group-hover:opacity-100 transition-opacity duration-300 text-xs font-semibold flex items-center gap-1"
-                  style={{ color: activeAccentColor }}
-                >
-                  <span>גלה עוד</span>
-                  <ArrowLeft className="w-3.5 h-3.5 transform group-hover:-translate-x-1 transition-transform" />
-                </div>
+                {!isCompact && (
+                  <div
+                    className="mt-2.5 opacity-0 group-hover:opacity-100 transition-opacity duration-300 text-xs font-semibold flex items-center gap-1"
+                    style={{ color: activeAccentColor }}
+                  >
+                    <span>גלה עוד</span>
+                    <ArrowLeft className="w-3.5 h-3.5 transform group-hover:-translate-x-1 transition-transform" />
+                  </div>
+                )}
               </a>
             );
           })}

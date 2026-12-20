@@ -621,6 +621,55 @@ export const DynamicCategoriesEditor: React.FC<DynamicCategoriesEditorProps> = (
 
         {openMainAccordion === 'categories' && (
           <div className="p-3.5 border-t border-white/10 space-y-3 bg-black/40">
+            {/* Display Mode & Max Columns (Centering + Capacity) */}
+            <div className="p-3 rounded-xl border border-white/10 bg-white/5 space-y-2.5">
+              <span className="text-[11px] font-bold text-zinc-200 block">תצוגה וצפיפות כרטיסים:</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {[
+                  { id: 'arch-grid', label: 'קשתות מרוכזות' },
+                  { id: 'compact-tiles', label: 'אריחים קומפקטיים (מקסימום)' },
+                  { id: 'pill-strip', label: 'פס קפסולות מרוכז' },
+                  { id: 'bento-hub', label: 'בנטו מוביל' },
+                ].map((dm) => (
+                  <button
+                    key={dm.id}
+                    type="button"
+                    onClick={() => handleUpdate({ displayMode: dm.id as any })}
+                    className={clsx(
+                      'p-2 rounded-xl border text-[11px] transition cursor-pointer text-right',
+                      (config.displayMode || 'arch-grid') === dm.id
+                        ? 'border-orange-500 bg-orange-500/20 text-white font-bold'
+                        : 'border-white/10 bg-white/5 text-zinc-400 hover:text-white'
+                    )}
+                  >
+                    {dm.label}
+                  </button>
+                ))}
+              </div>
+              {config.displayMode !== 'pill-strip' && (
+                <div className="flex items-center justify-between pt-1.5 border-t border-white/10">
+                  <span className="text-[11px] text-zinc-400">עמודות מקסימליות בשורה:</span>
+                  <div className="flex items-center gap-1">
+                    {([3, 4, 5, 6] as const).map((cols) => (
+                      <button
+                        key={cols}
+                        type="button"
+                        onClick={() => handleUpdate({ maxColumns: cols })}
+                        className={clsx(
+                          'px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer transition',
+                          (config.maxColumns || 4) === cols
+                            ? 'border-orange-500 bg-orange-500/25 text-white font-bold'
+                            : 'border-white/10 bg-white/5 text-zinc-400 hover:text-white'
+                        )}
+                      >
+                        {cols}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Dynamic Auto-Slug Mode Controls */}
             <div className="p-3 rounded-xl border border-amber-500/20 bg-amber-500/5 space-y-2.5">
               <span className="text-[11px] font-bold text-amber-300 block">מצב טעינת קטגוריות:</span>

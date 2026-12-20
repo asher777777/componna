@@ -1757,6 +1757,8 @@ export interface DynamicCategoriesSectionConfig extends BaseSectionConfig {
   showItemCounts?: boolean;
   hideEmptyCategories?: boolean;
   visibilityRule?: DynamicSectionVisibilityRule;
+  displayMode?: 'arch-grid' | 'compact-tiles' | 'pill-strip' | 'bento-hub';
+  maxColumns?: 3 | 4 | 5 | 6;
 }
 
 // ============================================================================
