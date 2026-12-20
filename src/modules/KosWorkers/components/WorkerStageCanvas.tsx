@@ -1089,58 +1089,58 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                   : undefined
               }
               mainOfficeMenuContent={
-                isMainOffice ? (
-                  <>
-                    <div className="rounded-xl bg-white/[0.04] border border-amber-300/25 p-3 flex items-center justify-between gap-2">
-                      {isAuthenticatedUser ? (
-                        <>
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
-                              <UserCheck className="w-4 h-4" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-[10px] text-slate-400">מחובר כעת</div>
-                              <div className="text-xs font-extrabold text-white truncate">
-                                {userDisplayName || 'משתמש קושאן'}
-                              </div>
+                <>
+                  <div className="rounded-xl bg-white/[0.04] border border-amber-300/25 p-3 flex items-center justify-between gap-2">
+                    {isAuthenticatedUser ? (
+                      <>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
+                            <UserCheck className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[10px] text-slate-400">מחובר כעת</div>
+                            <div className="text-xs font-extrabold text-white truncate">
+                              {userDisplayName || 'משתמש קושאן'}
                             </div>
                           </div>
-                          {onLogout && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMenuOpen(false);
-                                onLogout();
-                              }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-bold shrink-0 transition cursor-pointer"
-                            >
-                              <LogOut className="w-3.5 h-3.5" />
-                              <span>התנתק</span>
-                            </button>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          <div className="text-xs text-slate-200 font-semibold">
-                            התחבר למשרד האישי שלך
-                          </div>
-                          {onOpenAuthModal && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMenuOpen(false);
-                                onOpenAuthModal();
-                              }}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-l from-amber-300 to-amber-200 hover:brightness-105 text-slate-950 text-xs font-extrabold shrink-0 transition shadow-md cursor-pointer"
-                            >
-                              <LogIn className="w-3.5 h-3.5" />
-                              <span>התחברות</span>
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
+                        </div>
+                        {onLogout && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onLogout();
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-bold shrink-0 transition cursor-pointer"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                            <span>התנתק</span>
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-xs text-slate-200 font-semibold">
+                          התחבר למשרד האישי שלך
+                        </div>
+                        {onOpenAuthModal && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onOpenAuthModal();
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-l from-amber-300 to-amber-200 hover:brightness-105 text-slate-950 text-xs font-extrabold shrink-0 transition shadow-md cursor-pointer"
+                          >
+                            <LogIn className="w-3.5 h-3.5" />
+                            <span>התחברות</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
 
+                  {isMainOffice && (
                     <div className="space-y-2">
                       <div className="text-[11px] font-semibold tracking-wider text-amber-200/85 px-1">
                         משרדי העובדים החכמים שלנו:
@@ -1180,8 +1180,8 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                         </button>
                       ))}
                     </div>
-                  </>
-                ) : undefined
+                  )}
+                </>
               }
             />
           </div>

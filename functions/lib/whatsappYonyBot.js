@@ -188,7 +188,10 @@ async function handleWhatsAppYonyBot(input) {
         }
         if (cleanText === '3') {
             await saveSession({ stage: 'action_step', actionId: 'landing_page', stepIndex: 0, answers: {} });
-            await reply('נבנה דף נחיתה חד! 🚀 מה *נושא / הצעת הערך* של עמוד הנחיתה?');
+            await reply([
+                'יאללה, בונים דף נחיתה חדש! 🚀',
+                'מה *הנושא או הכותרת הראשית* שתרצה שיופיעו בראש העמוד? (לדוגמה: סדנת מיתוג לעסקים)',
+            ].join('\n'));
             return true;
         }
         if (cleanText === '4') {
@@ -568,37 +571,105 @@ async function handleWhatsAppYonyBot(input) {
             return true;
         }
         if (session.actionId === 'landing_page') {
-            const titleHe = cleanText;
+            if (step === 0) {
+                answers.titleHe = cleanText;
+                await saveSession({ stage: 'action_step', actionId: 'landing_page', stepIndex: 1, answers });
+                await reply([
+                    `מעולה! ✨ רשמתי את הכותרת: *${answers.titleHe}*`,
+                    'עכשיו ספר לי בקצרה: מה *ההצעה המרכזית, התועלת או היתרונות* שתרצה שיופיעו בעמוד?',
+                ].join('\n'));
+                return true;
+            }
+            if (step === 1) {
+                answers.subtitleHe = cleanText;
+                await saveSession({ stage: 'action_step', actionId: 'landing_page', stepIndex: 2, answers });
+                await reply([
+                    'אחלה תוכן! 🎯',
+                    'מה *הטקסט שיופיע על כפתור ההנעה לפעולה (CTA)*? (לדוגמה: השאירו פרטים לשיחת היכרות, או שלח *דלג* לברירת מחדל)',
+                ].join('\n'));
+                return true;
+            }
+            const skipCta = cleanText === 'דלג' || cleanText.toLowerCase() === 'skip';
+            const ctaLabelHe = skipCta ? 'השאירו פרטים עכשיו' : cleanText;
+            const titleHe = answers.titleHe || 'עמוד נחיתה חדש';
+            const subtitleHe = answers.subtitleHe || `פתרון ממותג ומותאם אישית עבור ${titleHe}`;
             const exec = await (0, workerActionExecutor_1.handleExecuteWorkerAction)(input.db, {
                 tenantId: resolvedTenant,
                 workerId: 'yony_branding',
                 actionType: 'landing_page',
                 payload: {
                     titleHe,
+                    subtitleHe,
+                    ctaLabelHe,
+                    benefitsHe: subtitleHe,
                     summaryHe: `עמוד נחיתה ממותג עבור ${titleHe}`,
                 },
             });
-            await saveSession({ stage: 'actions_menu' });
             if (exec.pageQuotaExceeded) {
+                await saveSession({ stage: 'actions_menu' });
                 await reply([
                     `⚠️ *הגעת למכסת 5 העמודים החודשית (${exec.monthlyPagesUsed}/${exec.monthlyPageLimit}).*`,
                     'ניתן להרחיב את המכסה מתוך המשרד הדיגיטלי.',
                     '',
                     '_(חזרנו לתפריט הפעולות — שלח *9* לתפריט ראשי או *0* לסגירה)_',
                 ].join('\n'));
+                return true;
             }
-            else {
-                await reply([
-                    `✅ *עמוד הנחיתה נוצר ונשמר!*`,
-                    `כותרת: ${titleHe}`,
-                    `קישור: https://${resolvedTenant}.kosun.pro${exec.pageUrl || ''}`,
-                    `מכסה חודשית: ${(_d = exec.monthlyPagesUsed) !== null && _d !== void 0 ? _d : 1} / ${(_e = exec.monthlyPageLimit) !== null && _e !== void 0 ? _e : 5} עמודים`,
-                    '',
-                    '_(חזרנו לתפריט הפעולות — שלח *9* לתפריט ראשי או *0* לסגירה)_',
-                ].join('\n'));
-            }
+            const createdPageId = String(exec.pageId || '');
+            const sections = createdPageId
+                ? await (0, whatsappYonyWebEditor_1.getWebPageSectionsSummary)(input.db, resolvedTenant, createdPageId)
+                : [];
+            const liveLink = exec.pageUrl || `https://${resolvedTenant}.kosun.pro/p/${createdPageId}`;
+            await saveSession({
+                stage: 'post_landing_page',
+                editPageId: createdPageId,
+                editPageTitle: titleHe,
+                editSections: sections,
+            });
+            await reply([
+                `✅ *עמוד הנחיתה נוצר ופורסם בהצלחה!*`,
+                `כותרת: *${titleHe}*`,
+                `קישור חי לצפייה: ${liveLink}`,
+                `מכסה חודשית: ${(_d = exec.monthlyPagesUsed) !== null && _d !== void 0 ? _d : 1} / ${(_e = exec.monthlyPageLimit) !== null && _e !== void 0 ? _e : 5} עמודים`,
+                '',
+                'רוצה לשנות טקסט, להחליף תמונה או לשנות עיצוב בעמוד החדש?',
+                '1️⃣ *ערוך את העמוד החדש עכשיו* (כותרת, תועלות, תמונה, צבעים, פריסה)',
+                '9️⃣ *תפריט ראשי*',
+                '0️⃣ *סגירה*',
+            ].join('\n'));
             return true;
         }
+    }
+    // Stage 4B: Post Landing Page Creation — immediate edit shortcut
+    if (session.stage === 'post_landing_page') {
+        if (cleanText === '1' && session.editPageId) {
+            const sections = session.editSections && session.editSections.length > 0
+                ? session.editSections
+                : await (0, whatsappYonyWebEditor_1.getWebPageSectionsSummary)(input.db, resolvedTenant, session.editPageId);
+            if (!sections.length) {
+                await saveSession({ stage: 'actions_menu' });
+                await reply('לא נמצאו אזורים לעריכה בעמוד. שלח *4* כדי לבחור עמוד אחר או *9* לתפריט הראשי.');
+                return true;
+            }
+            await saveSession({
+                stage: 'edit_select_section',
+                editPageId: session.editPageId,
+                editPageTitle: session.editPageTitle || 'עמוד נחיתה חדש',
+                editSections: sections,
+            });
+            const secLines = sections.map((s, i) => `${i + 1}. ${s.labelHe}${s.titlePreview ? ` — "${s.titlePreview}"` : ''}${s.visible ? '' : ' (מוסתר)'}`);
+            await reply([
+                `🧩 *אזורים בעמוד "${session.editPageTitle || 'עמוד נחיתה חדש'}"*`,
+                'בחר מספר אזור לעריכה:',
+                ...secLines,
+                `${sections.length + 1}. 🎨 החלפת סגנון על העמוד כולו`,
+                `${sections.length + 2}. ↩️ שחזור גרסה קודמת (Undo)`,
+            ].join('\n'));
+            return true;
+        }
+        await saveSession({ stage: 'actions_menu' });
+        await reply(buildActionsMenuText());
+        return true;
     }
     // Stage 5: Data Display Menu
     if (session.stage === 'data_menu') {

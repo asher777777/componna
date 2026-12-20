@@ -31,7 +31,7 @@ async function listTenantWebPages(db, tenantId) {
     const snap = await db
         .collection('tenants')
         .doc(tenantId)
-        .collection('pages')
+        .collection('kos_web_ai_documents')
         .limit(15)
         .get();
     const pages = [];
@@ -57,7 +57,7 @@ async function getWebPageSectionsSummary(db, tenantId, pageId) {
     const snap = await db
         .collection('tenants')
         .doc(tenantId)
-        .collection('pages')
+        .collection('kos_web_ai_documents')
         .doc(pageId)
         .get();
     if (!snap.exists)
@@ -85,7 +85,7 @@ async function getWebPageSectionsSummary(db, tenantId, pageId) {
 }
 exports.getWebPageSectionsSummary = getWebPageSectionsSummary;
 async function mutatePageWithSnapshot(db, tenantId, pageId, labelHe, mutator) {
-    const docRef = db.collection('tenants').doc(tenantId).collection('pages').doc(pageId);
+    const docRef = db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId);
     const snap = await docRef.get();
     if (!snap.exists) {
         return { success: false, error: 'העמוד לא נמצא במערכת.' };
@@ -105,7 +105,7 @@ async function mutatePageWithSnapshot(db, tenantId, pageId, labelHe, mutator) {
     return { success: true };
 }
 async function restoreLastWebPageSnapshot(db, tenantId, pageId) {
-    const docRef = db.collection('tenants').doc(tenantId).collection('pages').doc(pageId);
+    const docRef = db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId);
     const snap = await docRef.get();
     if (!snap.exists)
         return { success: false };
@@ -276,7 +276,7 @@ async function rewriteSectionTitleWithMinimalTokens(db, tenantId, pageId, sectio
     var _a;
     if (!geminiKey)
         return { success: false };
-    const snap = await db.collection('tenants').doc(tenantId).collection('pages').doc(pageId).get();
+    const snap = await db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId).get();
     if (!snap.exists)
         return { success: false };
     const sec = (((_a = snap.data()) === null || _a === void 0 ? void 0 : _a.sections) || {})[sectionId] || {};

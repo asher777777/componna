@@ -110,6 +110,7 @@ async function enforceAndTrackYonyPageQuota(db, tenantId) {
 }
 exports.enforceAndTrackYonyPageQuota = enforceAndTrackYonyPageQuota;
 async function handleExecuteWorkerAction(db, body) {
+    var _a, _b;
     const rawTenantId = String((body === null || body === void 0 ? void 0 : body.tenantId) || '').trim();
     const tenantId = rawTenantId.toLowerCase();
     if (!tenantId || tenantId === 'guest' || tenantId === 'anonymous' || tenantId === 'demo') {
@@ -852,28 +853,161 @@ async function handleExecuteWorkerAction(db, body) {
         const subtitleHe = String(payload.subtitleHe || payload.descriptionHe || '').trim() ||
             `פתרון ממותג ומותאם אישית מבית ${companyName}`;
         const ctaLabelHe = String(payload.ctaLabelHe || 'השאירו פרטים עכשיו').trim() || 'השאירו פרטים עכשיו';
+        const audienceHe = String(payload.audienceHe || '').trim();
+        const rawBenefits = Array.isArray(payload.benefitsHe)
+            ? payload.benefitsHe.map((s) => String(s || '').trim()).filter(Boolean)
+            : String(payload.benefitsHe || '')
+                .split(/\n|•|-|,/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+        const benefitsList = rawBenefits.length
+            ? rawBenefits.slice(0, 6)
+            : [
+                `מותאם במיוחד עבור ${titleHe}`,
+                subtitleHe,
+                `ליווי מקצועי וממותג מבית ${companyName}`,
+            ];
+        // Hydrate Brand DNA colors if available for this tenant
+        let primaryColor = '#6366f1';
+        let secondaryColor = '#0ea5e9';
+        let backgroundColor = '#ffffff';
+        let textColor = '#0f172a';
+        try {
+            const dnaSnap = await db.collection('tenants').doc(tenantId).collection('brand_dna').doc('main').get();
+            if (dnaSnap.exists) {
+                const dna = dnaSnap.data() || {};
+                if ((_a = dna.palette) === null || _a === void 0 ? void 0 : _a.primaryHex)
+                    primaryColor = String(dna.palette.primaryHex);
+                if ((_b = dna.palette) === null || _b === void 0 ? void 0 : _b.secondaryHex)
+                    secondaryColor = String(dna.palette.secondaryHex);
+            }
+        }
+        catch (_c) {
+            // Fallback to default palette
+        }
         const baseDomain = sanitizeDomain(tenantData.fullDomain, tenantId);
-        const pageUrl = `https://${baseDomain}/p/${pageId}`;
-        await db
-            .collection('tenants')
-            .doc(tenantId)
-            .collection('landing_pages')
-            .doc(pageId)
-            .set({
-            id: pageId,
-            titleHe,
-            subtitleHe,
-            ctaLabelHe,
-            liveUrl: pageUrl,
-            status: 'published',
+        const pagePath = `/p/${pageId}`;
+        const pageUrl = `https://${baseDomain}${pagePath}`;
+        const pageDoc = {
+            pageId,
+            slug: pageId,
+            shortSlug: pageId,
+            pageTitle: titleHe,
+            description: subtitleHe,
+            published: true,
+            isHomePage: false,
+            category: 'דפי נחיתה',
+            pageCategory: 'kosass',
+            sectionOrder: ['hero-1', 'services-1', 'faq-1', 'contact-1'],
+            sections: {
+                'hero-1': {
+                    id: 'hero-1',
+                    type: 'hero',
+                    visible: true,
+                    anchorId: 'hero',
+                    layout: 'split-modern',
+                    title: titleHe,
+                    headline: titleHe,
+                    subtitle: subtitleHe,
+                    ctaText: ctaLabelHe,
+                    ctaUrl: '#contact',
+                    badgeText: companyName,
+                },
+                'services-1': {
+                    id: 'services-1',
+                    type: 'services',
+                    visible: true,
+                    anchorId: 'services',
+                    layout: 'grid-3',
+                    title: 'מה תקבלו?',
+                    subtitle: audienceHe ? `מותאם במיוחד עבור ${audienceHe}` : `היתרונות המרכזיים של ${titleHe}`,
+                    items: benefitsList.map((b, idx) => ({
+                        id: `srv_${idx + 1}`,
+                        title: b.length > 48 ? `${b.slice(0, 45)}...` : b,
+                        description: b,
+                    })),
+                },
+                'faq-1': {
+                    id: 'faq-1',
+                    type: 'faq',
+                    visible: true,
+                    anchorId: 'faq',
+                    title: 'שאלות נפוצות',
+                    subtitle: 'כל מה שחשוב לדעת לפני שמתחילים',
+                    items: [
+                        {
+                            id: 'faq_1',
+                            question: `למי מתאים ${titleHe}?`,
+                            answer: audienceHe
+                                ? `השירות מותאם במיוחד עבור ${audienceHe}. ${subtitleHe}`
+                                : subtitleHe,
+                        },
+                        {
+                            id: 'faq_2',
+                            question: 'איך מתקדמים מכאן?',
+                            answer: `משאירים פרטים בטופס למטה ונציג מבית ${companyName} חוזר אליכם בהקדם.`,
+                        },
+                    ],
+                },
+                'contact-1': {
+                    id: 'contact-1',
+                    type: 'contact',
+                    visible: true,
+                    anchorId: 'contact',
+                    title: 'השאירו פרטים ונחזור אליכם',
+                    subtitle: subtitleHe,
+                    submitButtonText: ctaLabelHe,
+                },
+            },
+            globalSettings: {
+                theme: 'standard',
+                primaryColor,
+                secondaryColor,
+                backgroundColor,
+                textColor,
+                fontFamily: 'Heebo',
+                companyName,
+                hideHeader: false,
+            },
+            seoSettings: {
+                title: `${titleHe} | ${companyName}`,
+                description: subtitleHe.slice(0, 160),
+            },
+            createdAt: nowIso,
+            updatedAt: nowIso,
             createdAtIso: nowIso,
+            updatedAtIso: nowIso,
+            createdBy: 'Yony WhatsApp Agent',
             createdByWorkerId: workerId === 'yony_branding' ? 'yony_branding' : workerId,
-        });
+        };
+        await Promise.all([
+            db
+                .collection('tenants')
+                .doc(tenantId)
+                .collection('kos_web_ai_documents')
+                .doc(pageId)
+                .set(pageDoc, { merge: true }),
+            db
+                .collection('tenants')
+                .doc(tenantId)
+                .collection('landing_pages')
+                .doc(pageId)
+                .set({
+                id: pageId,
+                titleHe,
+                subtitleHe,
+                ctaLabelHe,
+                liveUrl: pageUrl,
+                status: 'published',
+                createdAtIso: nowIso,
+                createdByWorkerId: workerId === 'yony_branding' ? 'yony_branding' : workerId,
+            }),
+        ]);
         const createdAssets = [
             {
                 kind: 'landing_page',
                 id: pageId,
-                collectionPath: `tenants/${tenantId}/landing_pages/${pageId}`,
+                collectionPath: `tenants/${tenantId}/kos_web_ai_documents/${pageId}`,
                 labelHe: titleHe,
                 detailHe: `${quota.monthlyPagesUsed}/${quota.monthlyPageLimit} עמודים החודש`,
                 liveUrl: pageUrl,

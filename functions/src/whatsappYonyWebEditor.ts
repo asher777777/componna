@@ -60,7 +60,7 @@ export async function listTenantWebPages(
   const snap = await db
     .collection('tenants')
     .doc(tenantId)
-    .collection('pages')
+    .collection('kos_web_ai_documents')
     .limit(15)
     .get();
 
@@ -91,7 +91,7 @@ export async function getWebPageSectionsSummary(
   const snap = await db
     .collection('tenants')
     .doc(tenantId)
-    .collection('pages')
+    .collection('kos_web_ai_documents')
     .doc(pageId)
     .get();
 
@@ -126,7 +126,7 @@ async function mutatePageWithSnapshot(
   labelHe: string,
   mutator: (pageData: Record<string, any>) => Record<string, any>
 ): Promise<{ success: boolean; error?: string }> {
-  const docRef = db.collection('tenants').doc(tenantId).collection('pages').doc(pageId);
+  const docRef = db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId);
   const snap = await docRef.get();
   if (!snap.exists) {
     return { success: false, error: 'העמוד לא נמצא במערכת.' };
@@ -167,7 +167,7 @@ export async function restoreLastWebPageSnapshot(
   tenantId: string,
   pageId: string
 ): Promise<{ success: boolean; restoredLabel?: string }> {
-  const docRef = db.collection('tenants').doc(tenantId).collection('pages').doc(pageId);
+  const docRef = db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId);
   const snap = await docRef.get();
   if (!snap.exists) return { success: false };
   const data = snap.data() || {};
@@ -394,7 +394,7 @@ export async function rewriteSectionTitleWithMinimalTokens(
   geminiKey: string
 ): Promise<{ success: boolean; newTitle?: string }> {
   if (!geminiKey) return { success: false };
-  const snap = await db.collection('tenants').doc(tenantId).collection('pages').doc(pageId).get();
+  const snap = await db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc(pageId).get();
   if (!snap.exists) return { success: false };
   const sec = (snap.data()?.sections || {})[sectionId] || {};
   const currentTitle = String(sec.title || sec.headline || '').trim() || 'שירותי העסק';
