@@ -3,6 +3,14 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import { resolveSenderTenantScope, sendGreenApiText } from './whatsappFlyerLanding';
 import { handleExecuteWorkerAction } from './workerActionExecutor';
 import {
+  computeBrandCompleteness,
+  generateAndSaveBrandCopyVoice,
+  generateAndSaveBrandLogoSvg,
+  saveBrandLogoFromUrl,
+  saveBrandServices,
+  saveBrandVibeImage,
+} from './yonyBrandCollector';
+import {
   addSectionToPageFromWhatsApp,
   appendItemToSection,
   applyStylePresetFromWhatsApp,
@@ -51,6 +59,8 @@ type YonyWaStage =
   | 'actions_menu'
   | 'action_step'
   | 'post_landing_page'
+  | 'brand_gap_menu'
+  | 'brand_gap_input'
   | 'data_menu'
   | 'edit_select_page'
   | 'edit_select_section'
@@ -91,6 +101,7 @@ interface YonyWaSession {
   editPendingItemTitle?: string;
   editItems?: WebSectionItemSummary[];
   editItemIndex?: number;
+  brandGapMode?: 'logo' | 'vibe_image' | 'services' | 'copy_voice';
   updatedAtMs: number;
 }
 
@@ -181,10 +192,25 @@ function buildActionsMenuText(): string {
   return [
     '⚡ *מצב פעולות — יוני*',
     'בחר פעולה לביצוע (שלח מספר):',
-    '1️⃣ שדרוג שפה חזותית וזהות מותג (Brand DNA)',
-    '2️⃣ מחקר שוק ומתחרים למותג',
+    '1️⃣ שדרוג שפה חזותית וספר המותג של העסק',
+    '2️⃣ מחקר שוק ומתחרים לעסק',
     '3️⃣ הקמת עמוד נחיתה ממותג (עד 5 עמודים בחודש)',
     '4️⃣ עריכת תוכן ועיצוב באתר (כותרות, תמונות, סגנונות ופריסה)',
+    '5️⃣ השלמת פרטי המותג (לוגו, תמונות אווירה, שירותים וקופי)',
+    '9️⃣ חזרה לתפריט הראשי | 0️⃣ סגירה',
+  ].join('\n');
+}
+
+async function openBrandGapMenuText(db: admin.firestore.Firestore, tenantId: string): Promise<string> {
+  const rep = await computeBrandCompleteness(db, tenantId);
+  return [
+    rep.summaryTextHe,
+    '',
+    'מה תרצה להשלים או לעדכן עכשיו? (שלח מספר):',
+    '1️⃣ העלאת לוגו (או יצירת לוגו חדש אוטומטית)',
+    '2️⃣ הוספת תמונת אווירה לענן שלך במערכת ולאתר',
+    '3️⃣ עדכון השירותים המרכזיים של העסק (מתעדכן גם באתר)',
+    '4️⃣ בניית שפה, מילות כוח ושאלות ותשובות של לקוחות',
     '9️⃣ חזרה לתפריט הראשי | 0️⃣ סגירה',
   ].join('\n');
 }
@@ -390,6 +416,11 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
           '9️⃣ חזרה | 0️⃣ סגירה',
         ].join('\n')
       );
+      return true;
+    }
+    if (cleanText === '5') {
+      await saveSession({ stage: 'brand_gap_menu' });
+      await reply(await openBrandGapMenuText(input.db, resolvedTenant));
       return true;
     }
     await reply(buildActionsMenuText());
@@ -924,15 +955,20 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
             keyMessagesHe,
           },
         });
-        await saveSession({ stage: 'actions_menu' });
+        const comp = await computeBrandCompleteness(input.db, resolvedTenant);
+        await saveSession({ stage: 'brand_gap_menu' });
         await reply(
           [
-            `✅ *ה-Brand DNA של ${brandName} עודכן ונשמר במשרד!*`,
+            `✅ *ספר המותג של ${brandName} עודכן ונשמר במערכת!*`,
             `סלוגן: “${taglineHe}”`,
             `פלטת צבעים: ${palette.primaryHex} | ${palette.secondaryHex} | ${palette.accentHex}`,
-            `צפייה בסטודיו: https://${resolvedTenant}.kosun.pro/brand-dna`,
+            `צפייה בעסק: https://${resolvedTenant}.kosun.pro/brand-dna`,
             '',
-            '_(חזרנו לתפריט הפעולות — שלח *9* לתפריט ראשי או *0* לסגירה)_',
+            comp.summaryTextHe,
+            '',
+            'רוצה להשלים עכשיו לוגו, תמונות אווירה, שירותים או קופי?',
+            '1️⃣ העלאת או יצירת לוגו | 2️⃣ תמונת אווירה | 3️⃣ שירותים | 4️⃣ שפה וקופי',
+            '_(או שלח *9* לתפריט הראשי / *0* לסגירה)_',
           ].join('\n')
         );
         return true;
@@ -1153,6 +1189,138 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
     return true;
   }
 
+  // Stage 4C: Brand Gap Menu (Logo, Vibe Images, Services, Copy/Voice)
+  if (session.stage === 'brand_gap_menu') {
+    if (cleanText === '1') {
+      await saveSession({ stage: 'brand_gap_input', brandGapMode: 'logo' });
+      await reply(
+        [
+          '🎨 *לוגו העסק*',
+          'שלח לי כאן תמונה של הלוגו שלך (ואשמור אותו בענן שלך במערכת ואטמיע באתר),',
+          'או שלח *1* ואייצר לך עכשיו הצעה ללוגו ממותג בצבעי העסק שלך:',
+        ].join('\n')
+      );
+      return true;
+    }
+    if (cleanText === '2') {
+      await saveSession({ stage: 'brand_gap_input', brandGapMode: 'vibe_image' });
+      await reply('📸 שלח לי עכשיו תמונת אווירה של העסק שלך (או הדבק קישור לתמונה) — אשמור אותה בענן שלך במערכת ואשלב אותה באתר!');
+      return true;
+    }
+    if (cleanText === '3') {
+      await saveSession({ stage: 'brand_gap_input', brandGapMode: 'services' });
+      await reply('🧩 כתוב לי את *2–4 השירותים או המוצרים המרכזיים* שלך (מופרדים בפסיק או בשורות נפרדות), ואעדכן אותם גם בספר המותג וגם באתר שלך:');
+      return true;
+    }
+    if (cleanText === '4') {
+      await saveSession({ stage: 'brand_gap_input', brandGapMode: 'copy_voice' });
+      await reply(
+        [
+          '✍️ *בניית שפה, מילות כוח ושאלות ותשובות של לקוחות*',
+          'ספר לי במשפט אחד או שניים למי אתה עוזר ואיך היית רוצה שהעסק יישמע',
+          '(או שלח *1* כדי שאבנה את זה אוטומטית לפי פרטי המותג שכבר שמורים אצלי):',
+        ].join('\n')
+      );
+      return true;
+    }
+    await reply(await openBrandGapMenuText(input.db, resolvedTenant));
+    return true;
+  }
+
+  // Stage 4D: Brand Gap Input Execution
+  if (session.stage === 'brand_gap_input') {
+    const mode = session.brandGapMode;
+    if (mode === 'logo') {
+      const imgUrl = input.fileMessageData?.downloadUrl || (cleanText.startsWith('http') ? cleanText : '');
+      if (imgUrl) {
+        const rep = await computeBrandCompleteness(input.db, resolvedTenant);
+        await saveBrandLogoFromUrl(input.db, resolvedTenant, imgUrl, rep.companyName);
+        await saveSession({ stage: 'brand_gap_menu', brandGapMode: undefined });
+        await reply(
+          [
+            '✅ *הלוגו נשמר בענן שלך במערכת והוטמע באתר ובספר המותג!*',
+            '',
+            await openBrandGapMenuText(input.db, resolvedTenant),
+          ].join('\n')
+        );
+        return true;
+      }
+      if (cleanText === '1') {
+        const rep = await computeBrandCompleteness(input.db, resolvedTenant);
+        const gen = await generateAndSaveBrandLogoSvg(
+          input.db,
+          resolvedTenant,
+          rep.companyName,
+          rep.primaryHex,
+          rep.secondaryHex,
+          rep.accentHex
+        );
+        await saveSession({ stage: 'brand_gap_menu', brandGapMode: undefined });
+        await reply(
+          [
+            '✨ *ייצרתי עבורך לוגו ממותג ושמרתי אותו בענן שלך במערכת ובאתר!*',
+            `קישור ללוגו: ${gen.logoUrl}`,
+            '',
+            await openBrandGapMenuText(input.db, resolvedTenant),
+          ].join('\n')
+        );
+        return true;
+      }
+      await reply('שלח תמונה של הלוגו כאן בוואטסאפ, או שלח *1* כדי שאייצר לך לוגו:');
+      return true;
+    }
+
+    if (mode === 'vibe_image') {
+      const imgUrl = input.fileMessageData?.downloadUrl || (cleanText.startsWith('http') ? cleanText : '');
+      if (!imgUrl) {
+        await reply('אנא שלח תמונה בוואטסאפ (או הדבק קישור לתמונה):');
+        return true;
+      }
+      const res = await saveBrandVibeImage(input.db, resolvedTenant, imgUrl);
+      await saveSession({ stage: 'brand_gap_menu', brandGapMode: undefined });
+      await reply(
+        [
+          `✅ *תמונת האווירה נשמרה בענן שלך במערכת (סה״כ ${res.count} תמונות מותג) ושולבה באתר!*`,
+          '',
+          await openBrandGapMenuText(input.db, resolvedTenant),
+        ].join('\n')
+      );
+      return true;
+    }
+
+    if (mode === 'services') {
+      const res = await saveBrandServices(input.db, resolvedTenant, cleanText);
+      await saveSession({ stage: 'brand_gap_menu', brandGapMode: undefined });
+      await reply(
+        [
+          `✅ *עודכנו ${res.services.length} שירותים בספר המותג ובאתר שלך:*`,
+          ...res.services.map((s) => `• ${s}`),
+          '',
+          await openBrandGapMenuText(input.db, resolvedTenant),
+        ].join('\n')
+      );
+      return true;
+    }
+
+    if (mode === 'copy_voice') {
+      const notes = cleanText === '1' ? 'התאמה מלאה לספר המותג הקיים' : cleanText;
+      const res = await generateAndSaveBrandCopyVoice(input.db, resolvedTenant, notes, input.geminiKey);
+      await saveSession({ stage: 'brand_gap_menu', brandGapMode: undefined });
+      await reply(
+        [
+          '✅ *בניתי ושמרתי את השפה השיווקית והשאלות הנפוצות שלך!*',
+          `• *הבטחת ערך:* ${res.mainUvp}`,
+          `• *מילים שמחזקות את המותג:* ${res.powerWords.join(', ')}`,
+          `• *מילים שלא נשתמש בהן:* ${res.forbiddenWords.join(', ')}`,
+          `• *שאלות ותשובות שנוספו לאתר:* ${res.faqCount} שאלות`,
+          '',
+          await openBrandGapMenuText(input.db, resolvedTenant),
+        ].join('\n')
+      );
+      return true;
+    }
+  }
+
   // Stage 5: Data Display Menu
   if (session.stage === 'data_menu') {
     const kindMap: Record<string, 'views' | 'brand_dna' | 'market_research' | 'storage' | 'page_quota'> = {
@@ -1298,6 +1466,7 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
 
   function matchPayingClientActionOrData(clean: string):
     | { type: 'action'; actionId: 'visual_upgrade' | 'market_research' | 'landing_page'; prompt: string }
+    | { type: 'brand_gap' }
     | { type: 'web_edit' }
     | { type: 'data'; kind: 'views' | 'brand_dna' | 'market_research' | 'storage' | 'page_quota' }
     | null {
@@ -1305,7 +1474,10 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
     if (/(ערוך עמוד|עריכת עמוד|ערוך אתר|עריכת אתר|שנה עיצוב|עדכן תוכן)/.test(q)) {
       return { type: 'web_edit' };
     }
-    if (/(מיתוג מחדש|שדרוג מותג|שדרוג שפה|זהות מותג|לוגו חדש)/.test(q)) {
+    if (/(לוגו|תמונת אווירה|תמונות אווירה|מוכנות|השלמת מותג|מילות כוח|קופי למותג|שפה וקופי)/.test(q)) {
+      return { type: 'brand_gap' };
+    }
+    if (/(מיתוג מחדש|שדרוג מותג|שדרוג שפה|זהות מותג)/.test(q)) {
       return { type: 'action', actionId: 'visual_upgrade', prompt: 'מעולה! 🎨 מה *שם המותג / העסק* שתרצה לשדרג?' };
     }
     if (/(מחקר שוק|מתחרים|ניתוח שוק|בידול)/.test(q)) {
@@ -1375,6 +1547,11 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
   if (session.stage === 'free_chat' || (session.stage === 'main_menu' && cleanText.length > 2)) {
     const payingIntent = matchPayingClientActionOrData(cleanText);
     if (payingIntent && resolvedTenant !== '_master') {
+      if (payingIntent.type === 'brand_gap') {
+        await saveSession({ stage: 'brand_gap_menu' });
+        await reply(await openBrandGapMenuText(input.db, resolvedTenant));
+        return true;
+      }
       if (payingIntent.type === 'web_edit') {
         const pages = await listTenantWebPages(input.db, resolvedTenant);
         if (!pages.length) {
