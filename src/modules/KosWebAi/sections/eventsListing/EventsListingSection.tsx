@@ -357,7 +357,7 @@ export const EventsListingSection: React.FC<{ config: EventsListingSectionConfig
     );
   });
 
-  if (source !== 'manual' && feedLoaded && shouldHideEmptySection(config.visibilityRule, resolvedItems.length)) {
+  if (source !== 'manual' && config.visibilityRule === 'when-has-items' && resolvedItems.length === 0) {
     return null;
   }
 

@@ -112,6 +112,20 @@ function estimateReadingMinutes(page: PageBuilderConfig): number | undefined {
   return Math.max(1, Math.round(totalWords / 180));
 }
 
+export function isLegalSystemPage(page: PageBuilderConfig): boolean {
+  const s = (page.slug || '').toLowerCase();
+  const t = (page.pageTitle || '').toLowerCase();
+  return (
+    s.includes('privacy') ||
+    s.includes('terms') ||
+    s.includes('accessibility') ||
+    s.includes('legal') ||
+    t.includes('מדיניות פרטיות') ||
+    t.includes('תנאי שימוש') ||
+    t.includes('הצהרת נגישות')
+  );
+}
+
 export function normalizePageToFeedItem(
   page: PageBuilderConfig,
   brandDna?: BrandDna | null
@@ -301,6 +315,7 @@ export interface FetchKoswebFeedOptions {
   includeBrandServices?: boolean;
   includeBrandProducts?: boolean;
   includeKosTube?: boolean;
+  includeLegalPages?: boolean;
   forceRefresh?: boolean;
 }
 
@@ -314,6 +329,7 @@ export async function fetchKoswebDynamicFeed(
     includeBrandServices = false,
     includeBrandProducts = false,
     includeKosTube = false,
+    includeLegalPages = false,
     forceRefresh = false,
   } = options;
 
@@ -324,6 +340,7 @@ export async function fetchKoswebDynamicFeed(
   const seenSlugs = new Set<string>();
 
   for (const page of pages) {
+    if (!includeLegalPages && isLegalSystemPage(page)) continue;
     const normalized = normalizePageToFeedItem(page, brandDna);
     if (normalized) {
       items.push(normalized);

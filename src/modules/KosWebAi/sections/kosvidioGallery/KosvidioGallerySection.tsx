@@ -623,7 +623,15 @@ export const KosvidioGallerySection: React.FC<{ config: KosvidioGallerySectionCo
 
   const cleanCustomItems = useMemo(
     () => (Array.isArray(items) ? items.filter((item) => !isDummyVideoItem(item)) : []),
-    [items]
+    [JSON.stringify(items || [])]
+  );
+  const cleanCustomItemsRef = useRef(cleanCustomItems);
+  cleanCustomItemsRef.current = cleanCustomItems;
+  const brandCompanyNameRef = useRef(brandCompanyName);
+  brandCompanyNameRef.current = brandCompanyName;
+  const customItemsKey = useMemo(
+    () => cleanCustomItems.map((i) => `${i.id}:${i.videoUrl || ''}:${i.title || ''}`).join('|'),
+    [cleanCustomItems]
   );
 
   const [rawResolvedItems, setRawResolvedItems] = useState<KosvidioGalleryItem[]>(cleanCustomItems);
@@ -637,15 +645,16 @@ export const KosvidioGallerySection: React.FC<{ config: KosvidioGallerySectionCo
     let isMounted = true;
 
     async function loadTenantVideos() {
+      const currentCustom = cleanCustomItemsRef.current;
       if (source === 'custom') {
         if (isMounted) {
-          setRawResolvedItems(cleanCustomItems);
+          setRawResolvedItems(currentCustom);
         }
         return;
       }
 
       if (!db) {
-        if (isMounted) setRawResolvedItems(cleanCustomItems);
+        if (isMounted) setRawResolvedItems(currentCustom);
         return;
       }
 
@@ -806,7 +815,7 @@ export const KosvidioGallerySection: React.FC<{ config: KosvidioGallerySectionCo
     return () => {
       isMounted = false;
     };
-  }, [db, effTenant, isMaster, source, brandCompanyName, cleanCustomItems]);
+  }, [db, effTenant, isMaster, source, customItemsKey]);
 
   // Apply logic filtering & sorting
   const finalVideos = useMemo(() => {

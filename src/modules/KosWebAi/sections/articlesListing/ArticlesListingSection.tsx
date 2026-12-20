@@ -13,6 +13,12 @@ import {
   filterAndSortFeedItems,
   shouldHideEmptySection,
 } from '../../services/koswebDynamicFeedService';
+import {
+  resolveSectionTheme,
+  getTitleScaleClass,
+  getTitleWeightClass,
+  getButtonShapeClass,
+} from '../../styles';
 import { ArrowLeft, BookOpen, Clock, Search, X, Calendar, User } from 'lucide-react';
 import { clsx } from 'clsx';
 
@@ -83,6 +89,7 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
   // Search & Filter States
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTag, setActiveTag] = useState<string>(selectedTagFilter || 'all');
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [dynamicArticles, setDynamicArticles] = useState<EnrichedArticleItem[]>(items && items.length > 0 ? items : []);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [feedLoaded, setFeedLoaded] = useState<boolean>(false);
@@ -149,19 +156,23 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
           viewsCount: f.viewsCount,
         }));
 
+        const userManualItems = (items || []).filter(
+          (m) => !(m.id?.startsWith('art_') && m.linkUrl?.startsWith('#article-'))
+        );
+
         const merged =
-          pinManualItems && items && items.length > 0
+          pinManualItems && userManualItems.length > 0
             ? [
-                ...items,
+                ...userManualItems,
                 ...compiledArticles.filter(
-                  (c) => !items.some((m) => m.linkUrl && c.linkUrl && m.linkUrl.toLowerCase() === c.linkUrl.toLowerCase())
+                  (c) => !userManualItems.some((m) => m.linkUrl && c.linkUrl && m.linkUrl.toLowerCase() === c.linkUrl.toLowerCase())
                 ),
               ]
             : compiledArticles.length > 0
             ? compiledArticles
             : visibilityRule === 'when-has-items'
             ? []
-            : items || [];
+            : userManualItems;
 
         if (isMounted) setDynamicArticles(merged);
       } catch (err) {
@@ -178,7 +189,17 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
     loadDynamicContent();
   }, [source, selectedCatsKey, sortBy, pinManualItems, visibilityRule, items, fallbackCompanyName, cardCtaText, db]);
 
-  const activeAccent = accentColor || brandDna?.designTokens?.primaryColor || '#0ea5e9';
+  const { styleKey, tokens, resolvedColors, effectiveButtonShape } = resolveSectionTheme(
+    {
+      layout,
+      backgroundColor,
+      titleColor,
+      accentColor,
+      primaryButtonColor: cardCtaBgColor,
+    },
+    brandDna
+  );
+  const activeAccent = resolvedColors.accentColor || accentColor || brandDna?.designTokens?.primaryColor || '#0ea5e9';
 
   // 6 Visual Style Presets
   const getLayoutTheme = (preset: ArticlesListingLayoutPreset) => {
@@ -266,10 +287,12 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
     return ['all', ...Array.from(set)];
   }, [dynamicArticles]);
 
+  const effectiveActiveTag = allTags.includes(activeTag) ? activeTag : 'all';
+
   // Filtered and Sorted Articles
   const allMatchingArticles = useMemo(() => {
     const result = dynamicArticles.filter((art) => {
-      const matchesTag = activeTag === 'all' || art.tag === activeTag;
+      const matchesTag = effectiveActiveTag === 'all' || art.tag === effectiveActiveTag;
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
@@ -287,7 +310,7 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
       if (sortBy === 'date-desc') return (b.createdAtMs || 0) - (a.createdAtMs || 0);
       return 0;
     });
-  }, [dynamicArticles, activeTag, searchQuery, sortBy]);
+  }, [dynamicArticles, effectiveActiveTag, searchQuery, sortBy]);
 
   const filteredArticles = useMemo(() => {
     if (visibleLimit && visibleLimit > 0) {
@@ -300,14 +323,17 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
     return null;
   }
 
-  const isDarkPreset = layout === 'masculine' || layout === 'sharp' || layout === 'analytical';
+  const isDarkPreset = styleKey === 'masculine' || styleKey === 'sharp' || styleKey === 'analytical';
 
   return (
     <section
       id={anchorId}
       dir="rtl"
-      className="relative py-16 md:py-24 px-4 sm:px-6 lg:px-8 overflow-hidden font-sans transition-colors duration-300"
-      style={{ backgroundColor }}
+      className={clsx(
+        'relative py-16 md:py-24 px-4 sm:px-6 lg:px-8 overflow-hidden font-sans transition-colors duration-300',
+        tokens.sectionClass
+      )}
+      style={{ backgroundColor: resolvedColors.backgroundColor }}
     >
       {/* Background Cloud Media Support */}
       {bgMediaUrl && (
@@ -339,26 +365,18 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
       )}
 
       <div className="max-w-7xl mx-auto space-y-8">
-        {/* Section Header: Title on Right, CTA Button on Left (as in screenshot) */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-2 border-b border-slate-200/60 dark:border-slate-800">
-          {/* Header Action Button on Left */}
-          {showTopCta && (
-            <div className="order-2 md:order-1">
-              <a
-                href={topCtaUrl || '#'}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-slate-400 dark:border-slate-600 bg-white/80 dark:bg-slate-900/80 hover:bg-white dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold transition-all shadow-sm hover:shadow"
-                title={topCtaText}
-              >
-                <span>{topCtaText}</span>
-              </a>
-            </div>
+        {/* Section Header: Title on Right (first in RTL), CTA Button on Left (second in RTL) */}
+        <div
+          className={clsx(
+            'flex flex-col md:flex-row md:items-center gap-4 pb-4 border-b border-slate-200/60 dark:border-slate-800',
+            titleAlignment === 'center' ? 'md:justify-center text-center' : 'md:justify-between'
           )}
-
+        >
           {/* Main Title on Right */}
           <div
             className={clsx(
-              'order-1 md:order-2 space-y-1',
-              titleAlignment === 'center' ? 'text-center' : titleAlignment === 'left' ? 'text-left' : 'text-right'
+              'space-y-1.5 max-w-3xl',
+              titleAlignment === 'center' ? 'text-center mx-auto' : titleAlignment === 'left' ? 'text-left' : 'text-right'
             )}
           >
             {badge && (
@@ -378,17 +396,14 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
               <h2
                 className={clsx(
                   'tracking-tight leading-tight',
-                  titleSizeMap[titleFontSize] || 'text-4xl md:text-5xl',
-                  titleFontWeight === 'extrabold'
-                    ? 'font-extrabold'
-                    : titleFontWeight === 'semibold'
-                    ? 'font-semibold'
-                    : 'font-bold',
+                  getTitleScaleClass(titleFontSize, 'normal', tokens.typography.defaultTitleScale),
+                  getTitleWeightClass(titleFontWeight, tokens.typography.defaultTitleWeight),
+                  tokens.typography.titleClass,
                   titleItalic && 'italic',
                   titleUnderline && 'underline',
-                  !titleColor && 'text-[#0e3b5e] dark:text-white' // Deep blue heading matching screenshot
+                  !titleColor && !resolvedColors.titleColor && 'text-[#0e3b5e] dark:text-white'
                 )}
-                style={titleColor ? { color: titleColor } : undefined}
+                style={{ color: titleColor || resolvedColors.titleColor }}
               >
                 {title}
               </h2>
@@ -400,6 +415,22 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
               </p>
             )}
           </div>
+
+          {/* Header Action Button on Left */}
+          {showTopCta && titleAlignment !== 'center' && (
+            <div className="shrink-0">
+              <a
+                href={topCtaUrl || '#'}
+                className={clsx(
+                  'inline-flex items-center gap-2 px-5 py-2.5 border border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 hover:bg-white dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold transition-all shadow-sm hover:shadow',
+                  getButtonShapeClass(effectiveButtonShape, tokens.button.defaultShapeRadius)
+                )}
+                title={topCtaText}
+              >
+                <span>{topCtaText}</span>
+              </a>
+            </div>
+          )}
         </div>
 
         {/* Dynamic Search & Tag Filtering Bar */}
@@ -415,10 +446,11 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
                     onClick={() => setActiveTag(tag)}
                     className={clsx(
                       'px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer',
-                      activeTag === tag
-                        ? 'bg-[#0e3b5e] text-white shadow-sm'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                      effectiveActiveTag === tag
+                        ? 'text-white shadow-sm'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                     )}
+                    style={effectiveActiveTag === tag ? { backgroundColor: activeAccent } : undefined}
                   >
                     {tag === 'all' ? 'הכל' : tag}
                   </button>
@@ -513,20 +545,30 @@ export const ArticlesListingSection: React.FC<{ config: ArticlesListingSectionCo
                   layoutMode === 'list' ? 'sm:w-44 shrink-0 aspect-[16/10] sm:aspect-auto' : 'aspect-[16/10] w-full'
                 )}
               >
-                {item.imageUrl ? (
+                {item.imageUrl && !failedImages[item.id || String(idx)] ? (
                   <img
                     src={item.imageUrl}
                     alt={item.title}
+                    onError={() =>
+                      setFailedImages((prev) => ({ ...prev, [item.id || String(idx)]: true }))
+                    }
                     className={clsx(
                       'w-full h-full object-cover transition-transform duration-500 group-hover:scale-105',
                       theme.imageRadius
                     )}
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-slate-400">
-                    <BookOpen className="w-10 h-10 stroke-[1.5]" />
+                  <div
+                    className={clsx('w-full h-full flex flex-col items-center justify-center gap-1.5', theme.imageRadius)}
+                    style={{
+                      background: `linear-gradient(135deg, ${activeAccent}28 0%, ${activeAccent}0d 100%)`,
+                      color: activeAccent,
+                    }}
+                  >
+                    <BookOpen className="w-9 h-9 stroke-[1.6]" />
                   </div>
                 )}
+                <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/45 to-transparent pointer-events-none" />
 
                 {/* Tag Badge over Image (e.g. "כללי" or "הורות ומשפחה") */}
                 {item.tag && (

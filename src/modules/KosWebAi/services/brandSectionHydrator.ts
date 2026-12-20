@@ -730,67 +730,27 @@ export function hydrateSectionWithBrandDna(
       cloned.topCtaUrl = '#content';
       cloned.cardCtaText = 'למאמר המלא';
 
-      // Zero Mock Data Policy: build article items from Brand DNA services, vision or default articles
-      const articleItems: any[] = [];
-      if (services.length > 0) {
-        services.slice(0, 4).forEach((srv: any, idx: number) => {
-          const srvTitle = typeof srv === 'string' ? srv : srv.name || srv.title || `מאמר ${idx + 1}`;
-          const srvAuthor = companyName || 'מערכת התוכן';
-          const tags = ['כללי', 'הורות ומשפחה', 'העצמה וביטחון', 'זוגיות'];
-          articleItems.push({
-            id: `art_brand_${idx}`,
-            title: srvTitle,
-            subtitle: srvAuthor,
-            tag: tags[idx % tags.length],
-            imageUrl: typeof srv === 'object' && srv.imageUrl ? srv.imageUrl : '',
-            linkUrl: '#',
-            ctaText: 'למאמר המלא',
+      // When running in dynamic mode (default), keep items empty so ArticlesListingSection pulls live pages
+      if (cloned.source === 'manual' && (!Array.isArray(cloned.items) || cloned.items.length === 0)) {
+        const articleItems: any[] = [];
+        if (services.length > 0) {
+          services.slice(0, 4).forEach((srv: any, idx: number) => {
+            const srvTitle = typeof srv === 'string' ? srv : srv.name || srv.title || `תוכן ${idx + 1}`;
+            articleItems.push({
+              id: `art_brand_${idx}`,
+              title: srvTitle,
+              subtitle: companyName || 'מערכת התוכן',
+              tag: 'תוכן ומאמרים',
+              imageUrl: typeof srv === 'object' && srv.imageUrl ? srv.imageUrl : '',
+              linkUrl: '#',
+              ctaText: 'למאמר המלא',
+            });
           });
-        });
+        }
+        cloned.items = articleItems;
+      } else if (cloned.source !== 'manual') {
+        cloned.items = [];
       }
-
-      if (articleItems.length === 0) {
-        articleItems.push(
-          {
-            id: 'art_1',
-            title: '״כל משבריך וגליך עלי עברו״',
-            subtitle: companyName || 'הרב אוהד תירוש',
-            tag: 'כללי',
-            imageUrl: '',
-            linkUrl: '#article-1',
-            ctaText: 'למאמר המלא',
-          },
-          {
-            id: 'art_2',
-            title: 'אחרי החגים',
-            subtitle: companyName || 'הרב אוהד תירוש',
-            tag: 'כללי',
-            imageUrl: '',
-            linkUrl: '#article-2',
-            ctaText: 'למאמר המלא',
-          },
-          {
-            id: 'art_3',
-            title: 'מהחגים לחיים',
-            subtitle: companyName || 'הרב אוהד תירוש',
-            tag: 'כללי',
-            imageUrl: '',
-            linkUrl: '#article-3',
-            ctaText: 'למאמר המלא',
-          },
-          {
-            id: 'art_4',
-            title: 'בנחת',
-            subtitle: companyName || 'הרב אוהד תירוש',
-            tag: 'הורות ומשפחה',
-            imageUrl: '',
-            linkUrl: '#article-4',
-            ctaText: 'למאמר המלא',
-          }
-        );
-      }
-
-      cloned.items = articleItems;
       break;
     }
 

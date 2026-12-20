@@ -16,6 +16,7 @@ import { SECTION_REGISTRY } from '../registry/sectionRegistry';
 import { doc, getDoc } from 'firebase/firestore';
 import { SYSTEM_COLLECTIONS } from '../../../core/contracts/collections';
 import { createDynamicSectionConfig, resolveLiveBrandDna } from '../services/brandSectionHydrator';
+import { getPageBlueprints, hydrateBlueprintWithBrandDna } from '../blueprints/pageBlueprints';
 import { buildPageConfigFromVideo } from '../generators/videoPageBuilder';
 import { isArchiveSlug, resolveOrGenerateArchivePage } from '../generators/archivePageGenerator';
 import { loadBrandDna } from '../../KosBranding/services/brandDnaFirestore';
@@ -626,8 +627,49 @@ export const PublicPageView: React.FC<PublicPageViewProps> = ({ slug: propSlug, 
             }
           }
         } else {
-          // If no slug provided, load the designated homepage
-          foundPage = (await pageBuilderFirestore.getHomePage(db, tenantId)) || allPages.find((p) => p.isHomePage) || allPages[0];
+          // Check for explicit blueprint preview / apply query params on root path
+          const bpParam = searchParams.get('blueprint') || searchParams.get('applyBlueprint');
+          const shouldPersistBp = Boolean(searchParams.get('applyBlueprint'));
+          if (bpParam) {
+            const matchedBp = getPageBlueprints().find((b) => b.id === bpParam);
+            if (matchedBp) {
+              const effTenant = tenantId || ROOT_TENANT_ID;
+              let liveBrand = resolveLiveBrandDna(null, effTenant);
+              if (db) {
+                try {
+                  const loaded = await loadBrandDna(db, effTenant);
+                  if (loaded) liveBrand = resolveLiveBrandDna(loaded, effTenant);
+                } catch {}
+              }
+              const hydratedConfig = hydrateBlueprintWithBrandDna(matchedBp.config, liveBrand);
+              const rootConfig: PageBuilderConfig = {
+                ...hydratedConfig,
+                pageId: `home_${effTenant}`,
+                slug: 'home',
+                pageCategory: 'home',
+                isHomePage: true,
+                published: true,
+              };
+              if (shouldPersistBp && db) {
+                try {
+                  await pageBuilderFirestore.savePage(rootConfig, db, effTenant);
+                  await pageBuilderFirestore.setHomePage(rootConfig.pageId, db, effTenant);
+                } catch (saveErr) {
+                  console.warn('[PublicPageView] Failed to persist applied blueprint:', saveErr);
+                }
+              }
+              foundPage = rootConfig;
+            }
+          }
+
+          if (!foundPage) {
+            // If no slug provided, load the designated homepage (or default hierarchical root template)
+            foundPage =
+              (await pageBuilderFirestore.getHomePage(db, tenantId)) ||
+              allPages.find((p) => p.isHomePage) ||
+              allPages[0] ||
+              pageBuilderFirestore.createDefaultRootHomePage(tenantId);
+          }
         }
 
         if (isMounted) {

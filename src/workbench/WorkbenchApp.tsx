@@ -40,17 +40,71 @@ const RootPublicHomePageView = React.lazy(() =>
 
 import { pageBuilderFirestore } from '../modules/KosWebAi/services/pageBuilderFirestore';
 import { PageBuilderConfig } from '../modules/KosWebAi/types/pageBuilder.types';
+import { getPageBlueprints, hydrateBlueprintWithBrandDna } from '../modules/KosWebAi/blueprints/pageBlueprints';
+import { resolveLiveBrandDna } from '../modules/KosWebAi/services/brandSectionHydrator';
+import { loadBrandDna } from '../modules/KosBranding/services/brandDnaFirestore';
 import { ROOT_TENANT_ID, RESERVED_TENANT_SUBDOMAINS, buildTenantAdminUrl } from '../core/tenant/tenantResolver';
 import { TenantCoreService } from '../core/tenant/tenantService';
 
 const WorkbenchRootHome: React.FC = () => {
   const { db } = useSystemConnection();
+  const location = useLocation();
+  const searchParams = new URLSearchParams(location.search);
+  const bpParam = searchParams.get('blueprint') || searchParams.get('applyBlueprint');
+  const shouldPersistBp = Boolean(searchParams.get('applyBlueprint'));
+
   const [homePage, setHomePage] = React.useState<PageBuilderConfig | null>(() => {
+    if (bpParam) {
+      const matchedBp = getPageBlueprints().find((b) => b.id === bpParam);
+      if (matchedBp) {
+        const liveBrand = resolveLiveBrandDna(null, ROOT_TENANT_ID);
+        const hydrated = hydrateBlueprintWithBrandDna(matchedBp.config, liveBrand);
+        return {
+          ...hydrated,
+          pageId: `home_${ROOT_TENANT_ID}`,
+          slug: 'home',
+          pageCategory: 'home',
+          isHomePage: true,
+          published: true,
+        };
+      }
+    }
     return pageBuilderFirestore.getHomePageSync(ROOT_TENANT_ID);
   });
 
   const loadHome = React.useCallback(async () => {
     try {
+      if (bpParam) {
+        const matchedBp = getPageBlueprints().find((b) => b.id === bpParam);
+        if (matchedBp) {
+          let liveBrand = resolveLiveBrandDna(null, ROOT_TENANT_ID);
+          if (db) {
+            try {
+              const loaded = await loadBrandDna(db, ROOT_TENANT_ID);
+              if (loaded) liveBrand = resolveLiveBrandDna(loaded, ROOT_TENANT_ID);
+            } catch {}
+          }
+          const hydrated = hydrateBlueprintWithBrandDna(matchedBp.config, liveBrand);
+          const rootConfig: PageBuilderConfig = {
+            ...hydrated,
+            pageId: `home_${ROOT_TENANT_ID}`,
+            slug: 'home',
+            pageCategory: 'home',
+            isHomePage: true,
+            published: true,
+          };
+          setHomePage(rootConfig);
+          if (shouldPersistBp && db) {
+            try {
+              await pageBuilderFirestore.savePage(rootConfig, db, ROOT_TENANT_ID);
+              await pageBuilderFirestore.setHomePage(rootConfig.pageId, db, ROOT_TENANT_ID);
+            } catch (saveErr) {
+              console.warn('[WorkbenchRootHome] Failed to persist applied blueprint:', saveErr);
+            }
+          }
+          return;
+        }
+      }
       const page = await pageBuilderFirestore.getHomePage(db, ROOT_TENANT_ID);
       if (page) {
         setHomePage(page);
@@ -58,7 +112,7 @@ const WorkbenchRootHome: React.FC = () => {
     } catch {
       // keep existing cached page
     }
-  }, [db]);
+  }, [db, bpParam, shouldPersistBp]);
 
   React.useEffect(() => {
     loadHome();

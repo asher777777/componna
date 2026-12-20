@@ -333,8 +333,6 @@ export class KesherService {
 
     const payload = {
       Json: {
-        userName: this.settings.userName,
-        password: this.settings.apiKey,
         func: 'SendTransaction',
         format: 'json',
         tran: {
@@ -360,7 +358,9 @@ export class KesherService {
           Mail: req.email || '',
           DocumentType: Number(req.documentType || this.settings.defaultReceiptType || 320),
           Id: req.tz || ''
-        }
+        },
+        password: this.settings.apiKey,
+        userName: this.settings.userName
       },
       format: 'json'
     };
@@ -455,8 +455,6 @@ export class KesherService {
 
     const payload = {
       Json: {
-        userName: this.settings.userName,
-        password: this.settings.apiKey,
         func: 'SendCashTransaction',
         format: 'json',
         cashTran: {
@@ -465,6 +463,8 @@ export class KesherService {
           Total: Math.round(Number(req.amount) * 100), // באגורות
           Branch: req.branchNumber || '',
           Account: req.accountNumber || '',
+          Address: '',
+          Comment1: req.details || req.purpose || '',
           Currency: 1, // ILS
           LastName: lastName,
           FirstName: firstName,
@@ -473,7 +473,9 @@ export class KesherService {
           TransactionType: 'debit',
           ChargeOptionType: req.paymentType, // Cash / Check / BankTransfer
           Tz: req.tz || ''
-        }
+        },
+        password: this.settings.apiKey,
+        userName: this.settings.userName
       },
       format: 'json'
     };
@@ -532,8 +534,6 @@ export class KesherService {
 
     const payload = {
       Json: {
-        userName: this.settings.userName,
-        password: this.settings.apiKey,
         func: 'SendBitTransaction',
         format: 'json',
         transaction: {
@@ -545,7 +545,9 @@ export class KesherService {
           CreditType: 1,
           NumPayment: 1,
           ProjectNumber: this.settings.paymentPageId || '000'
-        }
+        },
+        password: this.settings.apiKey,
+        userName: this.settings.userName
       },
       format: 'json'
     };
