@@ -336,10 +336,11 @@ export async function generateAndSaveBrandCopyVoice(
           const model = genAI.getGenerativeModel({
             model: modelName,
             generationConfig: {
-              maxOutputTokens: 420,
+              maxOutputTokens: 700,
               temperature: 0.55,
               responseMimeType: 'application/json',
-            },
+              thinkingConfig: { thinkingBudget: 0 },
+            } as any,
           });
           const res = await model.generateContent(prompt);
           const parsed = JSON.parse(res.response.text().trim());

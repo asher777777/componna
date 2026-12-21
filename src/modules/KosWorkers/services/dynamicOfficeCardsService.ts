@@ -351,8 +351,6 @@ export async function fetchTenantWorkerAnalyticsCards(params: {
                 format: 'json',
                 fromDate: fmt(sixtyDaysAgo),
                 toDate: fmt(tomorrow),
-                TranType: 0,
-                isAll: true,
               },
               format: 'json',
             }),

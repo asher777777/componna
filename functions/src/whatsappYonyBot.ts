@@ -10,10 +10,12 @@ import {
   saveBrandServices,
   saveBrandVibeImage,
 } from './yonyBrandCollector';
+import { runYonyGeminiAgentTurn, type YonyChatTurn } from './yonyGeminiAgent';
 import {
   addSectionToPageFromWhatsApp,
   appendItemToSection,
   applyStylePresetFromWhatsApp,
+  attachPageToHomeHub,
   buildTenantSiteIndexContext,
   deleteSectionItemByIndex,
   getWebPageSectionsSummary,
@@ -102,6 +104,7 @@ interface YonyWaSession {
   editItems?: WebSectionItemSummary[];
   editItemIndex?: number;
   brandGapMode?: 'logo' | 'vibe_image' | 'services' | 'copy_voice';
+  chatHistory?: YonyChatTurn[];
   updatedAtMs: number;
 }
 
@@ -174,6 +177,22 @@ function isBackToMenuCommand(clean: string): boolean {
   return lower === 'תפריט' || lower === 'ראשי' || lower === 'תפריט ראשי';
 }
 
+function buildFriendlyGreetingText(senderName: string, tenantId: string): string {
+  const greeting = senderName ? `היי ${senderName}! ` : 'היי! ';
+  return [
+    `${greeting}כאן *יוני* 😊`,
+    `אני מחובר למשרד *${tenantId}.kosun.pro* ומוכן לעזור לך לבנות ולשדרג הכל בשיחה חופשית.`,
+    '',
+    'דבר איתי חופשי לגמרי — אפשר לבקש ממני:',
+    '• להקים דף נחיתה חדש או לצרף תוכן לעמוד הבית',
+    '• לשדרג מיתוג, צבעים, לוגו או תמונות אווירה (אפשר לשלוח תמונה ישר לכאן!)',
+    '• לערוך כותרות, שירותים ושאלות באתר',
+    '• להריץ מחקר שוק או לבדוק צפיות ונתונים',
+    '',
+    'מה בא לך שנעשה עכשיו? _(אפשר גם לשלוח *תפריט* למספרים או *0* לסגירה)_',
+  ].join('\n');
+}
+
 function buildMainMenuText(senderName: string, tenantId: string): string {
   const greeting = senderName ? `שלום ${senderName}! ` : 'שלום! ';
   return [
@@ -181,9 +200,9 @@ function buildMainMenuText(senderName: string, tenantId: string): string {
     `משרד פעיל: *${tenantId}.kosun.pro*`,
     '',
     'במה נתקדם עכשיו? שלח מספר:',
-    '1️⃣ *מצב פעולות* (שדרוג Brand DNA, מחקר שוק ומתחרים, הקמת עמוד נחיתה)',
-    '2️⃣ *מצב הצגת נתונים* (צפיות בעמודים, ספר המותג, דוחות שוק, אחסון 1GB, מכסת עמודים)',
-    '3️⃣ *שאלה חופשית ליוני* (ייעוץ מיתוגי, קופי ושיווק)',
+    '1️⃣ *מצב פעולות* (שדרוג מותג, מחקר שוק, הקמת דף נחיתה, עריכת אתר)',
+    '2️⃣ *מצב הצגת נתונים* (צפיות, ספר מותג, דוחות שוק, אחסון בענן, מכסת עמודים)',
+    '3️⃣ *שיחה חופשית עם יוני*',
     '0️⃣ *סגירה*',
   ].join('\n');
 }
@@ -255,25 +274,39 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
     return true;
   }
 
+  const stripUndefinedDeep = (val: any): any => {
+    if (Array.isArray(val)) return val.map(stripUndefinedDeep).filter((x) => x !== undefined);
+    if (val && typeof val === 'object') {
+      const out: Record<string, any> = {};
+      for (const [k, v] of Object.entries(val)) {
+        if (v !== undefined) out[k] = stripUndefinedDeep(v);
+      }
+      return out;
+    }
+    return val;
+  };
+
   const saveSession = async (next: Partial<YonyWaSession>) => {
     const merged: YonyWaSession = {
       ...(existing && isFresh ? existing : { stage: 'main_menu', tenantId: input.resolvedTenantId }),
       ...next,
       updatedAtMs: Date.now(),
     };
-    await sessionRef.set(merged, { merge: true });
-    return merged;
+    const sanitized = stripUndefinedDeep(merged) as YonyWaSession;
+    await sessionRef.set(sanitized);
+    return sanitized;
   };
 
   // Trigger Entry
   if (isTrigger) {
     if (input.preselectedTenantId) {
       await sessionRef.set({
-        stage: 'main_menu',
+        stage: 'free_chat',
         tenantId: input.preselectedTenantId,
+        chatHistory: [],
         updatedAtMs: Date.now(),
       } satisfies YonyWaSession);
-      await reply(buildMainMenuText(input.senderName, input.preselectedTenantId));
+      await reply(buildFriendlyGreetingText(input.senderName, input.preselectedTenantId));
       return true;
     }
     const scope = await resolveSenderTenantScope(input.db, input.normPhone, input.apiKeys);
@@ -298,11 +331,12 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
 
     const activeTenant = scope.tenants[0]?.id || input.resolvedTenantId;
     await sessionRef.set({
-      stage: 'main_menu',
+      stage: 'free_chat',
       tenantId: activeTenant,
+      chatHistory: [],
       updatedAtMs: Date.now(),
     } satisfies YonyWaSession);
-    await reply(buildMainMenuText(input.senderName, activeTenant));
+    await reply(buildFriendlyGreetingText(input.senderName, activeTenant));
     return true;
   }
 
@@ -320,14 +354,20 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
       await reply('אנא בחר מספר תקין מרשימת המשרדים (או שלח *0* לסגירה):');
       return true;
     }
-    await saveSession({ stage: 'main_menu', tenantId: chosen.id });
-    await reply(buildMainMenuText(input.senderName, chosen.id));
+    await saveSession({ stage: 'free_chat', tenantId: chosen.id, chatHistory: [] });
+    await reply(buildFriendlyGreetingText(input.senderName, chosen.id));
+    return true;
+  }
+
+  if (cleanText === 'תפריט') {
+    await saveSession({ stage: 'main_menu', actionId: undefined, stepIndex: undefined, answers: {} });
+    await reply(buildMainMenuText(input.senderName, resolvedTenant));
     return true;
   }
 
   if (isBackToMenuCommand(cleanText) || (cleanText === '9' && session.stage !== 'main_menu')) {
-    await saveSession({ stage: 'main_menu', actionId: undefined, stepIndex: undefined, answers: {} });
-    await reply(buildMainMenuText(input.senderName, resolvedTenant));
+    await saveSession({ stage: 'free_chat', actionId: undefined, stepIndex: undefined, answers: {} });
+    await reply(buildFriendlyGreetingText(input.senderName, resolvedTenant));
     return true;
   }
 
@@ -910,10 +950,11 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
                 const model = genAI.getGenerativeModel({
                   model: modelName,
                   generationConfig: {
-                    maxOutputTokens: 280,
+                    maxOutputTokens: 600,
                     temperature: 0.6,
                     responseMimeType: 'application/json',
-                  },
+                    thinkingConfig: { thinkingBudget: 0 },
+                  } as any,
                 });
                 const res = await model.generateContent(prompt);
                 const parsed = JSON.parse(res.response.text().trim());
@@ -1011,10 +1052,11 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
               const model = genAI.getGenerativeModel({
                 model: modelName,
                 generationConfig: {
-                  maxOutputTokens: 320,
+                  maxOutputTokens: 700,
                   temperature: 0.5,
                   responseMimeType: 'application/json',
-                },
+                  thinkingConfig: { thinkingBudget: 0 },
+                } as any,
               });
               const res = await model.generateContent(prompt);
               const parsed = JSON.parse(res.response.text().trim());
@@ -1091,9 +1133,61 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
       }
 
       const skipCta = cleanText === 'דלג' || cleanText.toLowerCase() === 'skip';
-      const ctaLabelHe = skipCta ? 'השאירו פרטים עכשיו' : cleanText;
-      const titleHe = answers.titleHe || 'עמוד נחיתה חדש';
-      const subtitleHe = answers.subtitleHe || `פתרון ממותג ומותאם אישית עבור ${titleHe}`;
+      let ctaLabelHe = skipCta ? 'השאירו פרטים עכשיו' : cleanText;
+      let titleHe = answers.titleHe || 'עמוד נחיתה חדש';
+      let subtitleHe = answers.subtitleHe || `פתרון ממותג ומותאם אישית עבור ${titleHe}`;
+      let benefitCards: Array<{ title: string; description: string }> = [];
+      let stats: Array<{ value: string; label: string }> = [];
+      let faqs: Array<{ question: string; answer: string }> = [];
+
+      // Polish raw WhatsApp input into high-converting lead-machine copy with Gemini (zero thinking tokens)
+      if (input.geminiKey) {
+        try {
+          const brand = await resolveTenantBrandSummary(input.db, resolvedTenant);
+          const genAI = new GoogleGenerativeAI(input.geminiKey);
+          const prompt = [
+            `שדרג את הטיוטה הבאה של הלקוח לעמוד נחיתה ממיר בעברית תקנית (תקן שגיאות כתיב ופיסוק, שמור על כוונת הלקוח המקורית):`,
+            `עסק: ${brand.companyName}${brand.contextHint ? ` (${brand.contextHint})` : ''}`,
+            `כותרת גולמית: ${titleHe}`,
+            `תיאור/תועלת גולמי: ${subtitleHe}`,
+            `כפתור מבוקש: ${ctaLabelHe}`,
+            'החזר JSON תקין בלבד עם:',
+            'titleHe (כותרת ראשית חדה ומושכת),',
+            'subtitleHe (תת-כותרת מסודרת וברורה),',
+            'ctaLabelHe (טקסט כפתור מניע לפעולה),',
+            'benefitCards (מערך של 3 אובייקטים {title, description} — יתרונות ברורים ללקוח),',
+            'stats (מערך של 3 אובייקטים {value, label} — מדדים קצרים ובולטים, למשל "7 דקות" / "ביום"),',
+            'faqs (מערך של 3 אובייקטים {question, answer} — שאלות נפוצות שמסירות התנגדויות).',
+          ].join('\n');
+
+          for (const modelName of ['gemini-3.8-flash-lite', 'gemini-3.8-flash']) {
+            try {
+              const model = genAI.getGenerativeModel({
+                model: modelName,
+                generationConfig: {
+                  maxOutputTokens: 900,
+                  temperature: 0.45,
+                  responseMimeType: 'application/json',
+                  thinkingConfig: { thinkingBudget: 0 },
+                } as any,
+              });
+              const res = await model.generateContent(prompt);
+              const parsed = JSON.parse(res.response.text().trim());
+              if (parsed?.titleHe) titleHe = String(parsed.titleHe).trim();
+              if (parsed?.subtitleHe) subtitleHe = String(parsed.subtitleHe).trim();
+              if (parsed?.ctaLabelHe && !skipCta) ctaLabelHe = String(parsed.ctaLabelHe).trim();
+              if (Array.isArray(parsed?.benefitCards)) benefitCards = parsed.benefitCards.slice(0, 4);
+              if (Array.isArray(parsed?.stats)) stats = parsed.stats.slice(0, 3);
+              if (Array.isArray(parsed?.faqs)) faqs = parsed.faqs.slice(0, 3);
+              break;
+            } catch {
+              // Fallback to next model
+            }
+          }
+        } catch {
+          // Keep original strings on error
+        }
+      }
 
       const exec = await handleExecuteWorkerAction(input.db, {
         tenantId: resolvedTenant,
@@ -1103,6 +1197,9 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
           titleHe,
           subtitleHe,
           ctaLabelHe,
+          benefitCards,
+          stats,
+          faqs,
           benefitsHe: subtitleHe,
           summaryHe: `עמוד נחיתה ממותג עבור ${titleHe}`,
         },
@@ -1132,28 +1229,49 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
         editPageId: createdPageId,
         editPageTitle: titleHe,
         editSections: sections,
+        answers: { ...answers, titleHe, subtitleHe },
       });
 
       await reply(
         [
-          `✅ *עמוד הנחיתה נוצר ופורסם בהצלחה!*`,
+          `✅ *עמוד הנחיתה נוצר, לוטש ופורסם בהצלחה!*`,
           `כותרת: *${titleHe}*`,
           `קישור חי לצפייה: ${liveLink}`,
           `מכסה חודשית: ${exec.monthlyPagesUsed ?? 1} / ${exec.monthlyPageLimit ?? 5} עמודים`,
           '',
-          'רוצה לשנות טקסט, להחליף תמונה או לשנות עיצוב בעמוד החדש?',
-          '1️⃣ *ערוך את העמוד החדש עכשיו* (כותרת, תועלות, תמונה, צבעים, פריסה)',
-          '9️⃣ *תפריט ראשי*',
-          '0️⃣ *סגירה*',
+          '📲 *הודעה מוכנה להעברה לקבוצות וסטטוס:*',
+          `“${titleHe} — ${subtitleHe.slice(0, 90)}... להרשמה מהירה: ${liveLink}”`,
+          '',
+          'מה תרצה לעשות עכשיו?',
+          '1️⃣ *צרף את העמוד החדש לעמוד הבית של האתר שלך* 🏠',
+          '2️⃣ *ערוך תוכן, תמונה או עיצוב בעמוד החדש*',
+          '9️⃣ *תפריט ראשי* | 0️⃣ *סגירה*',
         ].join('\n')
       );
       return true;
     }
   }
 
-  // Stage 4B: Post Landing Page Creation — immediate edit shortcut
+  // Stage 4B: Post Landing Page Creation — attach to Home Hub or immediate edit
   if (session.stage === 'post_landing_page') {
     if (cleanText === '1' && session.editPageId) {
+      const attached = await attachPageToHomeHub(input.db, resolvedTenant, {
+        pageId: session.editPageId,
+        title: session.editPageTitle || 'עמוד חדש',
+        subtitle: session.answers?.subtitleHe || '',
+        category: 'דפי נחיתה',
+      });
+      await reply(
+        [
+          `🏠 *העמוד "${session.editPageTitle}" צורף בהצלחה לעמוד הבית שלך!*`,
+          `צפייה בעמוד הבית: ${attached.homeUrl}`,
+          '',
+          'שלח *2* לעריכת העמוד החדש, *9* לתפריט הראשי או *0* לסגירה:',
+        ].join('\n')
+      );
+      return true;
+    }
+    if (cleanText === '2' && session.editPageId) {
       const sections =
         session.editSections && session.editSections.length > 0
           ? session.editSections
@@ -1543,8 +1661,23 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
     return null;
   }
 
-  // Stage 6: Free Chat with Zero-Token Paying-Client Actions/Data + Minimal-Token Gemini
+  // Stage 6: Natural Gemini Tool-Use Loop (User -> Gemini -> Server -> Gemini -> User)
   if (session.stage === 'free_chat' || (session.stage === 'main_menu' && cleanText.length > 2)) {
+    if (input.geminiKey) {
+      const turn = await runYonyGeminiAgentTurn({
+        db: input.db,
+        tenantId: resolvedTenant,
+        senderName: input.senderName,
+        userMessage: cleanText,
+        imageUrl: input.fileMessageData?.downloadUrl,
+        history: Array.isArray(session.chatHistory) ? session.chatHistory : [],
+        geminiKey: input.geminiKey,
+      });
+      await saveSession({ stage: 'free_chat', chatHistory: turn.updatedHistory });
+      await reply(turn.replyText);
+      return true;
+    }
+
     const payingIntent = matchPayingClientActionOrData(cleanText);
     if (payingIntent && resolvedTenant !== '_master') {
       if (payingIntent.type === 'brand_gap') {
@@ -1649,9 +1782,10 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
           const model = genAI.getGenerativeModel({
             model: modelName,
             generationConfig: {
-              maxOutputTokens: 220,
+              maxOutputTokens: 500,
               temperature: 0.45,
-            },
+              thinkingConfig: { thinkingBudget: 0 },
+            } as any,
           });
           const result = await model.generateContent(prompt);
           answerText = result.response.text().trim();

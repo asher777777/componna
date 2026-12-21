@@ -1333,16 +1333,18 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                             onClick={async () => {
                               setAnalyticsAiLoading(true);
                               try {
-                                const r = await fetch(`/api/sync-kesher-receipts?tenantId=${encodeURIComponent(tenantId)}`, {
-                                  method: 'POST',
-                                });
-                                const j = r.ok ? await r.json() : null;
+                                const reqUrl = `/api/sync-kesher-receipts?tenantId=${encodeURIComponent(tenantId)}`;
+                                console.log('[KesherSync] Request:', { method: 'POST', url: reqUrl, tenantId });
+                                const r = await fetch(reqUrl, { method: 'POST' });
+                                const j = r.ok ? await r.json() : { ok: false, status: r.status, text: await r.text() };
+                                console.log('[KesherSync] Response:', j);
                                 if (j?.syncedCount > 0) {
                                   setAnalyticsAiAnswer(`סונכרנו ${j.syncedCount} קבלות מקשר בהצלחה!`);
                                 } else {
                                   setAnalyticsAiAnswer('הנתונים מול קשר מעודכנים.');
                                 }
-                              } catch {
+                              } catch (err) {
+                                console.error('[KesherSync] Error:', err);
                                 setAnalyticsAiAnswer('לא הצלחתי לסנכרן מול קשר כרגע.');
                               } finally {
                                 setAnalyticsAiLoading(false);
@@ -1426,11 +1428,11 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                                   try {
                                     const numMatch = selectedDetailRow.titleHe.match(/#([^\s—]+)/);
                                     const targetNum = numMatch?.[1]?.trim() || '';
-                                    const resp = await fetch(
-                                      `/api/sync-kesher-receipts?tenantId=${encodeURIComponent(tenantId)}&docNumber=${encodeURIComponent(targetNum)}`,
-                                      { method: 'POST' }
-                                    );
-                                    const j = resp.ok ? await resp.json() : null;
+                                    const reqUrl = `/api/sync-kesher-receipts?tenantId=${encodeURIComponent(tenantId)}&docNumber=${encodeURIComponent(targetNum)}`;
+                                    console.log('[KesherSync] Single Receipt Request:', { method: 'POST', url: reqUrl, tenantId, targetNum });
+                                    const resp = await fetch(reqUrl, { method: 'POST' });
+                                    const j = resp.ok ? await resp.json() : { ok: false, status: resp.status, text: await resp.text() };
+                                    console.log('[KesherSync] Single Receipt Response:', j);
                                     const foundUrl = String(j?.docUrl || '').trim();
                                     if (foundUrl) {
                                       setSelectedDetailRow({ ...selectedDetailRow, url: foundUrl });
@@ -1438,7 +1440,8 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                                     } else {
                                       setAnalyticsAiAnswer('קישור הקבלה עדיין לא זמין בשרתי קשר. ניתן לנסות שוב בעוד רגע.');
                                     }
-                                  } catch {
+                                  } catch (err) {
+                                    console.error('[KesherSync] Single Receipt Error:', err);
                                     setAnalyticsAiAnswer('לא הצלחתי למשוך את הקבלה מקשר כרגע.');
                                   } finally {
                                     setAnalyticsAiLoading(false);

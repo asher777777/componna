@@ -1219,6 +1219,17 @@ export async function handleExecuteWorkerAction(
       `פתרון ממותג ומותאם אישית מבית ${companyName}`;
     const ctaLabelHe = String(payload.ctaLabelHe || 'השאירו פרטים עכשיו').trim() || 'השאירו פרטים עכשיו';
     const audienceHe = String(payload.audienceHe || '').trim();
+
+    const structuredBenefits: Array<{ title: string; description: string }> = Array.isArray(payload.benefitCards)
+      ? payload.benefitCards
+          .map((c: any) => ({
+            title: String(c?.title || '').trim(),
+            description: String(c?.description || '').trim(),
+          }))
+          .filter((c: any) => c.title)
+          .slice(0, 6)
+      : [];
+
     const rawBenefits: string[] = Array.isArray(payload.benefitsHe)
       ? payload.benefitsHe.map((s: any) => String(s || '').trim()).filter(Boolean)
       : String(payload.benefitsHe || '')
@@ -1226,19 +1237,59 @@ export async function handleExecuteWorkerAction(
           .map((s: string) => s.trim())
           .filter(Boolean);
 
-    const benefitsList: string[] = rawBenefits.length
-      ? rawBenefits.slice(0, 6)
+    const benefitItems = structuredBenefits.length
+      ? structuredBenefits.map((c, idx) => ({ id: `srv_${idx + 1}`, title: c.title, description: c.description }))
+      : (rawBenefits.length
+          ? rawBenefits.slice(0, 6)
+          : [
+              `מותאם במיוחד עבור ${titleHe}`,
+              subtitleHe,
+              `ליווי מקצועי וממותג מבית ${companyName}`,
+            ]
+        ).map((b: string, idx: number) => ({
+          id: `srv_${idx + 1}`,
+          title: b.length > 48 ? `${b.slice(0, 45)}...` : b,
+          description: b,
+        }));
+
+    const statsItems: Array<{ value: string; label: string }> = Array.isArray(payload.stats) && payload.stats.length
+      ? payload.stats.slice(0, 3).map((s: any) => ({
+          value: String(s?.value || '100%').trim(),
+          label: String(s?.label || '').trim(),
+        }))
       : [
-          `מותאם במיוחד עבור ${titleHe}`,
-          subtitleHe,
-          `ליווי מקצועי וממותג מבית ${companyName}`,
+          { value: '100%', label: 'מותאם אישית לעסק' },
+          { value: '24/7', label: 'זמינות ורישום מהיר' },
+          { value: '1:1', label: 'ליווי ותוצאות בשטח' },
         ];
 
-    // Hydrate Brand DNA colors if available for this tenant
+    const faqItems: Array<{ id: string; question: string; answer: string }> =
+      Array.isArray(payload.faqs) && payload.faqs.length
+        ? payload.faqs.slice(0, 4).map((f: any, idx: number) => ({
+            id: `faq_${idx + 1}`,
+            question: String(f?.question || '').trim(),
+            answer: String(f?.answer || '').trim(),
+          })).filter((f: any) => f.question && f.answer)
+        : [
+            {
+              id: 'faq_1',
+              question: `למי מתאים ${titleHe}?`,
+              answer: audienceHe ? `השירות מותאם במיוחד עבור ${audienceHe}. ${subtitleHe}` : subtitleHe,
+            },
+            {
+              id: 'faq_2',
+              question: 'איך מתקדמים מכאן?',
+              answer: `משאירים פרטים בטופס למטה ונציג מבית ${companyName} חוזר אליכם בהקדם.`,
+            },
+          ];
+
+    // Hydrate Brand DNA colors, logo, and vibe image if available for this tenant
     let primaryColor = '#6366f1';
     let secondaryColor = '#0ea5e9';
     let backgroundColor = '#ffffff';
     let textColor = '#0f172a';
+    let brandLogoUrl = '';
+    let heroBgImageUrl = '';
     try {
       const [kosBrandSnap, dnaDefaultSnap, dnaMainSnap] = await Promise.all([
         db.collection('tenants').doc(tenantId).collection('settings').doc('kos_branding_dna').get(),
@@ -1251,6 +1302,10 @@ export async function handleExecuteWorkerAction(
       else if (dna?.palette?.primaryHex) primaryColor = String(dna.palette.primaryHex);
       if (kosBrand?.designTokens?.secondaryColor) secondaryColor = String(kosBrand.designTokens.secondaryColor);
       else if (dna?.palette?.secondaryHex) secondaryColor = String(dna.palette.secondaryHex);
+      if (kosBrand?.identity?.logoUrl) brandLogoUrl = String(kosBrand.identity.logoUrl);
+      if (kosBrand && Array.isArray(kosBrand.identity?.vibeImages) && kosBrand.identity.vibeImages[0]) {
+        heroBgImageUrl = String(kosBrand.identity.vibeImages[0]);
+      }
     } catch {
       // Fallback to default palette
     }
@@ -1258,6 +1313,8 @@ export async function handleExecuteWorkerAction(
     const baseDomain = sanitizeDomain(tenantData.fullDomain, tenantId);
     const pagePath = `/p/${pageId}`;
     const pageUrl = `https://${baseDomain}${pagePath}`;
+
+    const viralFooterHtml = `<div dir="rtl" style="text-align:center;padding:18px 12px;margin-top:16px;border-top:1px solid rgba(148,163,184,0.25);font-size:13px;color:#64748b;">דף זה נבנה והופק ב-3 דקות ע״י <strong>יוני</strong> · <a href="https://so.kosun.pro/?ref=${encodeURIComponent(tenantId)}" target="_blank" rel="noopener" style="color:${primaryColor};font-weight:700;text-decoration:underline;">רוצים דף כזה לעסק שלכם?</a></div>`;
 
     const pageDoc: Record<string, any> = {
       pageId,
@@ -1269,7 +1326,7 @@ export async function handleExecuteWorkerAction(
       isHomePage: false,
       category: 'דפי נחיתה',
       pageCategory: 'kosass',
-      sectionOrder: ['hero-1', 'services-1', 'faq-1', 'contact-1'],
+      sectionOrder: ['hero-1', 'stats-1', 'services-1', 'faq-1', 'contact-1', 'viral-1'],
       sections: {
         'hero-1': {
           id: 'hero-1',
@@ -1283,6 +1340,16 @@ export async function handleExecuteWorkerAction(
           ctaText: ctaLabelHe,
           ctaUrl: '#contact',
           badgeText: companyName,
+          ...(brandLogoUrl ? { logoUrl: brandLogoUrl } : {}),
+          ...(heroBgImageUrl ? { bgImageUrl: heroBgImageUrl, imageUrl: heroBgImageUrl } : {}),
+        },
+        'stats-1': {
+          id: 'stats-1',
+          type: 'statsBento',
+          visible: true,
+          anchorId: 'stats',
+          title: 'למה דווקא עכשיו?',
+          items: statsItems.map((s, idx) => ({ id: `st_${idx + 1}`, value: s.value, label: s.label, title: s.value, description: s.label })),
         },
         'services-1': {
           id: 'services-1',
@@ -1290,13 +1357,9 @@ export async function handleExecuteWorkerAction(
           visible: true,
           anchorId: 'services',
           layout: 'grid-3',
-          title: 'מה תקבלו?',
+          title: 'מה מקבלים?',
           subtitle: audienceHe ? `מותאם במיוחד עבור ${audienceHe}` : `היתרונות המרכזיים של ${titleHe}`,
-          items: benefitsList.map((b: string, idx: number) => ({
-            id: `srv_${idx + 1}`,
-            title: b.length > 48 ? `${b.slice(0, 45)}...` : b,
-            description: b,
-          })),
+          items: benefitItems,
         },
         'faq-1': {
           id: 'faq-1',
@@ -1305,20 +1368,7 @@ export async function handleExecuteWorkerAction(
           anchorId: 'faq',
           title: 'שאלות נפוצות',
           subtitle: 'כל מה שחשוב לדעת לפני שמתחילים',
-          items: [
-            {
-              id: 'faq_1',
-              question: `למי מתאים ${titleHe}?`,
-              answer: audienceHe
-                ? `השירות מותאם במיוחד עבור ${audienceHe}. ${subtitleHe}`
-                : subtitleHe,
-            },
-            {
-              id: 'faq_2',
-              question: 'איך מתקדמים מכאן?',
-              answer: `משאירים פרטים בטופס למטה ונציג מבית ${companyName} חוזר אליכם בהקדם.`,
-            },
-          ],
+          items: faqItems,
         },
         'contact-1': {
           id: 'contact-1',
@@ -1329,6 +1379,12 @@ export async function handleExecuteWorkerAction(
           subtitle: subtitleHe,
           submitButtonText: ctaLabelHe,
         },
+        'viral-1': {
+          id: 'viral-1',
+          type: 'customHtml',
+          visible: true,
+          html: viralFooterHtml,
+        },
       },
       globalSettings: {
         theme: 'standard',
@@ -1338,11 +1394,13 @@ export async function handleExecuteWorkerAction(
         textColor,
         fontFamily: 'Heebo',
         companyName,
+        ...(brandLogoUrl ? { logoUrl: brandLogoUrl } : {}),
         hideHeader: false,
       },
       seoSettings: {
         title: `${titleHe} | ${companyName}`,
         description: subtitleHe.slice(0, 160),
+        ...(heroBgImageUrl ? { ogImage: heroBgImageUrl } : {}),
       },
       createdAt: nowIso,
       updatedAt: nowIso,

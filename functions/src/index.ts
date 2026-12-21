@@ -2450,6 +2450,7 @@ async function processPendingKesherReceiptDoc(
     userName,
     apiKey,
     bearerToken,
+    ezCountToken: String(keys.kesherEzCountToken || '').trim() || undefined,
     refId: String(job.refId || job.docNumber || ''),
     firstName,
     lastName,
@@ -2616,6 +2617,7 @@ export const syncKesherReceiptsNow = functions.https.onRequest((req, res) => {
             userName,
             apiKey,
             bearerToken,
+            ezCountToken: String(keys.kesherEzCountToken || '').trim() || undefined,
             refId: String(data.kesherTransactionId || data.docNumber || ''),
             firstName,
             lastName,
@@ -2636,10 +2638,70 @@ export const syncKesherReceiptsNow = functions.https.onRequest((req, res) => {
         }
       }
 
+      let debugKesher: Record<string, any> = {};
+      if (userName && apiKey) {
+        try {
+          const nowD = new Date();
+          const monthAgoD = new Date(nowD.getTime() - 30 * 24 * 60 * 60 * 1000);
+          const tomorrowD = new Date(nowD.getTime() + 24 * 60 * 60 * 1000);
+          const fmtS = (d: Date) =>
+            `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+          const [r1, r2, r3, r4] = await Promise.all([
+            fetch('https://kesherhk.info/ConnectToKesher/ConnectToKesher', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                Json: { userName, password: apiKey, func: 'GetTrans', format: 'json', fromDate: fmtS(monthAgoD), toDate: fmtS(tomorrowD) },
+                format: 'json',
+              }),
+            }).then((r) => r.text()),
+            fetch('https://kesherhk.info/ConnectToKesher/ConnectToKesher', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                Json: { userName, password: apiKey, func: 'GetTrans', format: 'json', fromTranId: '0' },
+                format: 'json',
+              }),
+            }).then((r) => r.text()),
+            fetch('https://kesherhk.info/ConnectToKesher/ConnectToKesher', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                Json: { userName, password: apiKey, func: 'GetTransSite', format: 'json', from: fmtS(monthAgoD), to: fmtS(tomorrowD) },
+                format: 'json',
+              }),
+            }).then((r) => r.text()),
+            targetDocNumber
+              ? fetch('https://kesherhk.info/ConnectToKesher/ConnectToKesher', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    Json: { userName, password: apiKey, func: 'GetTranData', format: 'json', transactionNum: targetDocNumber },
+                    format: 'json',
+                  }),
+                }).then((r) => r.text())
+              : Promise.resolve(''),
+          ]);
+          debugKesher = {
+            getTransRaw: r1.slice(0, 600),
+            getTransFromId0Raw: r2.slice(0, 600),
+            getTransSiteRaw: r3.slice(0, 600),
+            ...(r4 ? { getTranDataRaw: r4.slice(0, 800) } : {}),
+          };
+        } catch (dErr: any) {
+          debugKesher = { error: dErr?.message || String(dErr) };
+        }
+      }
+
       res.status(200).json({
         success: true,
+        tenantId,
+        targetDocNumber,
+        hasKesherUser: Boolean(userName),
+        hasKesherKey: Boolean(apiKey),
         syncedCount,
         ...(foundUrlForTarget ? { docUrl: foundUrlForTarget } : {}),
+        debug: debugKesher,
       });
     } catch (err: any) {
       console.error('[syncKesherReceiptsNow] Error:', err);

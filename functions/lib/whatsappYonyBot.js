@@ -4,6 +4,8 @@ exports.handleWhatsAppYonyBot = exports.isYonyTriggerMessage = void 0;
 const generative_ai_1 = require("@google/generative-ai");
 const whatsappFlyerLanding_1 = require("./whatsappFlyerLanding");
 const workerActionExecutor_1 = require("./workerActionExecutor");
+const yonyBrandCollector_1 = require("./yonyBrandCollector");
+const yonyGeminiAgent_1 = require("./yonyGeminiAgent");
 const whatsappYonyWebEditor_1 = require("./whatsappYonyWebEditor");
 const SESSION_TTL_MS = 30 * 60 * 1000;
 function normalizeInput(raw) {
@@ -62,6 +64,21 @@ function isBackToMenuCommand(clean) {
     const lower = clean.toLowerCase();
     return lower === 'תפריט' || lower === 'ראשי' || lower === 'תפריט ראשי';
 }
+function buildFriendlyGreetingText(senderName, tenantId) {
+    const greeting = senderName ? `היי ${senderName}! ` : 'היי! ';
+    return [
+        `${greeting}כאן *יוני* 😊`,
+        `אני מחובר למשרד *${tenantId}.kosun.pro* ומוכן לעזור לך לבנות ולשדרג הכל בשיחה חופשית.`,
+        '',
+        'דבר איתי חופשי לגמרי — אפשר לבקש ממני:',
+        '• להקים דף נחיתה חדש או לצרף תוכן לעמוד הבית',
+        '• לשדרג מיתוג, צבעים, לוגו או תמונות אווירה (אפשר לשלוח תמונה ישר לכאן!)',
+        '• לערוך כותרות, שירותים ושאלות באתר',
+        '• להריץ מחקר שוק או לבדוק צפיות ונתונים',
+        '',
+        'מה בא לך שנעשה עכשיו? _(אפשר גם לשלוח *תפריט* למספרים או *0* לסגירה)_',
+    ].join('\n');
+}
 function buildMainMenuText(senderName, tenantId) {
     const greeting = senderName ? `שלום ${senderName}! ` : 'שלום! ';
     return [
@@ -69,9 +86,9 @@ function buildMainMenuText(senderName, tenantId) {
         `משרד פעיל: *${tenantId}.kosun.pro*`,
         '',
         'במה נתקדם עכשיו? שלח מספר:',
-        '1️⃣ *מצב פעולות* (שדרוג Brand DNA, מחקר שוק ומתחרים, הקמת עמוד נחיתה)',
-        '2️⃣ *מצב הצגת נתונים* (צפיות בעמודים, ספר המותג, דוחות שוק, אחסון 1GB, מכסת עמודים)',
-        '3️⃣ *שאלה חופשית ליוני* (ייעוץ מיתוגי, קופי ושיווק)',
+        '1️⃣ *מצב פעולות* (שדרוג מותג, מחקר שוק, הקמת דף נחיתה, עריכת אתר)',
+        '2️⃣ *מצב הצגת נתונים* (צפיות, ספר מותג, דוחות שוק, אחסון בענן, מכסת עמודים)',
+        '3️⃣ *שיחה חופשית עם יוני*',
         '0️⃣ *סגירה*',
     ].join('\n');
 }
@@ -79,10 +96,24 @@ function buildActionsMenuText() {
     return [
         '⚡ *מצב פעולות — יוני*',
         'בחר פעולה לביצוע (שלח מספר):',
-        '1️⃣ שדרוג שפה חזותית וזהות מותג (Brand DNA)',
-        '2️⃣ מחקר שוק ומתחרים למותג',
+        '1️⃣ שדרוג שפה חזותית וספר המותג של העסק',
+        '2️⃣ מחקר שוק ומתחרים לעסק',
         '3️⃣ הקמת עמוד נחיתה ממותג (עד 5 עמודים בחודש)',
         '4️⃣ עריכת תוכן ועיצוב באתר (כותרות, תמונות, סגנונות ופריסה)',
+        '5️⃣ השלמת פרטי המותג (לוגו, תמונות אווירה, שירותים וקופי)',
+        '9️⃣ חזרה לתפריט הראשי | 0️⃣ סגירה',
+    ].join('\n');
+}
+async function openBrandGapMenuText(db, tenantId) {
+    const rep = await (0, yonyBrandCollector_1.computeBrandCompleteness)(db, tenantId);
+    return [
+        rep.summaryTextHe,
+        '',
+        'מה תרצה להשלים או לעדכן עכשיו? (שלח מספר):',
+        '1️⃣ העלאת לוגו (או יצירת לוגו חדש אוטומטית)',
+        '2️⃣ הוספת תמונת אווירה לענן שלך במערכת ולאתר',
+        '3️⃣ עדכון השירותים המרכזיים של העסק (מתעדכן גם באתר)',
+        '4️⃣ בניית שפה, מילות כוח ושאלות ותשובות של לקוחות',
         '9️⃣ חזרה לתפריט הראשי | 0️⃣ סגירה',
     ].join('\n');
 }
@@ -99,7 +130,7 @@ function buildDataMenuText() {
     ].join('\n');
 }
 async function handleWhatsAppYonyBot(input) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t;
     const cleanText = normalizeInput(input.messageText);
     const reply = async (text) => {
         await (0, whatsappFlyerLanding_1.sendGreenApiText)(input.greenApiInstanceId, input.greenApiToken, input.targetChatId, text);
@@ -121,20 +152,35 @@ async function handleWhatsAppYonyBot(input) {
         await reply('סגור 👍 מוזמן לכתוב *יוני מה המצב* בכל רגע שנצטרך לעצב או להקים דף חדש.');
         return true;
     }
+    const stripUndefinedDeep = (val) => {
+        if (Array.isArray(val))
+            return val.map(stripUndefinedDeep).filter((x) => x !== undefined);
+        if (val && typeof val === 'object') {
+            const out = {};
+            for (const [k, v] of Object.entries(val)) {
+                if (v !== undefined)
+                    out[k] = stripUndefinedDeep(v);
+            }
+            return out;
+        }
+        return val;
+    };
     const saveSession = async (next) => {
         const merged = Object.assign(Object.assign(Object.assign({}, (existing && isFresh ? existing : { stage: 'main_menu', tenantId: input.resolvedTenantId })), next), { updatedAtMs: Date.now() });
-        await sessionRef.set(merged, { merge: true });
-        return merged;
+        const sanitized = stripUndefinedDeep(merged);
+        await sessionRef.set(sanitized);
+        return sanitized;
     };
     // Trigger Entry
     if (isTrigger) {
         if (input.preselectedTenantId) {
             await sessionRef.set({
-                stage: 'main_menu',
+                stage: 'free_chat',
                 tenantId: input.preselectedTenantId,
+                chatHistory: [],
                 updatedAtMs: Date.now(),
             });
-            await reply(buildMainMenuText(input.senderName, input.preselectedTenantId));
+            await reply(buildFriendlyGreetingText(input.senderName, input.preselectedTenantId));
             return true;
         }
         const scope = await (0, whatsappFlyerLanding_1.resolveSenderTenantScope)(input.db, input.normPhone, input.apiKeys);
@@ -156,11 +202,12 @@ async function handleWhatsAppYonyBot(input) {
         }
         const activeTenant = ((_b = scope.tenants[0]) === null || _b === void 0 ? void 0 : _b.id) || input.resolvedTenantId;
         await sessionRef.set({
-            stage: 'main_menu',
+            stage: 'free_chat',
             tenantId: activeTenant,
+            chatHistory: [],
             updatedAtMs: Date.now(),
         });
-        await reply(buildMainMenuText(input.senderName, activeTenant));
+        await reply(buildFriendlyGreetingText(input.senderName, activeTenant));
         return true;
     }
     const session = existing;
@@ -175,13 +222,18 @@ async function handleWhatsAppYonyBot(input) {
             await reply('אנא בחר מספר תקין מרשימת המשרדים (או שלח *0* לסגירה):');
             return true;
         }
-        await saveSession({ stage: 'main_menu', tenantId: chosen.id });
-        await reply(buildMainMenuText(input.senderName, chosen.id));
+        await saveSession({ stage: 'free_chat', tenantId: chosen.id, chatHistory: [] });
+        await reply(buildFriendlyGreetingText(input.senderName, chosen.id));
+        return true;
+    }
+    if (cleanText === 'תפריט') {
+        await saveSession({ stage: 'main_menu', actionId: undefined, stepIndex: undefined, answers: {} });
+        await reply(buildMainMenuText(input.senderName, resolvedTenant));
         return true;
     }
     if (isBackToMenuCommand(cleanText) || (cleanText === '9' && session.stage !== 'main_menu')) {
-        await saveSession({ stage: 'main_menu', actionId: undefined, stepIndex: undefined, answers: {} });
-        await reply(buildMainMenuText(input.senderName, resolvedTenant));
+        await saveSession({ stage: 'free_chat', actionId: undefined, stepIndex: undefined, answers: {} });
+        await reply(buildFriendlyGreetingText(input.senderName, resolvedTenant));
         return true;
     }
     // Stage 2: Main Menu
@@ -261,6 +313,11 @@ async function handleWhatsAppYonyBot(input) {
                 ...lines,
                 '9️⃣ חזרה | 0️⃣ סגירה',
             ].join('\n'));
+            return true;
+        }
+        if (cleanText === '5') {
+            await saveSession({ stage: 'brand_gap_menu' });
+            await reply(await openBrandGapMenuText(input.db, resolvedTenant));
             return true;
         }
         await reply(buildActionsMenuText());
@@ -688,9 +745,10 @@ async function handleWhatsAppYonyBot(input) {
                                 const model = genAI.getGenerativeModel({
                                     model: modelName,
                                     generationConfig: {
-                                        maxOutputTokens: 280,
+                                        maxOutputTokens: 600,
                                         temperature: 0.6,
                                         responseMimeType: 'application/json',
+                                        thinkingConfig: { thinkingBudget: 0 },
                                     },
                                 });
                                 const res = await model.generateContent(prompt);
@@ -715,12 +773,12 @@ async function handleWhatsAppYonyBot(input) {
                                 }
                                 break;
                             }
-                            catch (_q) {
+                            catch (_u) {
                                 // Fallback to next model
                             }
                         }
                     }
-                    catch (_r) {
+                    catch (_v) {
                         // Keep style-aware fallback
                     }
                 }
@@ -736,14 +794,19 @@ async function handleWhatsAppYonyBot(input) {
                         keyMessagesHe,
                     },
                 });
-                await saveSession({ stage: 'actions_menu' });
+                const comp = await (0, yonyBrandCollector_1.computeBrandCompleteness)(input.db, resolvedTenant);
+                await saveSession({ stage: 'brand_gap_menu' });
                 await reply([
-                    `✅ *ה-Brand DNA של ${brandName} עודכן ונשמר במשרד!*`,
+                    `✅ *ספר המותג של ${brandName} עודכן ונשמר במערכת!*`,
                     `סלוגן: “${taglineHe}”`,
                     `פלטת צבעים: ${palette.primaryHex} | ${palette.secondaryHex} | ${palette.accentHex}`,
-                    `צפייה בסטודיו: https://${resolvedTenant}.kosun.pro/brand-dna`,
+                    `צפייה בעסק: https://${resolvedTenant}.kosun.pro/brand-dna`,
                     '',
-                    '_(חזרנו לתפריט הפעולות — שלח *9* לתפריט ראשי או *0* לסגירה)_',
+                    comp.summaryTextHe,
+                    '',
+                    'רוצה להשלים עכשיו לוגו, תמונות אווירה, שירותים או קופי?',
+                    '1️⃣ העלאת או יצירת לוגו | 2️⃣ תמונת אווירה | 3️⃣ שירותים | 4️⃣ שפה וקופי',
+                    '_(או שלח *9* לתפריט הראשי / *0* לסגירה)_',
                 ].join('\n'));
                 return true;
             }
@@ -781,9 +844,10 @@ async function handleWhatsAppYonyBot(input) {
                             const model = genAI.getGenerativeModel({
                                 model: modelName,
                                 generationConfig: {
-                                    maxOutputTokens: 320,
+                                    maxOutputTokens: 700,
                                     temperature: 0.5,
                                     responseMimeType: 'application/json',
+                                    thinkingConfig: { thinkingBudget: 0 },
                                 },
                             });
                             const res = await model.generateContent(prompt);
@@ -799,12 +863,12 @@ async function handleWhatsAppYonyBot(input) {
                             }
                             break;
                         }
-                        catch (_s) {
+                        catch (_w) {
                             // Fallback to next model
                         }
                     }
                 }
-                catch (_t) {
+                catch (_x) {
                     // Keep fallback
                 }
             }
@@ -853,9 +917,67 @@ async function handleWhatsAppYonyBot(input) {
                 return true;
             }
             const skipCta = cleanText === 'דלג' || cleanText.toLowerCase() === 'skip';
-            const ctaLabelHe = skipCta ? 'השאירו פרטים עכשיו' : cleanText;
-            const titleHe = answers.titleHe || 'עמוד נחיתה חדש';
-            const subtitleHe = answers.subtitleHe || `פתרון ממותג ומותאם אישית עבור ${titleHe}`;
+            let ctaLabelHe = skipCta ? 'השאירו פרטים עכשיו' : cleanText;
+            let titleHe = answers.titleHe || 'עמוד נחיתה חדש';
+            let subtitleHe = answers.subtitleHe || `פתרון ממותג ומותאם אישית עבור ${titleHe}`;
+            let benefitCards = [];
+            let stats = [];
+            let faqs = [];
+            // Polish raw WhatsApp input into high-converting lead-machine copy with Gemini (zero thinking tokens)
+            if (input.geminiKey) {
+                try {
+                    const brand = await resolveTenantBrandSummary(input.db, resolvedTenant);
+                    const genAI = new generative_ai_1.GoogleGenerativeAI(input.geminiKey);
+                    const prompt = [
+                        `שדרג את הטיוטה הבאה של הלקוח לעמוד נחיתה ממיר בעברית תקנית (תקן שגיאות כתיב ופיסוק, שמור על כוונת הלקוח המקורית):`,
+                        `עסק: ${brand.companyName}${brand.contextHint ? ` (${brand.contextHint})` : ''}`,
+                        `כותרת גולמית: ${titleHe}`,
+                        `תיאור/תועלת גולמי: ${subtitleHe}`,
+                        `כפתור מבוקש: ${ctaLabelHe}`,
+                        'החזר JSON תקין בלבד עם:',
+                        'titleHe (כותרת ראשית חדה ומושכת),',
+                        'subtitleHe (תת-כותרת מסודרת וברורה),',
+                        'ctaLabelHe (טקסט כפתור מניע לפעולה),',
+                        'benefitCards (מערך של 3 אובייקטים {title, description} — יתרונות ברורים ללקוח),',
+                        'stats (מערך של 3 אובייקטים {value, label} — מדדים קצרים ובולטים, למשל "7 דקות" / "ביום"),',
+                        'faqs (מערך של 3 אובייקטים {question, answer} — שאלות נפוצות שמסירות התנגדויות).',
+                    ].join('\n');
+                    for (const modelName of ['gemini-3.8-flash-lite', 'gemini-3.8-flash']) {
+                        try {
+                            const model = genAI.getGenerativeModel({
+                                model: modelName,
+                                generationConfig: {
+                                    maxOutputTokens: 900,
+                                    temperature: 0.45,
+                                    responseMimeType: 'application/json',
+                                    thinkingConfig: { thinkingBudget: 0 },
+                                },
+                            });
+                            const res = await model.generateContent(prompt);
+                            const parsed = JSON.parse(res.response.text().trim());
+                            if (parsed === null || parsed === void 0 ? void 0 : parsed.titleHe)
+                                titleHe = String(parsed.titleHe).trim();
+                            if (parsed === null || parsed === void 0 ? void 0 : parsed.subtitleHe)
+                                subtitleHe = String(parsed.subtitleHe).trim();
+                            if ((parsed === null || parsed === void 0 ? void 0 : parsed.ctaLabelHe) && !skipCta)
+                                ctaLabelHe = String(parsed.ctaLabelHe).trim();
+                            if (Array.isArray(parsed === null || parsed === void 0 ? void 0 : parsed.benefitCards))
+                                benefitCards = parsed.benefitCards.slice(0, 4);
+                            if (Array.isArray(parsed === null || parsed === void 0 ? void 0 : parsed.stats))
+                                stats = parsed.stats.slice(0, 3);
+                            if (Array.isArray(parsed === null || parsed === void 0 ? void 0 : parsed.faqs))
+                                faqs = parsed.faqs.slice(0, 3);
+                            break;
+                        }
+                        catch (_y) {
+                            // Fallback to next model
+                        }
+                    }
+                }
+                catch (_z) {
+                    // Keep original strings on error
+                }
+            }
             const exec = await (0, workerActionExecutor_1.handleExecuteWorkerAction)(input.db, {
                 tenantId: resolvedTenant,
                 workerId: 'yony_branding',
@@ -864,6 +986,9 @@ async function handleWhatsAppYonyBot(input) {
                     titleHe,
                     subtitleHe,
                     ctaLabelHe,
+                    benefitCards,
+                    stats,
+                    faqs,
                     benefitsHe: subtitleHe,
                     summaryHe: `עמוד נחיתה ממותג עבור ${titleHe}`,
                 },
@@ -888,24 +1013,43 @@ async function handleWhatsAppYonyBot(input) {
                 editPageId: createdPageId,
                 editPageTitle: titleHe,
                 editSections: sections,
+                answers: Object.assign(Object.assign({}, answers), { titleHe, subtitleHe }),
             });
             await reply([
-                `✅ *עמוד הנחיתה נוצר ופורסם בהצלחה!*`,
+                `✅ *עמוד הנחיתה נוצר, לוטש ופורסם בהצלחה!*`,
                 `כותרת: *${titleHe}*`,
                 `קישור חי לצפייה: ${liveLink}`,
                 `מכסה חודשית: ${(_f = exec.monthlyPagesUsed) !== null && _f !== void 0 ? _f : 1} / ${(_g = exec.monthlyPageLimit) !== null && _g !== void 0 ? _g : 5} עמודים`,
                 '',
-                'רוצה לשנות טקסט, להחליף תמונה או לשנות עיצוב בעמוד החדש?',
-                '1️⃣ *ערוך את העמוד החדש עכשיו* (כותרת, תועלות, תמונה, צבעים, פריסה)',
-                '9️⃣ *תפריט ראשי*',
-                '0️⃣ *סגירה*',
+                '📲 *הודעה מוכנה להעברה לקבוצות וסטטוס:*',
+                `“${titleHe} — ${subtitleHe.slice(0, 90)}... להרשמה מהירה: ${liveLink}”`,
+                '',
+                'מה תרצה לעשות עכשיו?',
+                '1️⃣ *צרף את העמוד החדש לעמוד הבית של האתר שלך* 🏠',
+                '2️⃣ *ערוך תוכן, תמונה או עיצוב בעמוד החדש*',
+                '9️⃣ *תפריט ראשי* | 0️⃣ *סגירה*',
             ].join('\n'));
             return true;
         }
     }
-    // Stage 4B: Post Landing Page Creation — immediate edit shortcut
+    // Stage 4B: Post Landing Page Creation — attach to Home Hub or immediate edit
     if (session.stage === 'post_landing_page') {
         if (cleanText === '1' && session.editPageId) {
+            const attached = await (0, whatsappYonyWebEditor_1.attachPageToHomeHub)(input.db, resolvedTenant, {
+                pageId: session.editPageId,
+                title: session.editPageTitle || 'עמוד חדש',
+                subtitle: ((_h = session.answers) === null || _h === void 0 ? void 0 : _h.subtitleHe) || '',
+                category: 'דפי נחיתה',
+            });
+            await reply([
+                `🏠 *העמוד "${session.editPageTitle}" צורף בהצלחה לעמוד הבית שלך!*`,
+                `צפייה בעמוד הבית: ${attached.homeUrl}`,
+                '',
+                'שלח *2* לעריכת העמוד החדש, *9* לתפריט הראשי או *0* לסגירה:',
+            ].join('\n'));
+            return true;
+        }
+        if (cleanText === '2' && session.editPageId) {
             const sections = session.editSections && session.editSections.length > 0
                 ? session.editSections
                 : await (0, whatsappYonyWebEditor_1.getWebPageSectionsSummary)(input.db, resolvedTenant, session.editPageId);
@@ -934,6 +1078,112 @@ async function handleWhatsAppYonyBot(input) {
         await saveSession({ stage: 'actions_menu' });
         await reply(buildActionsMenuText());
         return true;
+    }
+    // Stage 4C: Brand Gap Menu (Logo, Vibe Images, Services, Copy/Voice)
+    if (session.stage === 'brand_gap_menu') {
+        if (cleanText === '1') {
+            await saveSession({ stage: 'brand_gap_input', brandGapMode: 'logo' });
+            await reply([
+                '🎨 *לוגו העסק*',
+                'שלח לי כאן תמונה של הלוגו שלך (ואשמור אותו בענן שלך במערכת ואטמיע באתר),',
+                'או שלח *1* ואייצר לך עכשיו הצעה ללוגו ממותג בצבעי העסק שלך:',
+            ].join('\n'));
+            return true;
+        }
+        if (cleanText === '2') {
+            await saveSession({ stage: 'brand_gap_input', brandGapMode: 'vibe_image' });
+            await reply('📸 שלח לי עכשיו תמונת אווירה של העסק שלך (או הדבק קישור לתמונה) — אשמור אותה בענן שלך במערכת ואשלב אותה באתר!');
+            return true;
+        }
+        if (cleanText === '3') {
+            await saveSession({ stage: 'brand_gap_input', brandGapMode: 'services' });
+            await reply('🧩 כתוב לי את *2–4 השירותים או המוצרים המרכזיים* שלך (מופרדים בפסיק או בשורות נפרדות), ואעדכן אותם גם בספר המותג וגם באתר שלך:');
+            return true;
+        }
+        if (cleanText === '4') {
+            await saveSession({ stage: 'brand_gap_input', brandGapMode: 'copy_voice' });
+            await reply([
+                '✍️ *בניית שפה, מילות כוח ושאלות ותשובות של לקוחות*',
+                'ספר לי במשפט אחד או שניים למי אתה עוזר ואיך היית רוצה שהעסק יישמע',
+                '(או שלח *1* כדי שאבנה את זה אוטומטית לפי פרטי המותג שכבר שמורים אצלי):',
+            ].join('\n'));
+            return true;
+        }
+        await reply(await openBrandGapMenuText(input.db, resolvedTenant));
+        return true;
+    }
+    // Stage 4D: Brand Gap Input Execution
+    if (session.stage === 'brand_gap_input') {
+        const mode = session.brandGapMode;
+        if (mode === 'logo') {
+            const imgUrl = ((_j = input.fileMessageData) === null || _j === void 0 ? void 0 : _j.downloadUrl) || (cleanText.startsWith('http') ? cleanText : '');
+            if (imgUrl) {
+                const rep = await (0, yonyBrandCollector_1.computeBrandCompleteness)(input.db, resolvedTenant);
+                await (0, yonyBrandCollector_1.saveBrandLogoFromUrl)(input.db, resolvedTenant, imgUrl, rep.companyName);
+                await saveSession({ stage: 'brand_gap_menu', brandGapMode: undefined });
+                await reply([
+                    '✅ *הלוגו נשמר בענן שלך במערכת והוטמע באתר ובספר המותג!*',
+                    '',
+                    await openBrandGapMenuText(input.db, resolvedTenant),
+                ].join('\n'));
+                return true;
+            }
+            if (cleanText === '1') {
+                const rep = await (0, yonyBrandCollector_1.computeBrandCompleteness)(input.db, resolvedTenant);
+                const gen = await (0, yonyBrandCollector_1.generateAndSaveBrandLogoSvg)(input.db, resolvedTenant, rep.companyName, rep.primaryHex, rep.secondaryHex, rep.accentHex);
+                await saveSession({ stage: 'brand_gap_menu', brandGapMode: undefined });
+                await reply([
+                    '✨ *ייצרתי עבורך לוגו ממותג ושמרתי אותו בענן שלך במערכת ובאתר!*',
+                    `קישור ללוגו: ${gen.logoUrl}`,
+                    '',
+                    await openBrandGapMenuText(input.db, resolvedTenant),
+                ].join('\n'));
+                return true;
+            }
+            await reply('שלח תמונה של הלוגו כאן בוואטסאפ, או שלח *1* כדי שאייצר לך לוגו:');
+            return true;
+        }
+        if (mode === 'vibe_image') {
+            const imgUrl = ((_k = input.fileMessageData) === null || _k === void 0 ? void 0 : _k.downloadUrl) || (cleanText.startsWith('http') ? cleanText : '');
+            if (!imgUrl) {
+                await reply('אנא שלח תמונה בוואטסאפ (או הדבק קישור לתמונה):');
+                return true;
+            }
+            const res = await (0, yonyBrandCollector_1.saveBrandVibeImage)(input.db, resolvedTenant, imgUrl);
+            await saveSession({ stage: 'brand_gap_menu', brandGapMode: undefined });
+            await reply([
+                `✅ *תמונת האווירה נשמרה בענן שלך במערכת (סה״כ ${res.count} תמונות מותג) ושולבה באתר!*`,
+                '',
+                await openBrandGapMenuText(input.db, resolvedTenant),
+            ].join('\n'));
+            return true;
+        }
+        if (mode === 'services') {
+            const res = await (0, yonyBrandCollector_1.saveBrandServices)(input.db, resolvedTenant, cleanText);
+            await saveSession({ stage: 'brand_gap_menu', brandGapMode: undefined });
+            await reply([
+                `✅ *עודכנו ${res.services.length} שירותים בספר המותג ובאתר שלך:*`,
+                ...res.services.map((s) => `• ${s}`),
+                '',
+                await openBrandGapMenuText(input.db, resolvedTenant),
+            ].join('\n'));
+            return true;
+        }
+        if (mode === 'copy_voice') {
+            const notes = cleanText === '1' ? 'התאמה מלאה לספר המותג הקיים' : cleanText;
+            const res = await (0, yonyBrandCollector_1.generateAndSaveBrandCopyVoice)(input.db, resolvedTenant, notes, input.geminiKey);
+            await saveSession({ stage: 'brand_gap_menu', brandGapMode: undefined });
+            await reply([
+                '✅ *בניתי ושמרתי את השפה השיווקית והשאלות הנפוצות שלך!*',
+                `• *הבטחת ערך:* ${res.mainUvp}`,
+                `• *מילים שמחזקות את המותג:* ${res.powerWords.join(', ')}`,
+                `• *מילים שלא נשתמש בהן:* ${res.forbiddenWords.join(', ')}`,
+                `• *שאלות ותשובות שנוספו לאתר:* ${res.faqCount} שאלות`,
+                '',
+                await openBrandGapMenuText(input.db, resolvedTenant),
+            ].join('\n'));
+            return true;
+        }
     }
     // Stage 5: Data Display Menu
     if (session.stage === 'data_menu') {
@@ -1077,7 +1327,10 @@ async function handleWhatsAppYonyBot(input) {
         if (/(ערוך עמוד|עריכת עמוד|ערוך אתר|עריכת אתר|שנה עיצוב|עדכן תוכן)/.test(q)) {
             return { type: 'web_edit' };
         }
-        if (/(מיתוג מחדש|שדרוג מותג|שדרוג שפה|זהות מותג|לוגו חדש)/.test(q)) {
+        if (/(לוגו|תמונת אווירה|תמונות אווירה|מוכנות|השלמת מותג|מילות כוח|קופי למותג|שפה וקופי)/.test(q)) {
+            return { type: 'brand_gap' };
+        }
+        if (/(מיתוג מחדש|שדרוג מותג|שדרוג שפה|זהות מותג)/.test(q)) {
             return { type: 'action', actionId: 'visual_upgrade', prompt: 'מעולה! 🎨 מה *שם המותג / העסק* שתרצה לשדרג?' };
         }
         if (/(מחקר שוק|מתחרים|ניתוח שוק|בידול)/.test(q)) {
@@ -1141,10 +1394,29 @@ async function handleWhatsAppYonyBot(input) {
         }
         return null;
     }
-    // Stage 6: Free Chat with Zero-Token Paying-Client Actions/Data + Minimal-Token Gemini
+    // Stage 6: Natural Gemini Tool-Use Loop (User -> Gemini -> Server -> Gemini -> User)
     if (session.stage === 'free_chat' || (session.stage === 'main_menu' && cleanText.length > 2)) {
+        if (input.geminiKey) {
+            const turn = await (0, yonyGeminiAgent_1.runYonyGeminiAgentTurn)({
+                db: input.db,
+                tenantId: resolvedTenant,
+                senderName: input.senderName,
+                userMessage: cleanText,
+                imageUrl: (_l = input.fileMessageData) === null || _l === void 0 ? void 0 : _l.downloadUrl,
+                history: Array.isArray(session.chatHistory) ? session.chatHistory : [],
+                geminiKey: input.geminiKey,
+            });
+            await saveSession({ stage: 'free_chat', chatHistory: turn.updatedHistory });
+            await reply(turn.replyText);
+            return true;
+        }
         const payingIntent = matchPayingClientActionOrData(cleanText);
         if (payingIntent && resolvedTenant !== '_master') {
+            if (payingIntent.type === 'brand_gap') {
+                await saveSession({ stage: 'brand_gap_menu' });
+                await reply(await openBrandGapMenuText(input.db, resolvedTenant));
+                return true;
+            }
             if (payingIntent.type === 'web_edit') {
                 const pages = await (0, whatsappYonyWebEditor_1.listTenantWebPages)(input.db, resolvedTenant);
                 if (!pages.length) {
@@ -1210,9 +1482,9 @@ async function handleWhatsAppYonyBot(input) {
             const kosBrand = kosBrandSnap.exists ? kosBrandSnap.data() : null;
             const def = defSnap.exists ? defSnap.data() : null;
             const dna = (modSnap.exists ? modSnap.data() : setSnap.exists ? setSnap.data() : null);
-            const brandCompany = ((_h = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _h === void 0 ? void 0 : _h.companyName) || (def === null || def === void 0 ? void 0 : def.brandName) || ((_j = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _j === void 0 ? void 0 : _j.companyName) || resolvedTenant;
-            const brandSlogan = ((_k = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _k === void 0 ? void 0 : _k.slogan) || (def === null || def === void 0 ? void 0 : def.taglineHe) || ((_l = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _l === void 0 ? void 0 : _l.slogan) || '';
-            const brandUvp = ((_m = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.audience) === null || _m === void 0 ? void 0 : _m.mainUvp) || ((_o = def === null || def === void 0 ? void 0 : def.keyMessagesHe) === null || _o === void 0 ? void 0 : _o[0]) || ((_p = dna === null || dna === void 0 ? void 0 : dna.audience) === null || _p === void 0 ? void 0 : _p.mainUvp) || '';
+            const brandCompany = ((_m = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _m === void 0 ? void 0 : _m.companyName) || (def === null || def === void 0 ? void 0 : def.brandName) || ((_o = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _o === void 0 ? void 0 : _o.companyName) || resolvedTenant;
+            const brandSlogan = ((_p = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _p === void 0 ? void 0 : _p.slogan) || (def === null || def === void 0 ? void 0 : def.taglineHe) || ((_q = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _q === void 0 ? void 0 : _q.slogan) || '';
+            const brandUvp = ((_r = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.audience) === null || _r === void 0 ? void 0 : _r.mainUvp) || ((_s = def === null || def === void 0 ? void 0 : def.keyMessagesHe) === null || _s === void 0 ? void 0 : _s[0]) || ((_t = dna === null || dna === void 0 ? void 0 : dna.audience) === null || _t === void 0 ? void 0 : _t.mainUvp) || '';
             const brandLine = kosBrand || def || dna
                 ? `מותג: ${brandCompany}${brandSlogan ? ` | סלוגן: ${brandSlogan}` : ''}${brandUvp ? ` | ערך: ${brandUvp}` : ''}`
                 : `טננט: ${resolvedTenant}`;
@@ -1231,8 +1503,9 @@ async function handleWhatsAppYonyBot(input) {
                     const model = genAI.getGenerativeModel({
                         model: modelName,
                         generationConfig: {
-                            maxOutputTokens: 220,
+                            maxOutputTokens: 500,
                             temperature: 0.45,
+                            thinkingConfig: { thinkingBudget: 0 },
                         },
                     });
                     const result = await model.generateContent(prompt);
@@ -1240,7 +1513,7 @@ async function handleWhatsAppYonyBot(input) {
                     if (answerText)
                         break;
                 }
-                catch (_u) {
+                catch (_0) {
                     // Try next authorized model
                 }
             }
@@ -1248,7 +1521,7 @@ async function handleWhatsAppYonyBot(input) {
                 answerText = 'אשמח לעזור במיתוג ובדפי הנחיתה שלך!';
             await reply(`${answerText}\n\n_(שלח *9* לתפריט הראשי או *0* לסגירה)_`);
         }
-        catch (_v) {
+        catch (_1) {
             await reply('לא הצלחתי לעבד את השאלה כרגע. שלח *9* לתפריט הראשי.');
         }
         return true;

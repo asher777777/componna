@@ -75,10 +75,14 @@ function buildMainMenuText(senderName, activeProvider) {
         `ספק סליקה פעיל במשרד: *${providerLabel}*`,
         '',
         'במה נטפל עכשיו? שלח מספר:',
-        '1️⃣ *מצב פעולות* (קישור תשלום, קבלה/צ׳ק, הוצאה, CRM)',
-        '2️⃣ *מצב הצגת נתונים* (הכנסות, הוצאות, צ׳קים, פעולות שבוצעו)',
-        '3️⃣ *שאלה חופשית לשרית* (ניתוח והתייעצות)',
+        '1️⃣ *גביית תשלום* (יצירת קישור תשלום ללקוח)',
+        '2️⃣ *הוצאת קבלה* (מזומן, העברה, ביט או צילום צ׳ק)',
+        '3️⃣ *מצב הצגת נתונים* (הכנסות, הוצאות, צ׳קים, CRM)',
+        '4️⃣ *עוד פעולות* (הוצאה, CRM, בדיקת כרטיס, שליחת מסמך)',
+        '5️⃣ *שאלה חופשית לשרית*',
         '0️⃣ *סגירה*',
+        '',
+        '💡 _אפשר גם לכתוב ישר בהודעה אחת, למשל: "קבלה לאשר 500 מזומן" — או פשוט לשלוח תמונת צ׳ק!_',
     ].join('\n');
 }
 function buildActionsMenuText(activeProvider) {
@@ -132,41 +136,67 @@ async function recordSaritOfficeConversation(params) {
         console.warn('[whatsappSaritBot] Failed to record worker_conversation:', err);
     }
 }
-async function fetchTopContacts(db, tenantId) {
-    const snap = await db
-        .collection('tenants')
-        .doc(tenantId)
-        .collection('contacts')
-        .limit(20)
-        .get();
+async function searchContactsByName(db, tenantId, nameQuery) {
+    const cleanQ = nameQuery.trim().toLowerCase();
+    if (!cleanQ)
+        return [];
+    const snap = await db.collection('tenants').doc(tenantId).collection('contacts').limit(200).get();
+    const qTokens = cleanQ.split(/\s+/).filter((t) => t.length >= 2);
     return snap.docs
         .map((d) => {
-        const data = d.data() || {};
-        const name = String(data.kosun_crm_name || data.conta_name || data.fullName || data.name || '').trim();
-        const phone = String(data.kosun_crm_phone || data.conta_phone || data.phone || data.mobile || '').trim();
-        const email = String(data.kosun_crm_email || data.email || '').trim();
-        return {
-            id: d.id,
-            name: name || phone || 'איש קשר',
-            phone,
-            email,
-            bankName: String(data.bank_name || data.bankName || '').trim() || undefined,
-            bankBranch: String(data.bank_branch || data.bankBranch || '').trim() || undefined,
-            bankAccount: String(data.bank_account || data.bankAccount || '').trim() || undefined,
-        };
+        const cd = d.data() || {};
+        const name = String(cd.full_name || cd.name || cd.conta_name || '').trim();
+        const phone = String(cd.phone || cd.conta_phone || cd.kosun_crm_phone || '').trim();
+        const email = String(cd.email || cd.conta_email || '').trim();
+        const bankName = String(cd.bank_name || '').trim() || undefined;
+        const bankBranch = String(cd.bank_branch || '').trim() || undefined;
+        const bankAccount = String(cd.bank_account || '').trim() || undefined;
+        return { id: d.id, name, phone, email, bankName, bankBranch, bankAccount };
     })
-        .filter((c) => c.name.length > 0)
+        .filter((c) => {
+        if (!c.name)
+            return false;
+        const lower = c.name.toLowerCase();
+        if (lower.includes(cleanQ))
+            return true;
+        return qTokens.length > 0 && qTokens.every((t) => lower.includes(t));
+    })
         .slice(0, 8);
 }
-function formatContactsPrompt(contacts) {
-    if (!contacts.length) {
-        return 'מה שם הלקוח? (הקלד שם מלא)';
-    }
-    const lines = contacts.map((c, idx) => `${idx + 1}. ${c.name}${c.phone ? ` (${c.phone})` : ''}`);
-    return [
-        'בחר לקוח ממאגר המשרד (שלח מספר) או הקלד שם של לקוח חדש:',
-        ...lines,
-    ].join('\n');
+function parsePaymentMethodFromText(text) {
+    const t = text.trim();
+    if (!t)
+        return undefined;
+    if (/(מזומן)/.test(t))
+        return 'מזומן';
+    if (/(העברה|בנקאית|העברה בנקאית)/.test(t))
+        return 'העברה בנקאית';
+    if (/(ביט|\bbit\b)/i.test(t))
+        return 'ביט';
+    if (/(צ׳ק|צ'ק|ציק|שיק)/.test(t))
+        return 'צ׳ק';
+    if (/(אשראי|כרטיס)/.test(t))
+        return 'אשראי';
+    return undefined;
+}
+function parseAmountAndDetails(text) {
+    var _a;
+    const amtMatch = text.match(/(\d+(?:\.\d{1,2})?)/);
+    const amount = amtMatch ? Number(amtMatch[1]) : undefined;
+    const paymentMethodHe = parsePaymentMethodFromText(text);
+    const docTypeHe = /(חשבונית מס קבלה|חשבונית)/.test(text) ? 'חשבונית מס קבלה' : undefined;
+    const descMatch = text.match(/(?:על|עבור|בגין)\s+(.+)$/);
+    const descriptionHe = ((_a = descMatch === null || descMatch === void 0 ? void 0 : descMatch[1]) === null || _a === void 0 ? void 0 : _a.trim()) || undefined;
+    // Extract potential client name before amount/method/keywords
+    let namePart = text
+        .replace(/(?:על|עבור|בגין)\s+.+$/, '')
+        .replace(/(\d+(?:\.\d{1,2})?)\s*(?:ש["׳']?ח|שקל(?:ים)?|₪)?/g, '')
+        .replace(/(מזומן|העברה בנקאית|העברה|בנקאית|ביט|צ׳ק|צ'ק|ציק|שיק|אשראי|חשבונית מס קבלה|חשבונית|קבלה|קישור תשלום|גביית תשלום|תגבי|לגבות|הוצאת|הפקת|הפק|להוציא|בבקשה|מ-|מ|ל-|ל(?=\S))/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (namePart.length < 2)
+        namePart = '';
+    return Object.assign(Object.assign(Object.assign(Object.assign(Object.assign({}, (amount && Number.isFinite(amount) && amount > 0 ? { amount } : {})), (paymentMethodHe ? { paymentMethodHe } : {})), (descriptionHe ? { descriptionHe } : {})), (docTypeHe ? { docTypeHe } : {})), (namePart ? { remainderName: namePart } : {}));
 }
 function validateLuhn(rawCard) {
     const clean = rawCard.replace(/\D/g, '');
@@ -489,6 +519,7 @@ function extractKesherDocUrl(obj) {
         return '';
     const direct = String(((_c = (_b = (_a = obj === null || obj === void 0 ? void 0 : obj.DocumentsDetails) === null || _a === void 0 ? void 0 : _a.DocumentDetails) === null || _b === void 0 ? void 0 : _b[0]) === null || _c === void 0 ? void 0 : _c.PdfLink) ||
         ((_f = (_e = (_d = obj === null || obj === void 0 ? void 0 : obj.DocumentsDetails) === null || _d === void 0 ? void 0 : _d.DocumentDetails) === null || _e === void 0 ? void 0 : _e[0]) === null || _f === void 0 ? void 0 : _f.PdfLinkCopy) ||
+        (obj === null || obj === void 0 ? void 0 : obj.OriginalDoc) ||
         (obj === null || obj === void 0 ? void 0 : obj.CopyDoc) ||
         (obj === null || obj === void 0 ? void 0 : obj.DocUrl) ||
         (obj === null || obj === void 0 ? void 0 : obj.Url) ||
@@ -563,19 +594,21 @@ async function fetchKesherReceiptDetailsAfterTx(params) {
             await new Promise((r) => setTimeout(r, 1500));
         }
         const now = new Date();
-        const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+        const monthAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
         const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
         const fmtSlash = (d) => `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
-        const fmtIl = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
-        const headers = { 'Content-Type': 'application/json' };
-        if (params.bearerToken)
-            headers.Authorization = `Bearer ${params.bearerToken}`;
-        const queryGetTrans = async (extra) => {
+        const queryGetTrans = async (funcName, extra = {}, includeFromToDate = true) => {
+            const jsonPayload = Object.assign(Object.assign({ userName: params.userName, password: params.apiKey, func: funcName, format: 'json' }, (includeFromToDate
+                ? {
+                    fromDate: fmtSlash(monthAgo),
+                    toDate: fmtSlash(tomorrow),
+                }
+                : {})), extra);
             const resp = await fetch('https://kesherhk.info/ConnectToKesher/ConnectToKesher', {
                 method: 'POST',
-                headers,
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    Json: Object.assign({ userName: params.userName, password: params.apiKey, func: 'GetTrans', format: 'json', fromDate: fmtSlash(yesterday), toDate: fmtSlash(tomorrow) }, extra),
+                    Json: jsonPayload,
                     format: 'json',
                 }),
             });
@@ -583,34 +616,73 @@ async function fetchKesherReceiptDetailsAfterTx(params) {
             if (!txt || txt === 'null')
                 return [];
             try {
-                return extractKesherTxList(JSON.parse(txt));
+                const extracted = extractKesherTxList(JSON.parse(txt));
+                if (extracted.length === 0) {
+                    console.log(`[whatsappSaritBot] ${funcName} empty extract. raw=`, txt.slice(0, 350));
+                }
+                return extracted;
             }
             catch (_a) {
+                console.log(`[whatsappSaritBot] ${funcName} non-json raw=`, txt.slice(0, 250));
                 return [];
             }
         };
-        let list = await queryGetTrans({ TranType: 0, isAll: true });
+        // 0. GetTranData by exact transactionNum (returns OriginalDoc / CopyDoc / DocumentsDetails for any tx ID!)
+        let list = [];
+        if (params.refId) {
+            const byTranData = await queryGetTrans('GetTranData', { transactionNum: params.refId }, false);
+            if (byTranData.length > 0)
+                list = [...list, ...byTranData];
+        }
+        // 1. Standard GetTrans by date range
         if (list.length === 0) {
-            list = await queryGetTrans({ fromDate: fmtIl(yesterday), toDate: fmtIl(tomorrow), TranType: 0 });
+            list = await queryGetTrans('GetTrans');
+        }
+        // 2. GetTrans by fromTranId: "0"
+        if (list.length === 0) {
+            const byIdList = await queryGetTrans('GetTrans', { fromTranId: '0' }, false);
+            if (byIdList.length > 0)
+                list = [...list, ...byIdList];
+        }
+        // 3. GetTransSite (portal / all transactions)
+        if (list.length === 0) {
+            const siteList = await queryGetTrans('GetTransSite', {
+                from: fmtSlash(monthAgo),
+                to: fmtSlash(tomorrow),
+            }, false);
+            if (siteList.length > 0)
+                list = [...list, ...siteList];
         }
         const targetAgorot = Math.round(params.amountILS * 100);
         const match = list.find((tx) => {
-            const txIds = [tx.TransactionId, tx.NumTransaction, tx.DocNumber, tx.ReceiptNumber, tx.Id].map((v) => String(v || '').trim());
+            const txIds = [
+                tx.TransactionId,
+                tx.NumTransaction,
+                tx.DocNumber,
+                tx.doc_number,
+                tx.ReceiptNumber,
+                tx.CompanyTranId,
+                tx.ApprovalNumber,
+                tx.Id,
+            ].map((v) => String(v || '').trim());
             return params.refId && txIds.includes(params.refId);
         }) ||
             list.find((tx) => {
-                const rawTotal = Number(tx.Total || tx.Amount || 0);
-                const sameAmount = rawTotal === targetAgorot || Math.round(rawTotal * 100) === targetAgorot;
-                const txName = `${tx.FirstName || ''} ${tx.LastName || ''}`.trim();
-                const sameName = txName.includes(params.firstName);
+                const rawTotal = Number(tx.Total || tx.Amount || tx.price || tx.total || 0);
+                const sameAmount = rawTotal === targetAgorot ||
+                    rawTotal === params.amountILS ||
+                    Math.round(rawTotal * 100) === targetAgorot;
+                const txName = `${tx.FirstName || ''} ${tx.LastName || ''} ${tx.ClientName || ''} ${tx.customer_name || ''}`.trim();
+                const sameName = params.firstName && txName.includes(params.firstName);
                 return sameAmount && sameName;
             });
         if (!match) {
-            console.log('[whatsappSaritBot] GetTrans no match found. count=', list.length, 'refId=', params.refId);
+            console.log('[whatsappSaritBot] GetTrans no match found. count=', list.length, 'refId=', params.refId, 'hasEzToken=', Boolean(params.ezCountToken), 'sample=', list[0] ? JSON.stringify(list[0]).slice(0, 300) : 'none');
             return { docUrl: '', docNumber: '' };
         }
-        const docUrl = extractKesherDocUrl(match);
-        const docNumber = String(match.DocNumber || match.ReceiptNumber || match.TransactionId || match.NumTransaction || '').trim();
+        const docUrl = extractKesherDocUrl(match) ||
+            String(match.pdf_link || match.pdf_link_copy || match.doc_url || match.url || '').trim();
+        const docNumber = String(match.DocNumber || match.doc_number || match.ReceiptNumber || match.TransactionId || match.NumTransaction || '').trim();
         console.log('[whatsappSaritBot] GetTrans matched tx:', JSON.stringify({ docNumber, hasDocUrl: Boolean(docUrl), keys: Object.keys(match) }));
         return { docUrl, docNumber };
     }
@@ -797,6 +869,7 @@ async function issueLiveManualReceiptForTenant(params) {
                 userName,
                 apiKey,
                 bearerToken,
+                ezCountToken: String(keys.kesherEzCountToken || '').trim() || undefined,
                 refId,
                 firstName,
                 lastName,
@@ -829,7 +902,7 @@ function stripUndefinedDeep(value) {
     return value;
 }
 async function handleWhatsAppSaritBot(input) {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c, _d, _e, _f, _g, _h;
     const cleanText = normalizeInput(input.messageText);
     const hasImage = Boolean((_a = input.fileMessageData) === null || _a === void 0 ? void 0 : _a.downloadUrl);
     if (!cleanText && !hasImage)
@@ -918,26 +991,204 @@ async function handleWhatsAppSaritBot(input) {
         await reply('אנא בחר מספר משרד מהרשימה (או *0* לסגירה).');
         return true;
     }
-    // 1. MAIN MENU
+    // 1. MAIN MENU (Flat, kid-friendly + One-Shot & Check Photo support)
     if (session.stage === 'main_menu') {
-        if (cleanText === '1' || cleanText.includes('פעול')) {
-            await saveSession({ stage: 'actions_menu' });
-            await reply(buildActionsMenuText(activeProvider));
+        const startPaymentRequest = async (prefill) => {
+            await saveSession({
+                stage: 'action_step',
+                actionId: 'payment_request',
+                stepIndex: 0,
+                answers: prefill || {},
+            });
+            await reply('💳 *גביית תשלום*\nמה שם הלקוח? (או כתוב ישר: *שם + סכום + שירות*)');
+        };
+        const startReceiptIssue = async (prefill) => {
+            await saveSession({
+                stage: 'action_step',
+                actionId: 'receipt_issue',
+                stepIndex: 0,
+                answers: prefill || {},
+            });
+            await reply('🧾 *הוצאת קבלה*\nמה שם הלקוח? (או כתוב ישר: *שם + סכום + אמצעי תשלום*, או שלח *תמונת צ׳ק*)');
+        };
+        // Direct Check Photo at Main Menu!
+        if (hasImage && ((_d = input.fileMessageData) === null || _d === void 0 ? void 0 : _d.downloadUrl)) {
+            const answers = {
+                docTypeHe: 'קבלה',
+                paymentMethodHe: 'צ׳ק',
+                checkDepositReminder: 'yes',
+            };
+            try {
+                const extracted = await extractCheckFromUrlWithGemini(input.geminiKey, input.fileMessageData.downloadUrl, input.fileMessageData.mimeType || 'image/jpeg');
+                if (extracted.checkNumber)
+                    answers.checkNumber = String(extracted.checkNumber);
+                if (extracted.bankName)
+                    answers.bankName = String(extracted.bankName);
+                if (extracted.branchNumber)
+                    answers.branchNumber = String(extracted.branchNumber);
+                if (extracted.accountNumber)
+                    answers.accountNumber = String(extracted.accountNumber);
+                if (extracted.accountOwner)
+                    answers.accountOwner = String(extracted.accountOwner);
+                if (extracted.dueDate)
+                    answers.checkDueDate = String(extracted.dueDate);
+                if (extracted.amount && Number(extracted.amount) > 0)
+                    answers.amount = String(extracted.amount);
+            }
+            catch (err) {
+                console.warn('[whatsappSaritBot] Direct check OCR failed:', err);
+            }
+            const candidateName = cleanText || answers.accountOwner || '';
+            if (candidateName) {
+                const matches = await searchContactsByName(input.db, resolvedTenant, candidateName);
+                if (matches.length === 1) {
+                    answers.clientId = matches[0].id;
+                    answers.clientName = matches[0].name;
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 22, answers });
+                    await reply([
+                        `📸 *זיהיתי צ׳ק #${answers.checkNumber || '—'}*`,
+                        `לקוח: *${answers.clientName}*`,
+                        answers.amount ? `סכום: *₪${answers.amount}*` : '',
+                        answers.checkDueDate ? `פירעון: ${answers.checkDueDate}` : '',
+                        '',
+                        '1️⃣ אשר והפק קבלה + תזכורת',
+                        '2️⃣ אשר והפק קבלה ללא תזכורת',
+                    ]
+                        .filter(Boolean)
+                        .join('\n'));
+                    return true;
+                }
+                if (matches.length > 1) {
+                    answers.pendingQueryName = candidateName;
+                    answers.nextAfterContact = 'receipt_confirm_check';
+                    const lines = matches.map((m, i) => `${i + 1}️⃣ ${m.name}${m.phone ? ` (${m.phone})` : ''}`);
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 50, answers, contactsSnapshot: matches });
+                    await reply([
+                        `📸 זיהיתי צ׳ק${answers.amount ? ` על *₪${answers.amount}*` : ''}. מצאתי כמה לקוחות תואמים ל-*"${candidateName}"*:`,
+                        ...lines,
+                        `0️⃣ לקוח חדש בשם "${candidateName}"`,
+                    ].join('\n'));
+                    return true;
+                }
+                answers.clientName = candidateName;
+                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 22, answers });
+                await reply([
+                    `📸 *זיהיתי צ׳ק #${answers.checkNumber || '—'}*`,
+                    `לקוח: *${answers.clientName}*`,
+                    answers.amount ? `סכום: *₪${answers.amount}*` : '',
+                    '1️⃣ אשר והפק קבלה + תזכורת',
+                    '2️⃣ אשר והפק קבלה ללא תזכורת',
+                ]
+                    .filter(Boolean)
+                    .join('\n'));
+                return true;
+            }
+            await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 0, answers });
+            await reply(`📸 זיהיתי צ׳ק${answers.amount ? ` על *₪${answers.amount}*` : ''}! על שם איזה לקוח להפיק את הקבלה?`);
             return true;
         }
-        if (cleanText === '2' || cleanText.includes('נתונ') || cleanText.includes('דוח')) {
+        if (cleanText === '1') {
+            await startPaymentRequest();
+            return true;
+        }
+        if (cleanText === '2') {
+            await startReceiptIssue();
+            return true;
+        }
+        if (cleanText === '3' || cleanText.includes('נתונ') || cleanText.includes('דוח')) {
             await saveSession({ stage: 'data_menu' });
             await reply(buildDataMenuText());
             return true;
         }
-        if (cleanText === '3' || cleanText.includes('שאל')) {
+        if (cleanText === '4' || cleanText.includes('פעול')) {
+            await saveSession({ stage: 'actions_menu' });
+            await reply(buildActionsMenuText(activeProvider));
+            return true;
+        }
+        if (cleanText === '5' || cleanText.includes('שאל')) {
             await saveSession({ stage: 'free_chat' });
             await reply('אני כאן! כתוב לי כל שאלה או בקשה פיננסית (לחזרה כתוב *תפריט*, לסגירה *0*).');
             return true;
         }
+        // One-Shot natural language intent from main_menu
+        if (/(קבלה|חשבונית)/.test(cleanText)) {
+            const parsed = parseAmountAndDetails(cleanText);
+            const answers = Object.assign(Object.assign(Object.assign({ docTypeHe: parsed.docTypeHe || 'קבלה' }, (parsed.amount ? { amount: String(parsed.amount) } : {})), (parsed.paymentMethodHe ? { paymentMethodHe: parsed.paymentMethodHe } : {})), (parsed.descriptionHe ? { descriptionHe: parsed.descriptionHe } : {}));
+            if (parsed.remainderName) {
+                const matches = await searchContactsByName(input.db, resolvedTenant, parsed.remainderName);
+                if (matches.length > 1) {
+                    answers.pendingQueryName = parsed.remainderName;
+                    answers.nextAfterContact = 'receipt_after_name';
+                    const lines = matches.map((m, i) => `${i + 1}️⃣ ${m.name}${m.phone ? ` (${m.phone})` : ''}`);
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 50, answers, contactsSnapshot: matches });
+                    await reply([`מצאתי כמה לקוחות תואמים ל-*"${parsed.remainderName}"*, בחר מספר:`, ...lines, `0️⃣ לקוח חדש בשם "${parsed.remainderName}"`].join('\n'));
+                    return true;
+                }
+                if (matches.length === 1) {
+                    answers.clientId = matches[0].id;
+                    answers.clientName = matches[0].name;
+                }
+                else {
+                    answers.clientName = parsed.remainderName;
+                }
+                if (answers.amount && answers.paymentMethodHe) {
+                    if (answers.paymentMethodHe === 'צ׳ק') {
+                        await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 21, answers });
+                        await reply(`לקוח: *${answers.clientName}* · *₪${answers.amount}* (צ׳ק)\n📸 שלח *תמונת צ׳ק* (או כתוב *דלג* להפקה מיידית):`);
+                        return true;
+                    }
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 99, answers });
+                    await reply(`🧾 מוכנה להפיק *${answers.docTypeHe}* ל-*${answers.clientName}* על *₪${answers.amount}* (${answers.paymentMethodHe}).\nשלח *1* לאישור והפקה (או *0* לביטול):`);
+                    return true;
+                }
+                if (answers.amount && !answers.paymentMethodHe) {
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 2, answers });
+                    await reply(`לקוח: *${answers.clientName}* · *₪${answers.amount}*\nאיך שילם?\n1️⃣ מזומן\n2️⃣ העברה בנקאית\n3️⃣ ביט\n4️⃣ צ׳ק\n5️⃣ אשראי`);
+                    return true;
+                }
+                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 1, answers });
+                await reply(`לקוח: *${answers.clientName}*\nכמה שילם ואיך? (למשל: *500 מזומן*, או שלח *תמונת צ׳ק*)`);
+                return true;
+            }
+            await startReceiptIssue(answers);
+            return true;
+        }
+        if (/(גבי|תגב|לגבות|קישור תשלום|דרישת תשלום)/.test(cleanText)) {
+            const parsed = parseAmountAndDetails(cleanText);
+            const answers = Object.assign(Object.assign({}, (parsed.amount ? { amount: String(parsed.amount) } : {})), (parsed.descriptionHe ? { serviceTitleHe: parsed.descriptionHe } : {}));
+            if (parsed.remainderName) {
+                const matches = await searchContactsByName(input.db, resolvedTenant, parsed.remainderName);
+                if (matches.length > 1) {
+                    answers.pendingQueryName = parsed.remainderName;
+                    answers.nextAfterContact = 'payment_after_name';
+                    const lines = matches.map((m, i) => `${i + 1}️⃣ ${m.name}${m.phone ? ` (${m.phone})` : ''}`);
+                    await saveSession({ stage: 'action_step', actionId: 'payment_request', stepIndex: 50, answers, contactsSnapshot: matches });
+                    await reply([`מצאתי כמה לקוחות תואמים ל-*"${parsed.remainderName}"*, בחר מספר:`, ...lines, `0️⃣ לקוח חדש בשם "${parsed.remainderName}"`].join('\n'));
+                    return true;
+                }
+                if (matches.length === 1) {
+                    answers.clientId = matches[0].id;
+                    answers.clientName = matches[0].name;
+                    answers.phone = matches[0].phone;
+                }
+                else {
+                    answers.clientName = parsed.remainderName;
+                }
+                if (answers.amount) {
+                    await saveSession({ stage: 'action_step', actionId: 'payment_request', stepIndex: 2, answers });
+                    await reply(`לקוח: *${answers.clientName}* · *₪${answers.amount}*\nעבור איזה שירות או מוצר?`);
+                    return true;
+                }
+                await saveSession({ stage: 'action_step', actionId: 'payment_request', stepIndex: 1, answers });
+                await reply(`לקוח: *${answers.clientName}*\nמה הסכום בש״ח ועבור מה? (למשל: *450 על ייעוץ*)`);
+                return true;
+            }
+            await startPaymentRequest(answers);
+            return true;
+        }
         // Natural language fallback from main menu
         const ans = await askSaritGemini(input.geminiKey, cleanText, '');
-        await reply(`${ans}\n\n_(שלח *1* לפעולות, *2* להצגת נתונים, *0* לסגירה)_`);
+        await reply(`${ans}\n\n_(שלח *1* לגבייה, *2* לקבלה, *3* לנתונים, *0* לסגירה)_`);
         return true;
     }
     // 2. FREE CHAT
@@ -963,7 +1214,7 @@ async function handleWhatsAppSaritBot(input) {
             await reply(session.stage === 'data_list' ? buildDataMenuText() : buildMainMenuText(input.senderName, activeProvider));
             return true;
         }
-        if (session.stage === 'data_list' && ((_d = session.dataRows) === null || _d === void 0 ? void 0 : _d.length)) {
+        if (session.stage === 'data_list' && ((_e = session.dataRows) === null || _e === void 0 ? void 0 : _e.length)) {
             const idx = Number(cleanText) - 1;
             if (Number.isInteger(idx) && idx >= 0 && idx < session.dataRows.length) {
                 const row = session.dataRows[idx];
@@ -1061,27 +1312,23 @@ async function handleWhatsAppSaritBot(input) {
             return true;
         }
         if (cleanText === '1') {
-            const contacts = await fetchTopContacts(input.db, resolvedTenant);
             await saveSession({
                 stage: 'action_step',
                 actionId: 'payment_request',
                 stepIndex: 0,
                 answers: {},
-                contactsSnapshot: contacts,
             });
-            await reply(`💳 *יצירת קישור תשלום*\n${formatContactsPrompt(contacts)}`);
+            await reply('💳 *גביית תשלום*\nמה שם הלקוח? (או כתוב ישר: *שם + סכום + שירות*)');
             return true;
         }
         if (cleanText === '2') {
-            const contacts = await fetchTopContacts(input.db, resolvedTenant);
             await saveSession({
                 stage: 'action_step',
                 actionId: 'receipt_issue',
                 stepIndex: 0,
                 answers: {},
-                contactsSnapshot: contacts,
             });
-            await reply(`🧾 *הפקת קבלה / חשבונית*\n${formatContactsPrompt(contacts)}`);
+            await reply('🧾 *הוצאת קבלה*\nמה שם הלקוח? (או כתוב ישר: *שם + סכום + אמצעי תשלום*, או שלח *תמונת צ׳ק*)');
             return true;
         }
         if (cleanText === '3') {
@@ -1112,7 +1359,6 @@ async function handleWhatsAppSaritBot(input) {
             return true;
         }
         if (cleanText === '6') {
-            const contacts = await fetchTopContacts(input.db, resolvedTenant);
             const recentData = await loadDataCategory(input.db, resolvedTenant, 'payments_receipts');
             const docsSnapshot = recentData.rows.map((r) => (Object.assign({ id: r.id, title: r.titleHe, body: `${r.titleHe}\n${r.detailHe}` }, (r.url ? { url: r.url } : {}))));
             await saveSession({
@@ -1120,10 +1366,9 @@ async function handleWhatsAppSaritBot(input) {
                 actionId: 'crm_send_receipt_doc',
                 stepIndex: 0,
                 answers: {},
-                contactsSnapshot: contacts,
                 docsSnapshot,
             });
-            await reply(`📨 *שליחת קבלה / מסמך ללקוח מה-CRM*\n${formatContactsPrompt(contacts)}`);
+            await reply('📨 *שליחת קבלה / מסמך ללקוח מה-CRM*\nמה שם הלקוח?');
             return true;
         }
         // Free-text fallback in actions_menu -> answer via Gemini instead of rejecting
@@ -1139,42 +1384,18 @@ async function handleWhatsAppSaritBot(input) {
         const answers = Object.assign({}, (session.answers || {}));
         const step = Number(session.stepIndex || 0);
         const contacts = session.contactsSnapshot || [];
-        // 5A. PAYMENT REQUEST
+        // 5A. PAYMENT REQUEST (Smart Contact Search + 2-Step Simple Flow)
         if (session.actionId === 'payment_request') {
-            if (step === 0) {
-                const pickedIdx = Number(cleanText) - 1;
-                if (Number.isInteger(pickedIdx) && pickedIdx >= 0 && pickedIdx < contacts.length) {
-                    answers.clientName = contacts[pickedIdx].name;
-                    answers.phone = contacts[pickedIdx].phone;
-                }
-                else {
-                    answers.clientName = cleanText;
-                }
-                await saveSession({ stage: 'action_step', actionId: 'payment_request', stepIndex: 1, answers, contactsSnapshot: contacts });
-                await reply(`מצוין (${answers.clientName}). מה הסכום לתשלום בש״ח? (למשל: 450)`);
-                return true;
-            }
-            if (step === 1) {
-                const amt = Number(cleanText.replace(/[^\d.]/g, ''));
-                if (!Number.isFinite(amt) || amt <= 0) {
-                    await reply('אנא הזן סכום תקין במספרים (למשל: 450):');
-                    return true;
-                }
-                answers.amount = String(amt);
-                await saveSession({ stage: 'action_step', actionId: 'payment_request', stepIndex: 2, answers, contactsSnapshot: contacts });
-                await reply('עבור איזה שירות או מוצר דרישת התשלום?');
-                return true;
-            }
-            if (step === 2) {
-                answers.serviceTitleHe = cleanText;
+            const finishPaymentRequest = async (finalAnswers) => {
+                const service = finalAnswers.serviceTitleHe || 'תשלום עבור שירות';
                 const exec = await (0, workerActionExecutor_1.handleExecuteWorkerAction)(input.db, {
                     tenantId: resolvedTenant,
                     workerId: 'sarit_accounting',
                     actionType: 'payment_request',
                     payload: {
-                        serviceTitleHe: answers.serviceTitleHe,
-                        amountILS: Number(answers.amount),
-                        clientNameHe: answers.clientName,
+                        serviceTitleHe: service,
+                        amountILS: Number(finalAnswers.amount),
+                        clientNameHe: finalAnswers.clientName,
                     },
                 });
                 await recordSaritOfficeConversation({
@@ -1182,30 +1403,353 @@ async function handleWhatsAppSaritBot(input) {
                     tenantId: resolvedTenant,
                     actionId: 'qa_sarit_payment_request',
                     actionTitle: 'יצירת קישור תשלום וגבייה',
-                    outputSummary: `קישור תשלום ל-${answers.clientName} בסך ₪${Number(answers.amount).toLocaleString('he-IL')} (${answers.serviceTitleHe})`,
-                    answers,
+                    outputSummary: `קישור תשלום ל-${finalAnswers.clientName} בסך ₪${Number(finalAnswers.amount).toLocaleString('he-IL')} (${service})`,
+                    answers: Object.assign(Object.assign({}, finalAnswers), { serviceTitleHe: service }),
                 });
-                await saveSession({ stage: 'actions_menu' });
+                await saveSession({ stage: 'main_menu' });
                 await reply([
                     `✅ *דרישת התשלום נוצרה ונשמרה!*`,
-                    `לקוח: ${answers.clientName}`,
-                    `שירות: ${answers.serviceTitleHe}`,
-                    `סכום: ₪${Number(answers.amount).toLocaleString('he-IL')}`,
+                    `לקוח: ${finalAnswers.clientName}`,
+                    `שירות: ${service}`,
+                    `סכום: ₪${Number(finalAnswers.amount).toLocaleString('he-IL')}`,
                     exec.paymentUrl ? `\n🔗 *קישור תשלום:* ${exec.paymentUrl}` : '',
                     exec.whatsappShareUrl ? `📲 *קישור שיתוף ללקוח:* ${exec.whatsappShareUrl}` : '',
                     '',
-                    '_(חזרנו לתפריט הפעולות — שלח *9* לתפריט ראשי או *0* לסגירה)_',
+                    '_(חזרנו לתפריט הראשי — שלח *תפריט* או *0* לסגירה)_',
+                ]
+                    .filter(Boolean)
+                    .join('\n'));
+            };
+            // Step 50: Disambiguate overlapping contact names
+            if (step === 50) {
+                const pickedIdx = Number(cleanText) - 1;
+                if (cleanText === '0') {
+                    answers.clientName = answers.pendingQueryName || 'לקוח';
+                    delete answers.clientId;
+                }
+                else if (Number.isInteger(pickedIdx) && pickedIdx >= 0 && pickedIdx < contacts.length) {
+                    answers.clientId = contacts[pickedIdx].id;
+                    answers.clientName = contacts[pickedIdx].name;
+                    answers.phone = contacts[pickedIdx].phone;
+                }
+                else {
+                    await reply('אנא בחר מספר מהרשימה (או *0* לשם חדש):');
+                    return true;
+                }
+                if (answers.amount && answers.serviceTitleHe) {
+                    await finishPaymentRequest(answers);
+                    return true;
+                }
+                if (answers.amount) {
+                    await saveSession({ stage: 'action_step', actionId: 'payment_request', stepIndex: 2, answers });
+                    await reply(`מעולה, *${answers.clientName}* ✓ (₪${answers.amount})\nעבור איזה שירות או מוצר?`);
+                    return true;
+                }
+                await saveSession({ stage: 'action_step', actionId: 'payment_request', stepIndex: 1, answers });
+                await reply(`מעולה, *${answers.clientName}* ✓\nמה הסכום בש״ח ועבור מה? (למשל: *450 על ייעוץ*)`);
+                return true;
+            }
+            if (step === 0) {
+                const parsed = parseAmountAndDetails(cleanText);
+                const nameToSearch = parsed.remainderName || cleanText;
+                if (parsed.amount)
+                    answers.amount = String(parsed.amount);
+                if (parsed.descriptionHe)
+                    answers.serviceTitleHe = parsed.descriptionHe;
+                const matches = await searchContactsByName(input.db, resolvedTenant, nameToSearch);
+                if (matches.length > 1) {
+                    answers.pendingQueryName = nameToSearch;
+                    const lines = matches.map((m, i) => `${i + 1}️⃣ ${m.name}${m.phone ? ` (${m.phone})` : ''}`);
+                    await saveSession({ stage: 'action_step', actionId: 'payment_request', stepIndex: 50, answers, contactsSnapshot: matches });
+                    await reply([`מצאתי כמה לקוחות תואמים ל-*"${nameToSearch}"*, בחר מספר:`, ...lines, `0️⃣ לקוח חדש בשם "${nameToSearch}"`].join('\n'));
+                    return true;
+                }
+                if (matches.length === 1) {
+                    answers.clientId = matches[0].id;
+                    answers.clientName = matches[0].name;
+                    answers.phone = matches[0].phone;
+                }
+                else {
+                    answers.clientName = nameToSearch;
+                }
+                if (answers.amount && answers.serviceTitleHe) {
+                    await finishPaymentRequest(answers);
+                    return true;
+                }
+                if (answers.amount) {
+                    await saveSession({ stage: 'action_step', actionId: 'payment_request', stepIndex: 2, answers });
+                    await reply(`לקוח: *${answers.clientName}* ✓ (₪${answers.amount})\nעבור איזה שירות או מוצר?`);
+                    return true;
+                }
+                await saveSession({ stage: 'action_step', actionId: 'payment_request', stepIndex: 1, answers });
+                await reply(`לקוח: *${answers.clientName}*${matches.length === 1 ? ' ✓' : ''}\nמה הסכום בש״ח ועבור מה? (למשל: *450 על ייעוץ*)`);
+                return true;
+            }
+            if (step === 1) {
+                const parsed = parseAmountAndDetails(cleanText);
+                if (!parsed.amount || parsed.amount <= 0) {
+                    await reply('אנא הזן סכום תקין במספרים (למשל: *450* או *450 על ייעוץ*):');
+                    return true;
+                }
+                answers.amount = String(parsed.amount);
+                if (parsed.descriptionHe) {
+                    answers.serviceTitleHe = parsed.descriptionHe;
+                    await finishPaymentRequest(answers);
+                    return true;
+                }
+                await saveSession({ stage: 'action_step', actionId: 'payment_request', stepIndex: 2, answers });
+                await reply('עבור איזה שירות או מוצר דרישת התשלום?');
+                return true;
+            }
+            if (step === 2) {
+                answers.serviceTitleHe = cleanText;
+                await finishPaymentRequest(answers);
+                return true;
+            }
+        }
+        // 5B. RECEIPT ISSUE (Smart Contact Search + One-Shot + Direct Check Photo + 1-min Auto Sync)
+        if (session.actionId === 'receipt_issue') {
+            const finalizeAndIssueReceipt = async (finalAnswers) => {
+                const amountILS = Number(finalAnswers.amount || 0);
+                const docTypeHe = finalAnswers.docTypeHe || 'קבלה';
+                const paymentMethodHe = finalAnswers.paymentMethodHe || 'מזומן';
+                const descriptionHe = finalAnswers.descriptionHe || 'שירותים מקצועיים';
+                // 1. Send request to Kesher / Nedarim FIRST and wait for confirmation (no dummy KOS receipt!)
+                const liveGateway = await issueLiveManualReceiptForTenant({
+                    db: input.db,
+                    tenantId: resolvedTenant,
+                    activeProvider,
+                    clientName: finalAnswers.clientName,
+                    amountILS,
+                    paymentMethodHe,
+                    descriptionHe,
+                    checkNumber: finalAnswers.checkNumber,
+                    bankName: finalAnswers.bankName,
+                    branchNumber: finalAnswers.branchNumber,
+                    accountNumber: finalAnswers.accountNumber,
+                });
+                if (!liveGateway.issued) {
+                    await saveSession({ stage: 'main_menu' });
+                    await reply([
+                        `❌ *הפקת הקבלה ב-${liveGateway.provider} לא אושרה*`,
+                        liveGateway.note ? `סיבה: ${liveGateway.note}` : '',
+                        'לא נוצרה קבלה פיקטיבית במערכת.',
+                        '',
+                        '_(חזרנו לתפריט הראשי — שלח *תפריט* או *0* לסגירה)_',
+                    ]
+                        .filter(Boolean)
+                        .join('\n'));
+                    return true;
+                }
+                const ts = Date.now();
+                const nowIso = new Date().toISOString();
+                const realDocNumber = String(liveGateway.docNumber || liveGateway.refId || ts).trim();
+                const realDocUrl = String(liveGateway.docUrl || '').trim();
+                const docId = `doc_${ts}`;
+                const txDocId = `tx_${realDocNumber}_${ts}`;
+                // 2. Save confirmed real receipt to accounting_documents & kesher_transactions
+                const tRef = input.db.collection('tenants').doc(resolvedTenant);
+                await Promise.all([
+                    tRef.collection('accounting_documents').doc(docId).set({
+                        id: docId,
+                        docNumber: realDocNumber,
+                        docTypeHe,
+                        clientNameHe: finalAnswers.clientName || 'לקוח',
+                        contactId: finalAnswers.clientId || null,
+                        amountILS,
+                        descriptionHe,
+                        paymentMethodHe,
+                        provider: liveGateway.provider,
+                        kesherTransactionId: liveGateway.refId || realDocNumber,
+                        docUrl: realDocUrl,
+                        receiptUrl: realDocUrl,
+                        status: 'issued_live',
+                        createdAtIso: nowIso,
+                        createdByWorkerId: 'sarit_accounting',
+                    }),
+                    tRef.collection('kesher_transactions').doc(txDocId).set({
+                        id: txDocId,
+                        transactionId: realDocNumber,
+                        date: nowIso,
+                        amount: amountILS,
+                        clientName: finalAnswers.clientName || 'לקוח',
+                        contactId: finalAnswers.clientId || null,
+                        paymentMethod: paymentMethodHe,
+                        documentType: docTypeHe === 'חשבונית מס קבלה' ? '320' : '400',
+                        status: 'Success',
+                        receiptUrl: realDocUrl,
+                        provider: liveGateway.provider,
+                        createdAtIso: nowIso,
+                    }),
+                ]);
+                // 3. Store the original receipt on the Contact Card in CRM
+                let resolvedContactId = finalAnswers.clientId || '';
+                if (!resolvedContactId && finalAnswers.clientName) {
+                    try {
+                        const cSnap = await tRef.collection('contacts').limit(80).get();
+                        const targetName = finalAnswers.clientName.trim().toLowerCase();
+                        const found = cSnap.docs.find((d) => {
+                            const cd = d.data() || {};
+                            const n = String(cd.full_name || cd.name || cd.conta_name || '').trim().toLowerCase();
+                            return n && n === targetName;
+                        });
+                        if (found)
+                            resolvedContactId = found.id;
+                    }
+                    catch (_a) { }
+                }
+                if (resolvedContactId) {
+                    try {
+                        const contactRef = tRef.collection('contacts').doc(resolvedContactId);
+                        const contactSnap = await contactRef.get();
+                        const cData = contactSnap.exists ? contactSnap.data() || {} : {};
+                        const existingPayments = Array.isArray(cData.payments) ? cData.payments : [];
+                        const newPaymentRecord = {
+                            id: `pay_${ts}`,
+                            date: nowIso.slice(0, 10),
+                            amount: amountILS,
+                            paymentType: paymentMethodHe + (finalAnswers.checkNumber ? ` (${finalAnswers.checkNumber})` : ''),
+                            receiptType: docTypeHe === 'חשבונית מס קבלה' ? '320' : '400',
+                            kesherStatus: 'Success',
+                            receiptLink: realDocUrl,
+                            receiptNumber: realDocNumber,
+                        };
+                        await contactRef.set(Object.assign(Object.assign({ payments: [newPaymentRecord, ...existingPayments], total_spent: (Number(cData.total_spent) || 0) + amountILS, order_count: (Number(cData.order_count) || 0) + 1, last_order_date: nowIso.slice(0, 10), last_receipt_number: realDocNumber }, (realDocUrl ? { last_receipt_url: realDocUrl } : {})), { updatedAtIso: nowIso }), { merge: true });
+                    }
+                    catch (err) {
+                        console.warn('[whatsappSaritBot] Failed to store receipt on contact card:', err);
+                    }
+                }
+                if (paymentMethodHe === 'צ׳ק' && finalAnswers.checkDepositReminder === 'yes') {
+                    await tRef.collection('check_deposit_reminders').add({
+                        clientName: finalAnswers.clientName,
+                        contactId: resolvedContactId || null,
+                        amountILS,
+                        checkNumber: finalAnswers.checkNumber || '',
+                        bankName: finalAnswers.bankName || '',
+                        branchNumber: finalAnswers.branchNumber || '',
+                        accountNumber: finalAnswers.accountNumber || '',
+                        dueDate: finalAnswers.checkDueDate || '',
+                        receiptRefId: realDocNumber,
+                        status: 'pending',
+                        createdAtIso: nowIso,
+                        createdByWorkerId: 'sarit_accounting',
+                    });
+                }
+                await recordSaritOfficeConversation({
+                    db: input.db,
+                    tenantId: resolvedTenant,
+                    actionId: 'qa_sarit_receipt_issue',
+                    actionTitle: 'הפקת קבלה או חשבונית אוטומטית',
+                    outputSummary: `${docTypeHe} #${realDocNumber} עבור ${finalAnswers.clientName} בסך ₪${amountILS.toLocaleString('he-IL')} (${paymentMethodHe})`,
+                    answers: Object.assign(Object.assign({}, finalAnswers), { docTypeHe, paymentMethodHe, descriptionHe }),
+                });
+                let managerChatId = input.targetChatId;
+                try {
+                    const [tDoc, keysDoc] = await Promise.all([
+                        tRef.get(),
+                        tRef.collection('settings').doc('api_keys').get(),
+                    ]);
+                    const tData = tDoc.exists ? tDoc.data() || {} : {};
+                    const kData = keysDoc.exists ? keysDoc.data() || {} : {};
+                    const candidateRaw = tData.ownerPhone ||
+                        tData.whatsapp ||
+                        tData.adminPhone ||
+                        tData.contactPhone ||
+                        (Array.isArray(kData.whatsappAdminPhones) ? kData.whatsappAdminPhones[0] : kData.whatsappAdminPhones) ||
+                        (Array.isArray(kData.adminPhones) ? kData.adminPhones[0] : kData.adminPhones) ||
+                        '';
+                    const digits = String(candidateRaw || '').replace(/\D/g, '');
+                    const normMgr = digits.startsWith('0') ? `972${digits.slice(1)}` : digits;
+                    if (normMgr.length >= 9) {
+                        managerChatId = `${normMgr}@c.us`;
+                    }
+                }
+                catch (_b) { }
+                const docCaption = [
+                    `🧾 *${docTypeHe} מקורית #${realDocNumber}*`,
+                    `לקוח: ${finalAnswers.clientName}`,
+                    `סכום: ₪${amountILS.toLocaleString('he-IL')} (${paymentMethodHe})`,
+                    `פירוט: ${descriptionHe}`,
+                    resolvedContactId ? '📁 נשמר בכרטיס איש הקשר' : '',
+                ]
+                    .filter(Boolean)
+                    .join('\n');
+                let docSentToManager = false;
+                if (realDocUrl) {
+                    try {
+                        await (0, whatsappFlyerLanding_1.sendGreenApiFileByUrl)(input.greenApiInstanceId, input.greenApiToken, managerChatId, realDocUrl, `receipt_${realDocNumber}.pdf`, docCaption);
+                        docSentToManager = true;
+                    }
+                    catch (err) {
+                        console.warn('[whatsappSaritBot] sendGreenApiFileByUrl to manager failed:', err);
+                    }
+                }
+                else {
+                    await tRef.collection('pending_kesher_receipts').doc(docId).set({
+                        tenantId: resolvedTenant,
+                        docId,
+                        txDocId,
+                        refId: liveGateway.refId || realDocNumber,
+                        docNumber: realDocNumber,
+                        contactId: resolvedContactId || null,
+                        clientName: finalAnswers.clientName || 'לקוח',
+                        amountILS,
+                        paymentMethodHe,
+                        descriptionHe,
+                        docTypeHe,
+                        managerChatId,
+                        greenApiInstanceId: input.greenApiInstanceId,
+                        greenApiToken: input.greenApiToken,
+                        readyAtMs: Date.now() + 60000,
+                        attempts: 0,
+                        status: 'pending',
+                        createdAtIso: nowIso,
+                    });
+                    if (managerChatId !== input.targetChatId) {
+                        try {
+                            await (0, whatsappFlyerLanding_1.sendGreenApiText)(input.greenApiInstanceId, input.greenApiToken, managerChatId, docCaption);
+                        }
+                        catch (_c) { }
+                    }
+                }
+                await saveSession({ stage: 'main_menu' });
+                await reply([
+                    `✅ *המסמך המקורי הופק ואושר ב-${liveGateway.provider}!*`,
+                    `סוג: ${docTypeHe} #${realDocNumber}`,
+                    `לקוח: ${finalAnswers.clientName}`,
+                    `סכום: ₪${amountILS.toLocaleString('he-IL')} (${paymentMethodHe})`,
+                    resolvedContactId ? '📁 הקבלה נשמרה בכרטיס איש הקשר' : '',
+                    realDocUrl
+                        ? `🔗 *קישור לקבלה המקורית:* ${realDocUrl}`
+                        : '⏳ *הקבלה המקורית תישלף מקשר אוטומטית בעוד כדקה ותישלח לוואטסאפ של מנהל הטננט*',
+                    docSentToManager ? '📲 *המסמך נשלח לוואטסאפ של מנהל הטננט*' : '',
+                    finalAnswers.checkNumber ? `צ׳ק #${finalAnswers.checkNumber} · בנק ${finalAnswers.bankName || '—'}` : '',
+                    finalAnswers.checkDepositReminder === 'yes' ? `🔔 נשמרה תזכורת להפקדת הצ׳ק!` : '',
+                    '',
+                    '_(חזרנו לתפריט הראשי — שלח *תפריט* או *0* לסגירה)_',
                 ]
                     .filter(Boolean)
                     .join('\n'));
                 return true;
+            };
+            // Step 99: One-Shot confirmation
+            if (step === 99) {
+                if (cleanText === '1' || cleanText.includes('אשר') || cleanText.includes('כן')) {
+                    return finalizeAndIssueReceipt(answers);
+                }
+                await saveSession({ stage: 'main_menu' });
+                await reply(buildMainMenuText(input.senderName, activeProvider));
+                return true;
             }
-        }
-        // 5B. RECEIPT ISSUE (with Check AI scan + CRM save + Deposit Reminder!)
-        if (session.actionId === 'receipt_issue') {
-            if (step === 0) {
+            // Step 50: Disambiguate overlapping contact names
+            if (step === 50) {
                 const pickedIdx = Number(cleanText) - 1;
-                if (Number.isInteger(pickedIdx) && pickedIdx >= 0 && pickedIdx < contacts.length) {
+                if (cleanText === '0') {
+                    answers.clientName = answers.pendingQueryName || 'לקוח';
+                    delete answers.clientId;
+                }
+                else if (Number.isInteger(pickedIdx) && pickedIdx >= 0 && pickedIdx < contacts.length) {
                     answers.clientId = contacts[pickedIdx].id;
                     answers.clientName = contacts[pickedIdx].name;
                     if (contacts[pickedIdx].bankName)
@@ -1216,39 +1760,211 @@ async function handleWhatsAppSaritBot(input) {
                         answers.accountNumber = contacts[pickedIdx].bankAccount;
                 }
                 else {
-                    answers.clientName = cleanText;
-                }
-                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 1, answers, contactsSnapshot: contacts });
-                await reply(`לקוח: *${answers.clientName}*\nאיזה סוג מסמך להפיק?\n1️⃣ קבלה\n2️⃣ חשבונית מס קבלה`);
-                return true;
-            }
-            if (step === 1) {
-                answers.docTypeHe = cleanText === '2' || cleanText.includes('חשבונית') ? 'חשבונית מס קבלה' : 'קבלה';
-                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 2, answers, contactsSnapshot: contacts });
-                await reply('מה אמצעי התשלום?\n1️⃣ אשראי\n2️⃣ ביט\n3️⃣ העברה בנקאית\n4️⃣ צ׳ק\n5️⃣ מזומן');
-                return true;
-            }
-            if (step === 2) {
-                const methodMap = {
-                    '1': 'אשראי',
-                    '2': 'ביט',
-                    '3': 'העברה בנקאית',
-                    '4': 'צ׳ק',
-                    '5': 'מזומן',
-                };
-                const chosen = methodMap[cleanText] || (cleanText.includes('צ׳ק') || cleanText.includes('ציק') ? 'צ׳ק' : cleanText);
-                answers.paymentMethodHe = chosen;
-                if (chosen === 'צ׳ק') {
-                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 21, answers, contactsSnapshot: contacts });
-                    await reply('📸 שלח כעת *תמונת צ׳ק* לזיהוי אוטומטי ב-AI (או כתוב *דלג* להמשך ידני):');
+                    await reply('אנא בחר מספר מהרשימה (או *0* לשם חדש):');
                     return true;
                 }
-                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 3, answers, contactsSnapshot: contacts });
-                await reply('מה הסכום בש״ח? (למשל: 500)');
+                if (answers.nextAfterContact === 'receipt_confirm_check') {
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 22, answers });
+                    await reply([
+                        `לקוח: *${answers.clientName}* ✓`,
+                        answers.amount ? `סכום: *₪${answers.amount}*` : '',
+                        '1️⃣ אשר והפק קבלה + תזכורת',
+                        '2️⃣ אשר והפק קבלה ללא תזכורת',
+                    ]
+                        .filter(Boolean)
+                        .join('\n'));
+                    return true;
+                }
+                if (answers.amount && answers.paymentMethodHe) {
+                    if (answers.paymentMethodHe === 'צ׳ק' && !answers.checkNumber) {
+                        await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 21, answers });
+                        await reply(`לקוח: *${answers.clientName}* ✓ · *₪${answers.amount}* (צ׳ק)\n📸 שלח *תמונת צ׳ק* (או כתוב *דלג* להפקה מיידית):`);
+                        return true;
+                    }
+                    return finalizeAndIssueReceipt(answers);
+                }
+                if (answers.amount && !answers.paymentMethodHe) {
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 2, answers });
+                    await reply(`לקוח: *${answers.clientName}* ✓ · *₪${answers.amount}*\nאיך שילם?\n1️⃣ מזומן\n2️⃣ העברה בנקאית\n3️⃣ ביט\n4️⃣ צ׳ק\n5️⃣ אשראי`);
+                    return true;
+                }
+                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 1, answers });
+                await reply(`מעולה, *${answers.clientName}* ✓\nכמה שילם ואיך? (למשל: *500 מזומן*, או שלח *תמונת צ׳ק*)`);
                 return true;
             }
+            // Step 0: Client Name (with smart search, or direct Check Photo)
+            if (step === 0) {
+                if (hasImage && ((_f = input.fileMessageData) === null || _f === void 0 ? void 0 : _f.downloadUrl)) {
+                    answers.paymentMethodHe = 'צ׳ק';
+                    answers.docTypeHe = answers.docTypeHe || 'קבלה';
+                    try {
+                        const extracted = await extractCheckFromUrlWithGemini(input.geminiKey, input.fileMessageData.downloadUrl, input.fileMessageData.mimeType || 'image/jpeg');
+                        if (extracted.checkNumber)
+                            answers.checkNumber = String(extracted.checkNumber);
+                        if (extracted.bankName)
+                            answers.bankName = String(extracted.bankName);
+                        if (extracted.branchNumber)
+                            answers.branchNumber = String(extracted.branchNumber);
+                        if (extracted.accountNumber)
+                            answers.accountNumber = String(extracted.accountNumber);
+                        if (extracted.accountOwner)
+                            answers.accountOwner = String(extracted.accountOwner);
+                        if (extracted.dueDate)
+                            answers.checkDueDate = String(extracted.dueDate);
+                        if (extracted.amount && Number(extracted.amount) > 0)
+                            answers.amount = String(extracted.amount);
+                    }
+                    catch (_j) { }
+                    const candidateName = cleanText || answers.accountOwner || '';
+                    if (candidateName) {
+                        const matches = await searchContactsByName(input.db, resolvedTenant, candidateName);
+                        if (matches.length === 1) {
+                            answers.clientId = matches[0].id;
+                            answers.clientName = matches[0].name;
+                        }
+                        else if (matches.length > 1) {
+                            answers.pendingQueryName = candidateName;
+                            answers.nextAfterContact = 'receipt_confirm_check';
+                            const lines = matches.map((m, i) => `${i + 1}️⃣ ${m.name}${m.phone ? ` (${m.phone})` : ''}`);
+                            await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 50, answers, contactsSnapshot: matches });
+                            await reply([`📸 זיהיתי צ׳ק. מצאתי כמה לקוחות תואמים ל-*"${candidateName}"*:`, ...lines, `0️⃣ לקוח חדש בשם "${candidateName}"`].join('\n'));
+                            return true;
+                        }
+                        else {
+                            answers.clientName = candidateName;
+                        }
+                        await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 22, answers });
+                        await reply(`📸 *זיהיתי צ׳ק #${answers.checkNumber || '—'}* (${answers.clientName}${answers.amount ? `, ₪${answers.amount}` : ''})\n1️⃣ אשר והפק קבלה + תזכורת\n2️⃣ אשר והפק קבלה ללא תזכורת`);
+                        return true;
+                    }
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 0, answers });
+                    await reply('📸 זיהיתי את פרטי הצ׳ק! על שם איזה לקוח להפיק?');
+                    return true;
+                }
+                const parsed = parseAmountAndDetails(cleanText);
+                const nameToSearch = parsed.remainderName || cleanText;
+                if (parsed.docTypeHe)
+                    answers.docTypeHe = parsed.docTypeHe;
+                if (parsed.amount)
+                    answers.amount = String(parsed.amount);
+                if (parsed.paymentMethodHe)
+                    answers.paymentMethodHe = parsed.paymentMethodHe;
+                if (parsed.descriptionHe)
+                    answers.descriptionHe = parsed.descriptionHe;
+                const matches = await searchContactsByName(input.db, resolvedTenant, nameToSearch);
+                if (matches.length > 1) {
+                    answers.pendingQueryName = nameToSearch;
+                    const lines = matches.map((m, i) => `${i + 1}️⃣ ${m.name}${m.phone ? ` (${m.phone})` : ''}`);
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 50, answers, contactsSnapshot: matches });
+                    await reply([`מצאתי כמה לקוחות תואמים ל-*"${nameToSearch}"*, בחר מספר:`, ...lines, `0️⃣ לקוח חדש בשם "${nameToSearch}"`].join('\n'));
+                    return true;
+                }
+                if (matches.length === 1) {
+                    answers.clientId = matches[0].id;
+                    answers.clientName = matches[0].name;
+                    if (matches[0].bankName)
+                        answers.bankName = matches[0].bankName;
+                    if (matches[0].bankBranch)
+                        answers.branchNumber = matches[0].bankBranch;
+                    if (matches[0].bankAccount)
+                        answers.accountNumber = matches[0].bankAccount;
+                }
+                else {
+                    answers.clientName = nameToSearch;
+                }
+                if (answers.amount && answers.paymentMethodHe) {
+                    if (answers.paymentMethodHe === 'צ׳ק' && !answers.checkNumber) {
+                        await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 21, answers });
+                        await reply(`לקוח: *${answers.clientName}* · *₪${answers.amount}* (צ׳ק)\n📸 שלח *תמונת צ׳ק* (או כתוב *דלג* להפקה מיידית):`);
+                        return true;
+                    }
+                    return finalizeAndIssueReceipt(answers);
+                }
+                if (answers.amount && !answers.paymentMethodHe) {
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 2, answers });
+                    await reply(`לקוח: *${answers.clientName}* · *₪${answers.amount}*\nאיך שילם?\n1️⃣ מזומן\n2️⃣ העברה בנקאית\n3️⃣ ביט\n4️⃣ צ׳ק\n5️⃣ אשראי`);
+                    return true;
+                }
+                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 1, answers });
+                await reply(`לקוח: *${answers.clientName}*${matches.length === 1 ? ' ✓' : ''}\nכמה שילם ואיך? (למשל: *500 מזומן*, או שלח *תמונת צ׳ק*)`);
+                return true;
+            }
+            // Step 1: Amount + optional Method + optional Description in one message (or Check Photo)
+            if (step === 1) {
+                if (hasImage && ((_g = input.fileMessageData) === null || _g === void 0 ? void 0 : _g.downloadUrl)) {
+                    answers.paymentMethodHe = 'צ׳ק';
+                    try {
+                        const extracted = await extractCheckFromUrlWithGemini(input.geminiKey, input.fileMessageData.downloadUrl, input.fileMessageData.mimeType || 'image/jpeg');
+                        if (extracted.checkNumber)
+                            answers.checkNumber = String(extracted.checkNumber);
+                        if (extracted.bankName)
+                            answers.bankName = String(extracted.bankName);
+                        if (extracted.branchNumber)
+                            answers.branchNumber = String(extracted.branchNumber);
+                        if (extracted.accountNumber)
+                            answers.accountNumber = String(extracted.accountNumber);
+                        if (extracted.dueDate)
+                            answers.checkDueDate = String(extracted.dueDate);
+                        if (extracted.amount && Number(extracted.amount) > 0)
+                            answers.amount = String(extracted.amount);
+                    }
+                    catch (_k) { }
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 22, answers });
+                    const checkSummary = answers.checkNumber
+                        ? `📸 זוהה צ׳ק #${answers.checkNumber}${answers.amount ? ` על *₪${answers.amount}*` : ''}.\n`
+                        : '📸 תמונת הצ׳ק התקבלה.\n';
+                    await reply(`${checkSummary}1️⃣ הפק קבלה + שמור תזכורת הפקדה\n2️⃣ הפק קבלה ללא תזכורת`);
+                    return true;
+                }
+                const parsed = parseAmountAndDetails(cleanText);
+                if (parsed.docTypeHe)
+                    answers.docTypeHe = parsed.docTypeHe;
+                if (parsed.descriptionHe)
+                    answers.descriptionHe = parsed.descriptionHe;
+                if (parsed.paymentMethodHe)
+                    answers.paymentMethodHe = parsed.paymentMethodHe;
+                if (!parsed.amount || parsed.amount <= 0) {
+                    await reply('אנא הזן סכום תקין במספרים (למשל: *500 מזומן* או *500*):');
+                    return true;
+                }
+                answers.amount = String(parsed.amount);
+                if (answers.paymentMethodHe) {
+                    if (answers.paymentMethodHe === 'צ׳ק') {
+                        await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 21, answers });
+                        await reply('📸 שלח כעת *תמונת צ׳ק* לזיהוי אוטומטי (או כתוב *דלג* להפקה מיידית):');
+                        return true;
+                    }
+                    return finalizeAndIssueReceipt(answers);
+                }
+                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 2, answers });
+                await reply(`סכום: *₪${answers.amount}*\nאיך שילם?\n1️⃣ מזומן\n2️⃣ העברה בנקאית\n3️⃣ ביט\n4️⃣ צ׳ק\n5️⃣ אשראי`);
+                return true;
+            }
+            // Step 2: Payment Method -> issue immediately (or check photo if צ׳ק)
+            if (step === 2) {
+                const methodMap = {
+                    '1': 'מזומן',
+                    '2': 'העברה בנקאית',
+                    '3': 'ביט',
+                    '4': 'צ׳ק',
+                    '5': 'אשראי',
+                };
+                const chosen = methodMap[cleanText] || parsePaymentMethodFromText(cleanText) || cleanText;
+                answers.paymentMethodHe = chosen;
+                if (chosen === 'צ׳ק') {
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 21, answers });
+                    await reply('📸 שלח כעת *תמונת צ׳ק* לזיהוי אוטומטי (או כתוב *דלג* להפקה מיידית):');
+                    return true;
+                }
+                if (!answers.amount) {
+                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 3, answers });
+                    await reply('מה הסכום בש״ח? (למשל: 500)');
+                    return true;
+                }
+                return finalizeAndIssueReceipt(answers);
+            }
             if (step === 21) {
-                if (hasImage && ((_e = input.fileMessageData) === null || _e === void 0 ? void 0 : _e.downloadUrl)) {
+                if (hasImage && ((_h = input.fileMessageData) === null || _h === void 0 ? void 0 : _h.downloadUrl)) {
                     try {
                         const extracted = await extractCheckFromUrlWithGemini(input.geminiKey, input.fileMessageData.downloadUrl, input.fileMessageData.mimeType || 'image/jpeg');
                         if (extracted.checkNumber)
@@ -1289,21 +2005,19 @@ async function handleWhatsAppSaritBot(input) {
                         console.warn('[whatsappSaritBot] Check OCR failed:', err);
                     }
                 }
-                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 22, answers, contactsSnapshot: contacts });
+                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 22, answers });
                 const checkSummary = answers.checkNumber
                     ? `זוהה צ׳ק #${answers.checkNumber} (בנק ${answers.bankName || '—'}, סניף ${answers.branchNumber || '—'}, חשבון ${answers.accountNumber || '—'}${answers.checkDueDate ? `, פירעון: ${answers.checkDueDate}` : ''}).\n`
                     : '';
-                await reply(`${checkSummary}🔔 האם להזכיר לך על הפקדת הצ׳ק?\n1️⃣ כן, שמור תזכורת\n2️⃣ לא`);
+                await reply(`${checkSummary}1️⃣ הפק קבלה + שמור תזכורת הפקדה\n2️⃣ הפק קבלה ללא תזכורת`);
                 return true;
             }
             if (step === 22) {
                 answers.checkDepositReminder = cleanText === '1' || cleanText.includes('כן') ? 'yes' : 'no';
                 if (answers.amount) {
-                    await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 4, answers, contactsSnapshot: contacts });
-                    await reply(`הסכום שזוהה מהצ׳ק: *₪${answers.amount}*.\nמה פירוט השירות / מטרת הקבלה?`);
-                    return true;
+                    return finalizeAndIssueReceipt(answers);
                 }
-                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 3, answers, contactsSnapshot: contacts });
+                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 3, answers });
                 await reply('מה הסכום בש״ח? (למשל: 500)');
                 return true;
             }
@@ -1314,234 +2028,11 @@ async function handleWhatsAppSaritBot(input) {
                     return true;
                 }
                 answers.amount = String(amt);
-                await saveSession({ stage: 'action_step', actionId: 'receipt_issue', stepIndex: 4, answers, contactsSnapshot: contacts });
-                await reply('מה פירוט השירות / מטרת הקבלה?');
-                return true;
+                return finalizeAndIssueReceipt(answers);
             }
             if (step === 4) {
                 answers.descriptionHe = cleanText;
-                const amountILS = Number(answers.amount || 0);
-                // 1. Send request to Kesher / Nedarim FIRST and wait for confirmation (no dummy KOS receipt!)
-                const liveGateway = await issueLiveManualReceiptForTenant({
-                    db: input.db,
-                    tenantId: resolvedTenant,
-                    activeProvider,
-                    clientName: answers.clientName,
-                    amountILS,
-                    paymentMethodHe: answers.paymentMethodHe,
-                    descriptionHe: answers.descriptionHe,
-                    checkNumber: answers.checkNumber,
-                    bankName: answers.bankName,
-                    branchNumber: answers.branchNumber,
-                    accountNumber: answers.accountNumber,
-                });
-                if (!liveGateway.issued) {
-                    await saveSession({ stage: 'actions_menu' });
-                    await reply([
-                        `❌ *הפקת הקבלה ב-${liveGateway.provider} לא אושרה*`,
-                        liveGateway.note ? `סיבה: ${liveGateway.note}` : '',
-                        'לא נוצרה קבלה פיקטיבית במערכת.',
-                        '',
-                        '_(חזרנו לתפריט הפעולות — שלח *9* לתפריט ראשי או *0* לסגירה)_',
-                    ]
-                        .filter(Boolean)
-                        .join('\n'));
-                    return true;
-                }
-                const ts = Date.now();
-                const nowIso = new Date().toISOString();
-                const realDocNumber = String(liveGateway.docNumber || liveGateway.refId || ts).trim();
-                const realDocUrl = String(liveGateway.docUrl || '').trim();
-                const docId = `doc_${ts}`;
-                const txDocId = `tx_${realDocNumber}_${ts}`;
-                // 2. Save confirmed real receipt to accounting_documents & kesher_transactions
-                const tRef = input.db.collection('tenants').doc(resolvedTenant);
-                await Promise.all([
-                    tRef.collection('accounting_documents').doc(docId).set({
-                        id: docId,
-                        docNumber: realDocNumber,
-                        docTypeHe: answers.docTypeHe || 'קבלה',
-                        clientNameHe: answers.clientName || 'לקוח',
-                        contactId: answers.clientId || null,
-                        amountILS,
-                        descriptionHe: answers.descriptionHe || '',
-                        paymentMethodHe: answers.paymentMethodHe || '',
-                        provider: liveGateway.provider,
-                        kesherTransactionId: liveGateway.refId || realDocNumber,
-                        docUrl: realDocUrl,
-                        receiptUrl: realDocUrl,
-                        status: 'issued_live',
-                        createdAtIso: nowIso,
-                        createdByWorkerId: 'sarit_accounting',
-                    }),
-                    tRef.collection('kesher_transactions').doc(txDocId).set({
-                        id: txDocId,
-                        transactionId: realDocNumber,
-                        date: nowIso,
-                        amount: amountILS,
-                        clientName: answers.clientName || 'לקוח',
-                        contactId: answers.clientId || null,
-                        paymentMethod: answers.paymentMethodHe || '',
-                        documentType: answers.docTypeHe === 'חשבונית מס קבלה' ? '320' : '400',
-                        status: 'Success',
-                        receiptUrl: realDocUrl,
-                        provider: liveGateway.provider,
-                        createdAtIso: nowIso,
-                    }),
-                ]);
-                // 3. Store the original receipt on the Contact Card in CRM
-                let resolvedContactId = answers.clientId || '';
-                if (!resolvedContactId && answers.clientName) {
-                    try {
-                        const cSnap = await tRef.collection('contacts').limit(80).get();
-                        const targetName = answers.clientName.trim().toLowerCase();
-                        const found = cSnap.docs.find((d) => {
-                            const cd = d.data() || {};
-                            const n = String(cd.full_name || cd.name || cd.conta_name || '').trim().toLowerCase();
-                            return n && n === targetName;
-                        });
-                        if (found)
-                            resolvedContactId = found.id;
-                    }
-                    catch (_f) { }
-                }
-                if (resolvedContactId) {
-                    try {
-                        const contactRef = tRef.collection('contacts').doc(resolvedContactId);
-                        const contactSnap = await contactRef.get();
-                        const cData = contactSnap.exists ? contactSnap.data() || {} : {};
-                        const existingPayments = Array.isArray(cData.payments) ? cData.payments : [];
-                        const newPaymentRecord = {
-                            id: `pay_${ts}`,
-                            date: nowIso.slice(0, 10),
-                            amount: amountILS,
-                            paymentType: answers.paymentMethodHe + (answers.checkNumber ? ` (${answers.checkNumber})` : ''),
-                            receiptType: answers.docTypeHe === 'חשבונית מס קבלה' ? '320' : '400',
-                            kesherStatus: 'Success',
-                            receiptLink: realDocUrl,
-                            receiptNumber: realDocNumber,
-                        };
-                        await contactRef.set(Object.assign(Object.assign({ payments: [newPaymentRecord, ...existingPayments], total_spent: (Number(cData.total_spent) || 0) + amountILS, order_count: (Number(cData.order_count) || 0) + 1, last_order_date: nowIso.slice(0, 10), last_receipt_number: realDocNumber }, (realDocUrl ? { last_receipt_url: realDocUrl } : {})), { updatedAtIso: nowIso }), { merge: true });
-                    }
-                    catch (err) {
-                        console.warn('[whatsappSaritBot] Failed to store receipt on contact card:', err);
-                    }
-                }
-                if (answers.paymentMethodHe === 'צ׳ק' && answers.checkDepositReminder === 'yes') {
-                    await tRef.collection('check_deposit_reminders').add({
-                        clientName: answers.clientName,
-                        contactId: resolvedContactId || null,
-                        amountILS,
-                        checkNumber: answers.checkNumber || '',
-                        bankName: answers.bankName || '',
-                        branchNumber: answers.branchNumber || '',
-                        accountNumber: answers.accountNumber || '',
-                        dueDate: answers.checkDueDate || '',
-                        receiptRefId: realDocNumber,
-                        status: 'pending',
-                        createdAtIso: nowIso,
-                        createdByWorkerId: 'sarit_accounting',
-                    });
-                }
-                await recordSaritOfficeConversation({
-                    db: input.db,
-                    tenantId: resolvedTenant,
-                    actionId: 'qa_sarit_receipt_issue',
-                    actionTitle: 'הפקת קבלה או חשבונית אוטומטית',
-                    outputSummary: `${answers.docTypeHe} #${realDocNumber} עבור ${answers.clientName} בסך ₪${amountILS.toLocaleString('he-IL')} (${answers.paymentMethodHe})`,
-                    answers,
-                });
-                // 4. Send the original receipt document to the Tenant Manager's WhatsApp
-                let managerChatId = input.targetChatId;
-                try {
-                    const [tDoc, keysDoc] = await Promise.all([
-                        tRef.get(),
-                        tRef.collection('settings').doc('api_keys').get(),
-                    ]);
-                    const tData = tDoc.exists ? tDoc.data() || {} : {};
-                    const kData = keysDoc.exists ? keysDoc.data() || {} : {};
-                    const candidateRaw = tData.ownerPhone ||
-                        tData.whatsapp ||
-                        tData.adminPhone ||
-                        tData.contactPhone ||
-                        (Array.isArray(kData.whatsappAdminPhones) ? kData.whatsappAdminPhones[0] : kData.whatsappAdminPhones) ||
-                        (Array.isArray(kData.adminPhones) ? kData.adminPhones[0] : kData.adminPhones) ||
-                        '';
-                    const digits = String(candidateRaw || '').replace(/\D/g, '');
-                    const normMgr = digits.startsWith('0') ? `972${digits.slice(1)}` : digits;
-                    if (normMgr.length >= 9) {
-                        managerChatId = `${normMgr}@c.us`;
-                    }
-                }
-                catch (_g) { }
-                const docCaption = [
-                    `🧾 *${answers.docTypeHe} מקורית #${realDocNumber}*`,
-                    `לקוח: ${answers.clientName}`,
-                    `סכום: ₪${amountILS.toLocaleString('he-IL')} (${answers.paymentMethodHe})`,
-                    `פירוט: ${answers.descriptionHe}`,
-                    resolvedContactId ? '📁 נשמר בכרטיס איש הקשר' : '',
-                ]
-                    .filter(Boolean)
-                    .join('\n');
-                let docSentToManager = false;
-                if (realDocUrl) {
-                    try {
-                        await (0, whatsappFlyerLanding_1.sendGreenApiFileByUrl)(input.greenApiInstanceId, input.greenApiToken, managerChatId, realDocUrl, `receipt_${realDocNumber}.pdf`, docCaption);
-                        docSentToManager = true;
-                    }
-                    catch (err) {
-                        console.warn('[whatsappSaritBot] sendGreenApiFileByUrl to manager failed:', err);
-                    }
-                }
-                else {
-                    // Schedule automatic 1-minute pull from Kesher servers for the original PDF receipt
-                    await tRef.collection('pending_kesher_receipts').doc(docId).set({
-                        tenantId: resolvedTenant,
-                        docId,
-                        txDocId,
-                        refId: liveGateway.refId || realDocNumber,
-                        docNumber: realDocNumber,
-                        contactId: resolvedContactId || null,
-                        clientName: answers.clientName || 'לקוח',
-                        amountILS,
-                        paymentMethodHe: answers.paymentMethodHe || '',
-                        descriptionHe: answers.descriptionHe || '',
-                        docTypeHe: answers.docTypeHe || 'קבלה',
-                        managerChatId,
-                        greenApiInstanceId: input.greenApiInstanceId,
-                        greenApiToken: input.greenApiToken,
-                        readyAtMs: Date.now() + 60000,
-                        attempts: 0,
-                        status: 'pending',
-                        createdAtIso: nowIso,
-                    });
-                    if (managerChatId !== input.targetChatId) {
-                        try {
-                            await (0, whatsappFlyerLanding_1.sendGreenApiText)(input.greenApiInstanceId, input.greenApiToken, managerChatId, docCaption);
-                        }
-                        catch (_h) { }
-                    }
-                }
-                await saveSession({ stage: 'actions_menu' });
-                await reply([
-                    `✅ *המסמך המקורי הופק ואושר ב-${liveGateway.provider}!*`,
-                    `סוג: ${answers.docTypeHe} #${realDocNumber}`,
-                    `לקוח: ${answers.clientName}`,
-                    `סכום: ₪${amountILS.toLocaleString('he-IL')} (${answers.paymentMethodHe})`,
-                    `פירוט: ${answers.descriptionHe}`,
-                    resolvedContactId ? '📁 הקבלה נשמרה בכרטיס איש הקשר' : '',
-                    realDocUrl
-                        ? `🔗 *קישור לקבלה המקורית:* ${realDocUrl}`
-                        : '⏳ *הקבלה המקורית תישלף מקשר אוטומטית בעוד כדקה ותישלח לוואטסאפ של מנהל הטננט*',
-                    docSentToManager ? '📲 *המסמך נשלח לוואטסאפ של מנהל הטננט*' : '',
-                    answers.checkNumber ? `צ׳ק #${answers.checkNumber} · בנק ${answers.bankName || '—'}` : '',
-                    answers.checkDepositReminder === 'yes' ? `🔔 נשמרה תזכורת להפקדת הצ׳ק!` : '',
-                    '',
-                    '_(חזרנו לתפריט הפעולות — שלח *9* לתפריט ראשי או *0* לסגירה)_',
-                ]
-                    .filter(Boolean)
-                    .join('\n'));
-                return true;
+                return finalizeAndIssueReceipt(answers);
             }
         }
         // 5C. EXPENSES TRACKER
@@ -1682,7 +2173,7 @@ async function handleWhatsAppSaritBot(input) {
                         await (0, whatsappFlyerLanding_1.sendGreenApiText)(input.greenApiInstanceId, input.greenApiToken, `${waDigits}@c.us`, msgForClient);
                         sentDirect = true;
                     }
-                    catch (_j) {
+                    catch (_l) {
                         sentDirect = false;
                     }
                 }

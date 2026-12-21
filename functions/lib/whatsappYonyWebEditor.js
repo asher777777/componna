@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.buildTenantSiteIndexContext = exports.addSectionToPageFromWhatsApp = exports.deleteSectionItemByIndex = exports.updateSectionItemByIndex = exports.listSectionItems = exports.rewriteSectionTitleWithMinimalTokens = exports.reorderOrToggleSectionFromWhatsApp = exports.updateSectionColorSchemeFromWhatsApp = exports.updateSectionLayoutFromWhatsApp = exports.applyStylePresetFromWhatsApp = exports.appendItemToSection = exports.updateSectionImageFromWhatsApp = exports.updateSectionTextField = exports.restoreLastWebPageSnapshot = exports.getWebPageSectionsSummary = exports.listTenantWebPages = void 0;
+exports.attachPageToHomeHub = exports.buildTenantSiteIndexContext = exports.addSectionToPageFromWhatsApp = exports.deleteSectionItemByIndex = exports.updateSectionItemByIndex = exports.listSectionItems = exports.rewriteSectionTitleWithMinimalTokens = exports.reorderOrToggleSectionFromWhatsApp = exports.updateSectionColorSchemeFromWhatsApp = exports.updateSectionLayoutFromWhatsApp = exports.applyStylePresetFromWhatsApp = exports.appendItemToSection = exports.updateSectionImageFromWhatsApp = exports.updateSectionTextField = exports.restoreLastWebPageSnapshot = exports.getWebPageSectionsSummary = exports.listTenantWebPages = void 0;
 const generative_ai_1 = require("@google/generative-ai");
 const SECTION_TYPE_LABELS_HE = {
     hero: 'Hero (כותרת ראשית ותמונה)',
@@ -293,7 +293,11 @@ async function rewriteSectionTitleWithMinimalTokens(db, tenantId, pageId, sectio
         try {
             const model = genAI.getGenerativeModel({
                 model: modelName,
-                generationConfig: { maxOutputTokens: 80, temperature: 0.5 },
+                generationConfig: {
+                    maxOutputTokens: 160,
+                    temperature: 0.5,
+                    thinkingConfig: { thinkingBudget: 0 },
+                },
             });
             const res = await model.generateContent(`שכתב לכותרת שיווקית חדה וקצרה בעברית (עד 8 מילים, ללא מרכאות): ${currentTitle}`);
             const nextTitle = res.response.text().trim().replace(/^["']|["']$/g, '');
@@ -464,4 +468,114 @@ async function buildTenantSiteIndexContext(db, tenantId) {
     return lines.slice(0, 18).join('\n').slice(0, 1400);
 }
 exports.buildTenantSiteIndexContext = buildTenantSiteIndexContext;
+async function attachPageToHomeHub(db, tenantId, page) {
+    var _a, _b, _c, _d, _e, _f, _g, _h;
+    const homeRef = db.collection('tenants').doc(tenantId).collection('kos_web_ai_documents').doc('home');
+    const [homeSnap, kbSnap, tenantSnap] = await Promise.all([
+        homeRef.get(),
+        db.doc(`tenants/${tenantId}/settings/kos_branding_dna`).get(),
+        db.collection('tenants').doc(tenantId).get(),
+    ]);
+    const kb = kbSnap.exists ? kbSnap.data() : {};
+    const tenant = tenantSnap.exists ? tenantSnap.data() : {};
+    const companyName = String(((_a = kb === null || kb === void 0 ? void 0 : kb.identity) === null || _a === void 0 ? void 0 : _a.companyName) || (tenant === null || tenant === void 0 ? void 0 : tenant.companyName) || (tenant === null || tenant === void 0 ? void 0 : tenant.clientName) || tenantId).trim();
+    const slogan = String(((_b = kb === null || kb === void 0 ? void 0 : kb.identity) === null || _b === void 0 ? void 0 : _b.slogan) || `הבית הדיגיטלי של ${companyName}`).trim();
+    const primaryColor = String(((_c = kb === null || kb === void 0 ? void 0 : kb.designTokens) === null || _c === void 0 ? void 0 : _c.primaryColor) || '#6366f1').trim();
+    const secondaryColor = String(((_d = kb === null || kb === void 0 ? void 0 : kb.designTokens) === null || _d === void 0 ? void 0 : _d.secondaryColor) || '#0ea5e9').trim();
+    const nowIso = new Date().toISOString();
+    const newItem = {
+        id: page.pageId,
+        title: page.title,
+        description: page.subtitle.slice(0, 140),
+        subtitle: page.subtitle.slice(0, 140),
+        category: page.category || 'דפי נחיתה',
+        badge: page.category || 'חדש',
+        url: `/p/${page.pageId}`,
+        href: `/p/${page.pageId}`,
+        ctaText: 'לצפייה בעמוד',
+        createdAtIso: nowIso,
+    };
+    if (!homeSnap.exists) {
+        await homeRef.set({
+            pageId: 'home',
+            slug: 'home',
+            shortSlug: 'home',
+            pageTitle: companyName,
+            description: slogan,
+            published: true,
+            isHomePage: true,
+            category: 'עמוד הבית',
+            sectionOrder: ['hero-1', 'services-1', 'listing-1', 'contact-1'],
+            sections: {
+                'hero-1': Object.assign(Object.assign({ id: 'hero-1', type: 'hero', visible: true, layout: 'split-modern', title: companyName, headline: companyName, subtitle: slogan, ctaText: 'השאירו פרטים', ctaUrl: '#contact' }, (((_e = kb === null || kb === void 0 ? void 0 : kb.identity) === null || _e === void 0 ? void 0 : _e.logoUrl) ? { logoUrl: kb.identity.logoUrl } : {})), (Array.isArray((_f = kb === null || kb === void 0 ? void 0 : kb.identity) === null || _f === void 0 ? void 0 : _f.vibeImages) && kb.identity.vibeImages[0]
+                    ? { bgImageUrl: kb.identity.vibeImages[0], imageUrl: kb.identity.vibeImages[0] }
+                    : {})),
+                'services-1': {
+                    id: 'services-1',
+                    type: 'services',
+                    visible: true,
+                    layout: 'grid-3',
+                    title: 'השירותים שלנו',
+                    subtitle: slogan,
+                    items: (Array.isArray((_g = kb === null || kb === void 0 ? void 0 : kb.ecosystem) === null || _g === void 0 ? void 0 : _g.services) && kb.ecosystem.services.length
+                        ? kb.ecosystem.services
+                        : [`ליווי ושירות מבית ${companyName}`]).map((s, i) => ({ id: `srv_${i + 1}`, title: s, description: s })),
+                },
+                'listing-1': {
+                    id: 'listing-1',
+                    type: 'dynamicListing',
+                    visible: true,
+                    layout: 'grid-3',
+                    title: 'עמודים, כתבות ומידע',
+                    subtitle: 'כל התכנים, השירותים ודפי הנחיתה שלנו במקום אחד',
+                    items: [newItem],
+                },
+                'contact-1': {
+                    id: 'contact-1',
+                    type: 'contact',
+                    visible: true,
+                    title: 'השאירו פרטים ונחזור אליכם',
+                    subtitle: slogan,
+                    submitButtonText: 'שליחה',
+                },
+            },
+            globalSettings: Object.assign(Object.assign({ theme: 'standard', primaryColor,
+                secondaryColor, backgroundColor: '#ffffff', textColor: '#0f172a', fontFamily: 'Heebo', companyName }, (((_h = kb === null || kb === void 0 ? void 0 : kb.identity) === null || _h === void 0 ? void 0 : _h.logoUrl) ? { logoUrl: kb.identity.logoUrl } : {})), { hideHeader: false }),
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            createdBy: 'Yony Home Hub',
+        });
+    }
+    else {
+        const data = homeSnap.data() || {};
+        const prevOrder = Array.isArray(data.sectionOrder) ? [...data.sectionOrder] : Object.keys(data.sections || {});
+        const existingListing = (data.sections || {})['listing-1'] || {
+            id: 'listing-1',
+            type: 'dynamicListing',
+            visible: true,
+            layout: 'grid-3',
+            title: 'עמודים, כתבות ומידע',
+            subtitle: 'כל התכנים, השירותים ודפי הנחיתה שלנו במקום אחד',
+            items: [],
+        };
+        const prevItems = Array.isArray(existingListing.items) ? existingListing.items : [];
+        const filtered = prevItems.filter((it) => (it === null || it === void 0 ? void 0 : it.id) !== newItem.id);
+        if (!prevOrder.includes('listing-1')) {
+            const contactIdx = prevOrder.findIndex((id) => id.includes('contact'));
+            if (contactIdx >= 0)
+                prevOrder.splice(contactIdx, 0, 'listing-1');
+            else
+                prevOrder.push('listing-1');
+        }
+        await homeRef.set({
+            sectionOrder: prevOrder,
+            sections: {
+                'listing-1': Object.assign(Object.assign({}, existingListing), { items: [newItem, ...filtered].slice(0, 24) }),
+            },
+            updatedAt: nowIso,
+        }, { merge: true });
+    }
+    return { success: true, homeUrl: `https://${tenantId}.kosun.pro` };
+}
+exports.attachPageToHomeHub = attachPageToHomeHub;
 //# sourceMappingURL=whatsappYonyWebEditor.js.map
