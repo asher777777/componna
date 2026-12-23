@@ -922,12 +922,30 @@ export const TenantSubdomainView: React.FC<TenantSubdomainViewProps> = ({ tenant
       ? allowedModules[0].route
       : '/dashboard';
 
+    const isFullScreenWorkersStage =
+      location.pathname === '/workers' ||
+      location.pathname.startsWith('/workers/') ||
+      location.pathname === '/yony' ||
+      location.pathname.startsWith('/yony/') ||
+      location.pathname === '/sarit' ||
+      location.pathname.startsWith('/sarit/') ||
+      location.pathname === '/koby' ||
+      location.pathname.startsWith('/koby/') ||
+      location.pathname === '/itay' ||
+      location.pathname.startsWith('/itay/');
+
     return (
       <div className={`flex flex-col h-screen w-screen overflow-hidden ${tenantTheme === 'dark' ? 'dark bg-[#0a0a0c] text-slate-100' : 'bg-slate-50 text-slate-900'} relative font-sans transition-colors duration-300`} dir="rtl">
         {/* 2026 Kosun Standard: 100% Headerless - Zero Top Header (Exact UI Mirror of Manager Workbench) */}
 
         <div className="flex-1 flex flex-col h-full overflow-hidden">
-          <main className="flex-1 overflow-y-auto bg-slate-50 dark:bg-[#0a0a0c] relative transition-colors duration-300 pb-20">
+          <main
+            className={
+              isFullScreenWorkersStage
+                ? 'flex-1 h-full overflow-hidden bg-black relative'
+                : 'flex-1 overflow-y-auto bg-slate-50 dark:bg-[#0a0a0c] relative transition-colors duration-300 pb-20'
+            }
+          >
             <Routes>
               {/* Default redirects with preserved tenant query param */}
               <Route path="/" element={<Navigate to={defaultRoute} replace />} />

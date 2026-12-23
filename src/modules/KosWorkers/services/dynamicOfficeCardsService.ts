@@ -63,13 +63,14 @@ export function resolveDynamicOfficeCards(params: {
 
   for (const candidate of habitCandidates) {
     if (selected.length >= limitCount) break;
-    const count = usageMap[candidate.id]?.usageCount ?? 0;
     usedActionIds.add(candidate.id);
     selected.push({
       action: candidate,
       badgeHe: 'בשימוש קבוע',
       badgeTone: 'habit',
-      reasonHe: `הופעל ${count} פעמים`,
+      reasonHe: candidate.promptHint?.trim()
+        ? candidate.promptHint.trim().slice(0, 55)
+        : 'פעולה זמינה להפעלה מהירה',
     });
   }
 
@@ -114,6 +115,170 @@ export function resolveDynamicOfficeCards(params: {
   }
 
   return selected;
+}
+
+export function buildDynamicActionDeckCards(params: {
+  worker: WorkerBundleDTO;
+  actions: WorkerQuickActionDTO[];
+  usageMap: Record<string, WorkerActionUsageRecord>;
+  gaps: TenantDataGapItem[];
+  getCompactLabel: (action: WorkerQuickActionDTO) => string;
+}): OfficeDeckCardItem[] {
+  const { worker, actions, usageMap, gaps, getCompactLabel } = params;
+  if (!Array.isArray(actions) || actions.length === 0) return [];
+
+  const primary = worker.theme?.primaryHex || '#0284c7';
+  const secondary = worker.theme?.secondaryHex || '#059669';
+  const accent = worker.theme?.accentHex || '#d97706';
+
+  const findByToolOrKw = (toolTypes: string[], kws: string[]) =>
+    actions.find((a) => toolTypes.includes(a.toolType)) ||
+    actions.find((a) => kws.some((kw) => `${a.labelHe} ${a.id}`.includes(kw)));
+
+  const isFinanceWorker =
+    worker.workerId.includes('sarit') ||
+    worker.commercial?.agentId === 'accounting_agent' ||
+    actions.some((a) => a.toolType === 'expenses_tracker');
+
+  if (isFinanceWorker) {
+    const receiptAct = findByToolOrKw(['receipt_issue'], ['קבלה', 'חשבונית']) || actions[0];
+    const paymentAct = findByToolOrKw(['payment_request'], ['גבייה', 'קישור תשלום', 'תשלום']) || actions[0];
+    const crmAct = findByToolOrKw(['crm_pipeline'], ['לקוחות', 'crm', 'CRM']) || actions[0];
+    const expenseAct = findByToolOrKw(['expenses_tracker'], ['הוצא', 'ספק']) || actions[0];
+    const otherActs = actions.filter(
+      (a) => ![receiptAct.id, paymentAct.id, crmAct.id, expenseAct.id].includes(a.id)
+    );
+    const ranked = resolveDynamicOfficeCards({ worker, actions, usageMap, gaps, maxCards: 6 });
+    const topRec = ranked[0]?.action || receiptAct;
+    const gapAct = ranked.find((r) => r.badgeTone === 'gap')?.action || otherActs[0] || actions[0];
+
+    const compactRecLabel = (act: WorkerQuickActionDTO) => {
+      const lbl = getCompactLabel(act);
+      return lbl.length > 22 ? lbl.slice(0, 21).trim() : lbl;
+    };
+
+    return [
+      {
+        id: `act_card_receipt_${receiptAct.id}`,
+        titleHe: 'הפקת קבלה / חשבונית',
+        valueHe: 'מזומן · צ׳ק · העברה · שליחה',
+        accentHex: '#10b981',
+        actionId: receiptAct.id,
+        detailRows: [
+          { id: 'r_issue', titleHe: 'הפקת קבלה / חשבונית', metaHe: 'מזומן · צ׳ק · העברה · צילום חכם', badgeHe: 'בצע', actionId: receiptAct.id },
+          { id: 'r_quote', titleHe: 'הפקת הצעת מחיר / הזמנה', metaHe: 'מתורגם לעמוד סליקה ותשלום', badgeHe: 'בצע', actionId: 'qa_sarit_kesher_funnel' },
+          { id: 'r_send', titleHe: 'שליחת קבלה קיימת ללקוח', metaHe: 'בחירת לקוח ושליחה בוואטסאפ', badgeHe: 'בצע', actionId: crmAct.id },
+        ],
+      },
+      {
+        id: `act_card_payment_${paymentAct.id}`,
+        titleHe: 'גביית תשלום וקישור',
+        valueHe: 'קישור · אשראי · וואטסאפ',
+        accentHex: accent,
+        actionId: paymentAct.id,
+        detailRows: [
+          { id: 'p_link', titleHe: 'יצירת קישור תשלום ללקוח', metaHe: 'אשראי / ביט · דף סליקה חי', badgeHe: 'בצע', actionId: paymentAct.id },
+          { id: 'p_wa', titleHe: 'דרישת תשלום מהירה בוואטסאפ', metaHe: 'הודעה מוכנה לשליחה', badgeHe: 'בצע', actionId: paymentAct.id },
+          { id: 'p_funnel', titleHe: 'דף גבייה ומכירה מהיר', metaHe: 'תשלום מיידי מלקוח', badgeHe: 'בצע', actionId: paymentAct.id },
+        ],
+      },
+      {
+        id: `act_card_crm_${crmAct.id}`,
+        titleHe: 'ניהול לקוחות CRM',
+        valueHe: 'איתור · תיוג · מסמכים',
+        accentHex: secondary,
+        actionId: crmAct.id,
+        detailRows: [
+          { id: 'c_manage', titleHe: 'צפייה וניהול כרטיסי לקוח', metaHe: 'היסטוריית תשלומים וקבלות', badgeHe: 'בצע', actionId: crmAct.id },
+          { id: 'c_send', titleHe: 'שליחת מסמך ללקוח מה-CRM', metaHe: 'קבלה / דרישת תשלום', badgeHe: 'בצע', actionId: crmAct.id },
+          { id: 'c_email', titleHe: 'שליחת מייל ללקוח (KosMail)', metaHe: 'אימייל מעוצב + שמירה ב-CRM', badgeHe: 'בצע', actionId: crmAct.id },
+          { id: 'c_seg', titleHe: 'פילוח לקוחות וסגמנטים', metaHe: 'לידים חמים ומשלמים', badgeHe: 'בצע', actionId: crmAct.id },
+        ],
+      },
+      {
+        id: `act_card_expense_${expenseAct.id}`,
+        titleHe: 'תיעוד הוצאות וספקים',
+        valueHe: 'סריקה · ספקים · מעקב',
+        accentHex: primary,
+        actionId: expenseAct.id,
+        detailRows: [
+          { id: 'e_new', titleHe: 'תיעוד הוצאה עסקית חדשה', metaHe: 'שמירה בספר ההוצאות', badgeHe: 'בצע', actionId: expenseAct.id },
+          { id: 'e_scan', titleHe: 'סריקת חשבונית ספק', metaHe: 'חילוץ סכום, תאריך וספק', badgeHe: 'בצע', actionId: expenseAct.id },
+          { id: 'e_sup', titleHe: 'מעקב ספקים ותשלומים', metaHe: 'סיכום הוצאות לפי ספק', badgeHe: 'בצע', actionId: expenseAct.id },
+        ],
+      },
+      {
+        id: `act_card_rec_${topRec.id}`,
+        titleHe: 'מומלץ עכשיו',
+        valueHe: compactRecLabel(topRec),
+        accentHex: '#10b981',
+        actionId: topRec.id,
+        detailRows: ranked.slice(0, 5).map((r, idx) => ({
+          id: `rec_${idx}_${r.action.id}`,
+          titleHe: getCompactLabel(r.action),
+          metaHe: r.reasonHe || r.action.promptHint?.slice(0, 55),
+          badgeHe: r.badgeTone === 'gap' ? 'השלם' : 'בצע',
+          actionId: r.action.id,
+        })),
+      },
+      {
+        id: `act_card_tools_${gapAct.id}`,
+        titleHe: 'דורש השלמה וכלים',
+        valueHe:
+          gaps.length === 1
+            ? 'משימה אחת פתוחה'
+            : gaps.length > 1
+              ? `${gaps.length} משימות פתוחות`
+              : 'בדיקות · אשראי · שגיאות',
+        hasDot: gaps.length > 0,
+        accentHex: '#fb7185',
+        actionId:
+          gaps[0]?.gapId === 'missing_business_profile' ? '__business_profile__' : gapAct.id,
+        detailRows: [
+          ...gaps.slice(0, 3).map((g, idx) => {
+            const isBusinessProfileGap = g.gapId === 'missing_business_profile';
+            const matched = g.targetToolType
+              ? actions.find((a) => a.toolType === g.targetToolType)
+              : undefined;
+            return {
+              id: isBusinessProfileGap ? 'gap_missing_business_profile' : `gap_${g.gapId}_${idx}`,
+              titleHe: g.titleHe,
+              metaHe: 'זוהה כפער לשיפור במשרד',
+              badgeHe: 'השלם',
+              actionId: isBusinessProfileGap ? '__business_profile__' : (matched || gapAct).id,
+            };
+          }),
+          ...otherActs.slice(0, 4).map((a) => ({
+            id: `tool_${a.id}`,
+            titleHe: getCompactLabel(a),
+            metaHe: a.promptHint?.slice(0, 55),
+            badgeHe: 'פתח',
+            actionId: a.id,
+          })),
+        ].slice(0, 5),
+      },
+    ];
+  }
+
+  // Generic 6-card layout for non-finance workers
+  const ranked = resolveDynamicOfficeCards({ worker, actions, usageMap, gaps, maxCards: 6 });
+  return ranked.map((r, idx) => ({
+    id: `gen_act_${r.action.id}_${idx}`,
+    titleHe: getCompactLabel(r.action),
+    valueHe: r.badgeHe || 'מהיר · חכם · שמור',
+    accentHex: r.action.borderHex || accent,
+    hasDot: r.badgeTone === 'gap',
+    actionId: r.action.id,
+    detailRows: [
+      {
+        id: `run_${r.action.id}`,
+        titleHe: r.action.labelHe,
+        metaHe: r.reasonHe || r.action.promptHint?.slice(0, 60),
+        badgeHe: 'בצע עכשיו',
+        actionId: r.action.id,
+      },
+    ],
+  }));
 }
 
 interface IntentRule {

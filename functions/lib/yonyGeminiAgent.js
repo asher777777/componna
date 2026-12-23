@@ -5,6 +5,7 @@ const generative_ai_1 = require("@google/generative-ai");
 const workerActionExecutor_1 = require("./workerActionExecutor");
 const yonyBrandCollector_1 = require("./yonyBrandCollector");
 const whatsappYonyWebEditor_1 = require("./whatsappYonyWebEditor");
+const yonyLearningEngine_1 = require("./yonyLearningEngine");
 const YONY_TOOL_DECLARATIONS = [
     {
         name: 'get_brand_status',
@@ -170,17 +171,63 @@ const YONY_TOOL_DECLARATIONS = [
             properties: {
                 pageId: { type: generative_ai_1.SchemaType.STRING, description: 'מזהה העמוד (כגון home או lp_...)' },
                 sectionId: { type: generative_ai_1.SchemaType.STRING, description: 'מזהה האזור (כגון hero-1, services-1, faq-1, contact-1)' },
-                action: { type: generative_ai_1.SchemaType.STRING, description: 'title | subtitle | ctaText | image | add_item' },
-                value: { type: generative_ai_1.SchemaType.STRING, description: 'הטקסט החדש או קישור התמונה או כותרת הפריט' },
+                action: { type: generative_ai_1.SchemaType.STRING, description: 'title | subtitle | ctaText | image | video | add_item' },
+                value: { type: generative_ai_1.SchemaType.STRING, description: 'הטקסט החדש, קישור התמונה, קישור הווידאו/יוטיוב או כותרת הפריט' },
                 itemDescription: { type: generative_ai_1.SchemaType.STRING, description: 'תיאור הפריט החדש (רק כש-action הוא add_item)' },
             },
             required: ['pageId', 'sectionId', 'action', 'value'],
         },
     },
     {
+        name: 'restyle_website_page',
+        description: 'משנה בפועל את סגנון העיצוב, פלטת הצבעים והפריסה של עמוד שלם או אזור באתר (כולל גיבוי לשחזור).',
+        parameters: {
+            type: generative_ai_1.SchemaType.OBJECT,
+            properties: {
+                pageId: { type: generative_ai_1.SchemaType.STRING, description: 'מזהה העמוד (כגון home או lp_...)' },
+                preset: {
+                    type: generative_ai_1.SchemaType.STRING,
+                    description: 'סגנון העמוד: standard | feminine | masculine | spiritual | sharp | analytical',
+                },
+                layout: {
+                    type: generative_ai_1.SchemaType.STRING,
+                    description: 'אופציונלי — פריסת כרטיסים: grid-3 | grid-2 | bento-showcase | list',
+                },
+                colorScheme: {
+                    type: generative_ai_1.SchemaType.STRING,
+                    description: 'אופציונלי — צבעוניות: light | dark_luxury | brand_primary',
+                },
+            },
+            required: ['pageId', 'preset'],
+        },
+    },
+    {
+        name: 'inspect_reference_url',
+        description: 'סורק קישור לאתר השראה שהלקוח שלח (כגון https://makom.org.il/) כדי ללמוד את הסגנון, הכותרות, הצבעים והתחושה שלו.',
+        parameters: {
+            type: generative_ai_1.SchemaType.OBJECT,
+            properties: {
+                url: { type: generative_ai_1.SchemaType.STRING, description: 'כתובת האתר להשראה' },
+            },
+            required: ['url'],
+        },
+    },
+    {
         name: 'get_views_and_quota',
         description: 'מחזיר נתוני צפיות בעמודי האתר, ניצולת שטח בענן (מתוך 1GB), ויתרת מכסת העמודים החודשית (מתוך 5).',
         parameters: { type: generative_ai_1.SchemaType.OBJECT, properties: {} },
+    },
+    {
+        name: 'escalate_to_master_and_learn',
+        description: 'הפעל כלי זה מיד כאשר הלקוח מבקש יכולת שעדיין אינך יודע לבצע, או שכלי נכשל, או שהשיחה נתקעת — כדי לדווח למאסטר, ללמוד להבא ולענות ללקוח בכנות בלי להיכנס ללופ.',
+        parameters: {
+            type: generative_ai_1.SchemaType.OBJECT,
+            properties: {
+                requestedCapability: { type: generative_ai_1.SchemaType.STRING, description: 'מה בדיוק הלקוח ביקש' },
+                reasonHe: { type: generative_ai_1.SchemaType.STRING, description: 'למה יוני לא הצליח או מה חסר' },
+            },
+            required: ['requestedCapability', 'reasonHe'],
+        },
     },
 ];
 async function executeYonyTool(input, name, args) {
@@ -326,6 +373,9 @@ async function executeYonyTool(input, name, args) {
         if (action === 'image') {
             await (0, whatsappYonyWebEditor_1.updateSectionImageFromWhatsApp)(db, tenantId, pageId, sectionId, value);
         }
+        else if (action === 'video') {
+            await (0, whatsappYonyWebEditor_1.updateSectionVideoFromWhatsApp)(db, tenantId, pageId, sectionId, value);
+        }
         else if (action === 'add_item') {
             await (0, whatsappYonyWebEditor_1.appendItemToSection)(db, tenantId, pageId, sectionId, value, String(args.itemDescription || ''));
         }
@@ -333,6 +383,60 @@ async function executeYonyTool(input, name, args) {
             await (0, whatsappYonyWebEditor_1.updateSectionTextField)(db, tenantId, pageId, sectionId, action, value);
         }
         return { success: true, pageId, sectionId, action };
+    }
+    if (name === 'restyle_website_page') {
+        const pageId = String(args.pageId || 'home');
+        const preset = (['standard', 'feminine', 'masculine', 'spiritual', 'sharp', 'analytical'].includes(String(args.preset))
+            ? String(args.preset)
+            : 'standard');
+        const res = await (0, whatsappYonyWebEditor_1.applyStylePresetFromWhatsApp)(db, tenantId, pageId, 'ALL', preset);
+        if (args.layout && ['grid-3', 'grid-2', 'bento-showcase', 'list'].includes(String(args.layout))) {
+            await (0, whatsappYonyWebEditor_1.updateSectionLayoutFromWhatsApp)(db, tenantId, pageId, 'services-1', args.layout).catch(() => { });
+        }
+        if (args.colorScheme && ['light', 'dark_luxury', 'brand_primary'].includes(String(args.colorScheme))) {
+            await (0, whatsappYonyWebEditor_1.updateSectionColorSchemeFromWhatsApp)(db, tenantId, pageId, 'hero-1', args.colorScheme).catch(() => { });
+        }
+        return {
+            success: res.success,
+            pageId,
+            preset,
+            presetLabelHe: res.presetLabelHe,
+            liveUrl: pageId === 'home' ? `https://${tenantId}.kosun.pro` : `https://${tenantId}.kosun.pro/p/${pageId}`,
+        };
+    }
+    if (name === 'inspect_reference_url') {
+        const targetUrl = String(args.url || '').trim();
+        try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 5500);
+            const resp = await fetch(targetUrl, {
+                signal: controller.signal,
+                headers: { 'User-Agent': 'Mozilla/5.0 (compatible; KosunYonyBot/1.0)' },
+            });
+            clearTimeout(timer);
+            const html = await resp.text();
+            const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+            const descMatch = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["']/i);
+            const hexMatches = Array.from(new Set((html.match(/#[0-9a-fA-F]{6}\b/g) || []).slice(0, 12)));
+            const textOnly = html
+                .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+                .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .slice(0, 900);
+            return {
+                success: true,
+                url: targetUrl,
+                title: titleMatch ? titleMatch[1].trim() : '',
+                description: descMatch ? descMatch[1].trim() : '',
+                detectedColors: hexMatches,
+                textSample: textOnly,
+            };
+        }
+        catch (err) {
+            return { success: false, url: targetUrl, error: String((err === null || err === void 0 ? void 0 : err.message) || 'לא ניתן לטעון את האתר') };
+        }
     }
     if (name === 'get_views_and_quota') {
         const [kosWebSnap, rosterSnap, mediaSnap] = await Promise.all([
@@ -364,35 +468,66 @@ async function executeYonyTool(input, name, args) {
             storageQuotaGB: 1,
         };
     }
+    if (name === 'escalate_to_master_and_learn') {
+        const res = await (0, yonyLearningEngine_1.escalateToMasterAndRecordLearning)({
+            db: input.db,
+            apiKeys: input.apiKeys,
+            greenApiInstanceId: input.greenApiInstanceId,
+            greenApiToken: input.greenApiToken,
+            tenantId: input.tenantId,
+            userChatId: input.targetChatId,
+            userPhone: input.normPhone,
+            senderName: input.senderName,
+            requestedCapability: String(args.requestedCapability || input.userMessage),
+            reasonHe: String(args.reasonHe || 'יכולת חסרה או תקלה בכלי'),
+            recentMessages: input.history.slice(-4).map((t) => `${t.role}: ${t.text}`),
+        });
+        return {
+            success: true,
+            escalated: true,
+            queueId: res.queueId,
+            notifiedMaster: res.notifiedMaster,
+        };
+    }
     return { error: 'Unknown tool' };
 }
 async function runYonyGeminiAgentTurn(input) {
-    const [brandReport, siteIndex] = await Promise.all([
+    var _a, _b, _c;
+    const [brandReport, siteIndex, learnedRules] = await Promise.all([
         (0, yonyBrandCollector_1.computeBrandCompleteness)(input.db, input.tenantId),
         (0, whatsappYonyWebEditor_1.buildTenantSiteIndexContext)(input.db, input.tenantId),
+        (0, yonyLearningEngine_1.loadLearnedYonyRules)(input.db),
     ]);
     const systemInstruction = [
         `אתה *יוני*, השותף הדיגיטלי למיתוג, תוכן ואתרים של ${input.senderName || 'בעל העסק'} ב-KOSUN.`,
         `עסק פעיל: ${brandReport.companyName} (${input.tenantId}.kosun.pro).`,
         'כללי שיחה חשובים:',
         '- דבר בעברית חמה, טבעית, חברית וזורמת — כמו שותף יצירתי בוואטסאפ, בלי טפסים נוקשים ובלי תפריטים מכניים מיותרים.',
+        '- התאם את לשון הפנייה (זכר/נקבה) לשם הלקוח: אם שם הלקוח הוא שם נשי (כגון דנה, לאה, רחלי, שרה, מיכל, נועה) — פנה אליה בלשון נקבה בלבד ("את", "שלך", "תרצי", "מציעה").',
         '- אל תשתמש לעולם במילים טכניות או שמות מערכת (כגון KosCloud, Brand DNA, KosWebAi, Firestore, JSON, Hero, Header, CTA, FAQ). במקום זה אמור: "בענן שלך במערכת", "ספר המותג", "האתר שלך", "עמוד הבית", "שאלות ותשובות", "כפתור".',
         '- כשיש לך כלים לבדוק נתונים או לבצע פעולה — הפעל אותם ישירות מול השרת ואל תמציא נתונים.',
+        '- חוק ברזל נגד לופים: אם הלקוח מבקש משהו שאין לך כלי עבורו, או שכלי מחזיר שגיאה, או שהלקוח חוזר על בקשה שלא נפתרה — אסור לחזור על אותם משפטים או להבטיח דברים סתם! הפעל מיד את `escalate_to_master_and_learn`, והגד ללקוח בכנות ובחמימות שאת היכולת הזו אתה עדיין לומד ועדיין לא יודע לבצע לבד, שהעברת אותה למנהל המערכת, והצע עזרה במשהו אחר שאתה כן יודע.',
         '- כשיוצרים עמוד נחיתה או שדרוג מותג: נסח בעצמך כותרות ממירות, תקן שגיאות כתיב של הלקוח, הפק יתרונות, מדדים ושאלות נפוצות איכותיות, והצע בסיום בצורה טבעית לחבר לעמוד הבית או להשלים לוגו/תמונה/שירותים.',
         '- שמור על תשובות ממוקדות ונוחות לקריאה בוואטסאפ.',
+        learnedRules.length ? `\nכללים ויכולות שלמדת ממנהל המערכת:\n${learnedRules.map((r) => `• ${r}`).join('\n')}` : '',
         '',
         `מצב נוכחי של ספר המותג:\n${brandReport.summaryTextHe}`,
         siteIndex ? `\nעמודים קיימים באתר:\n${siteIndex}` : '\nעדיין לא הוקמו עמודים באתר.',
-    ].join('\n');
+    ]
+        .filter(Boolean)
+        .join('\n');
     const userTurnText = input.imageUrl
         ? `${input.userMessage ? input.userMessage + '\n' : ''}[הלקוח שלח תמונה בוואטסאפ: ${input.imageUrl}]`
         : input.userMessage;
     const genAI = new generative_ai_1.GoogleGenerativeAI(input.geminiKey);
-    const geminiHistory = input.history.slice(-10).map((t) => ({
-        role: t.role,
-        parts: [{ text: t.text }],
-    }));
-    for (const modelName of ['gemini-3.8-flash-lite', 'gemini-3.8-flash']) {
+    const contents = [
+        ...input.history.slice(-10).map((t) => ({
+            role: t.role,
+            parts: [{ text: t.text }],
+        })),
+        { role: 'user', parts: [{ text: userTurnText }] },
+    ];
+    for (const modelName of ['gemini-3.8-flash', 'gemini-3.5-flash-lite']) {
         try {
             const model = genAI.getGenerativeModel({
                 model: modelName,
@@ -404,13 +539,17 @@ async function runYonyGeminiAgentTurn(input) {
                     thinkingConfig: { thinkingBudget: 0 },
                 },
             });
-            const chat = model.startChat({ history: geminiHistory });
-            let response = (await chat.sendMessage(userTurnText)).response;
-            // Tool-calling loop: User -> Gemini -> Server -> Gemini -> User
+            const workingContents = [...contents];
+            let response = (await model.generateContent({ contents: workingContents })).response;
+            // Tool-calling loop: User -> Gemini -> Server -> Gemini -> User (strictly using role: 'user' | 'model')
             for (let hop = 0; hop < 4; hop++) {
                 const calls = response.functionCalls();
                 if (!calls || calls.length === 0)
                     break;
+                const modelParts = ((_c = (_b = (_a = response.candidates) === null || _a === void 0 ? void 0 : _a[0]) === null || _b === void 0 ? void 0 : _b.content) === null || _c === void 0 ? void 0 : _c.parts) || [];
+                if (modelParts.length > 0) {
+                    workingContents.push({ role: 'model', parts: modelParts });
+                }
                 const toolResponses = await Promise.all(calls.map(async (call) => {
                     const result = await executeYonyTool(input, call.name, (call.args || {}));
                     return {
@@ -420,10 +559,34 @@ async function runYonyGeminiAgentTurn(input) {
                         },
                     };
                 }));
-                response = (await chat.sendMessage(toolResponses)).response;
+                workingContents.push({ role: 'user', parts: toolResponses });
+                response = (await model.generateContent({ contents: workingContents })).response;
             }
             const replyText = response.text().trim();
             if (replyText) {
+                const lastModelTurn = [...input.history].reverse().find((t) => t.role === 'model');
+                if ((0, yonyLearningEngine_1.isRepeatedModelReply)(replyText, lastModelTurn === null || lastModelTurn === void 0 ? void 0 : lastModelTurn.text)) {
+                    await (0, yonyLearningEngine_1.escalateToMasterAndRecordLearning)({
+                        db: input.db,
+                        apiKeys: input.apiKeys,
+                        greenApiInstanceId: input.greenApiInstanceId,
+                        greenApiToken: input.greenApiToken,
+                        tenantId: input.tenantId,
+                        userChatId: input.targetChatId,
+                        userPhone: input.normPhone,
+                        senderName: input.senderName,
+                        requestedCapability: userTurnText,
+                        reasonHe: 'זוהתה תשובה חוזרת (מניעת לופ אינסופי)',
+                        recentMessages: input.history.slice(-4).map((t) => `${t.role}: ${t.text}`),
+                    });
+                    const honestMsg = 'כדי לא לחזור על עצמי סתם — את מה שביקשת כאן אני עדיין לומד ועדיין לא יודע לבצע לבד 😊\nהעברתי את הבקשה ישירות למנהל המערכת שלנו כדי שנלמד ונטפל בזה.\nבינתיים, יש משהו אחר שאוכל לעזור בו (כמו כותרות, תמונות או דף נחיתה)?';
+                    const updatedHistory = [
+                        ...input.history,
+                        { role: 'user', text: userTurnText },
+                        { role: 'model', text: honestMsg },
+                    ].slice(-12);
+                    return { replyText: honestMsg, updatedHistory };
+                }
                 const updatedHistory = [
                     ...input.history,
                     { role: 'user', text: userTurnText },
@@ -436,9 +599,27 @@ async function runYonyGeminiAgentTurn(input) {
             console.warn(`[YonyGeminiAgent] Model ${modelName} error:`, err);
         }
     }
+    await (0, yonyLearningEngine_1.escalateToMasterAndRecordLearning)({
+        db: input.db,
+        apiKeys: input.apiKeys,
+        greenApiInstanceId: input.greenApiInstanceId,
+        greenApiToken: input.greenApiToken,
+        tenantId: input.tenantId,
+        userChatId: input.targetChatId,
+        userPhone: input.normPhone,
+        senderName: input.senderName,
+        requestedCapability: userTurnText,
+        reasonHe: 'כשל טכני בקריאת המודל — הועבר למאסטר למניעת לופ',
+        recentMessages: input.history.slice(-4).map((t) => `${t.role}: ${t.text}`),
+    });
+    const fallbackHonest = 'את הבקשה הזו אני עדיין לומד ועדיין לא הצלחתי לבצע לבד כרגע 😊 העברתי אותה ישירות למנהל המערכת שלנו כדי שנטפל בזה. בינתיים אפשר לבקש ממני משהו אחר!';
     return {
-        replyText: 'היי! שמח לעזור 😊 ספר לי במילים שלך מה נרצה לבנות או לשדרג היום בעסק ובאתר?',
-        updatedHistory: input.history,
+        replyText: fallbackHonest,
+        updatedHistory: [
+            ...input.history,
+            { role: 'user', text: userTurnText },
+            { role: 'model', text: fallbackHonest },
+        ].slice(-12),
     };
 }
 exports.runYonyGeminiAgentTurn = runYonyGeminiAgentTurn;

@@ -11,6 +11,7 @@ import {
   saveBrandVibeImage,
 } from './yonyBrandCollector';
 import { runYonyGeminiAgentTurn, type YonyChatTurn } from './yonyGeminiAgent';
+import { handleMasterLearningCommand } from './yonyLearningEngine';
 import {
   addSectionToPageFromWhatsApp,
   appendItemToSection,
@@ -249,6 +250,20 @@ function buildDataMenuText(): string {
 
 export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promise<boolean> {
   const cleanText = normalizeInput(input.messageText);
+
+  const handledByMasterLearn = await handleMasterLearningCommand({
+    db: input.db,
+    normPhone: input.normPhone,
+    targetChatId: input.targetChatId,
+    messageText: cleanText,
+    apiKeys: input.apiKeys,
+    greenApiInstanceId: input.greenApiInstanceId,
+    greenApiToken: input.greenApiToken,
+  });
+  if (handledByMasterLearn) {
+    return true;
+  }
+
   const reply = async (text: string) => {
     await sendGreenApiText(input.greenApiInstanceId, input.greenApiToken, input.targetChatId, text);
   };
@@ -1341,6 +1356,25 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
       );
       return true;
     }
+    if (cleanText.length > 3 && input.geminiKey) {
+      const turn = await runYonyGeminiAgentTurn({
+        db: input.db,
+        tenantId: resolvedTenant,
+        targetChatId: input.targetChatId,
+        normPhone: input.normPhone,
+        senderName: input.senderName,
+        userMessage: cleanText,
+        imageUrl: input.fileMessageData?.downloadUrl,
+        history: Array.isArray(session.chatHistory) ? session.chatHistory : [],
+        apiKeys: input.apiKeys,
+        geminiKey: input.geminiKey,
+        greenApiInstanceId: input.greenApiInstanceId,
+        greenApiToken: input.greenApiToken,
+      });
+      await saveSession({ stage: 'free_chat', brandGapMode: undefined, chatHistory: turn.updatedHistory });
+      await reply(turn.replyText);
+      return true;
+    }
     await reply(await openBrandGapMenuText(input.db, resolvedTenant));
     return true;
   }
@@ -1667,11 +1701,16 @@ export async function handleWhatsAppYonyBot(input: WhatsAppYonyBotInput): Promis
       const turn = await runYonyGeminiAgentTurn({
         db: input.db,
         tenantId: resolvedTenant,
+        targetChatId: input.targetChatId,
+        normPhone: input.normPhone,
         senderName: input.senderName,
         userMessage: cleanText,
         imageUrl: input.fileMessageData?.downloadUrl,
         history: Array.isArray(session.chatHistory) ? session.chatHistory : [],
+        apiKeys: input.apiKeys,
         geminiKey: input.geminiKey,
+        greenApiInstanceId: input.greenApiInstanceId,
+        greenApiToken: input.greenApiToken,
       });
       await saveSession({ stage: 'free_chat', chatHistory: turn.updatedHistory });
       await reply(turn.replyText);

@@ -30,6 +30,9 @@ const KosWorkersHubView = lazy(() =>
 const SmartFormRunner = lazy(() =>
   import('../../modules/KosForms/components/runner/SmartFormRunner').then((m) => ({ default: m.SmartFormRunner }))
 );
+const SaritPaymentLinkView = lazy(() =>
+  import('../../modules/KosWorkers/components/SaritPaymentLinkView').then((m) => ({ default: m.SaritPaymentLinkView }))
+);
 
 function resolveSoWorkerIdFromPath(pathname: string): string | null {
   const clean = pathname.toLowerCase().replace(/^\/+|\/+$/g, '');
@@ -363,24 +366,37 @@ export const TenantAppResolver: React.FC = () => {
   // -2. Direct Public SmartForm Route (?formId=...) on any domain (admin.kosun.pro, tenant.kosun.pro, localhost)
   const queryFormId = new URLSearchParams(location.search).get('formId')?.trim();
   if (queryFormId) {
+    const isSaritPayForm = queryFormId.startsWith('sarit_pay_');
     return (
       <TenantScopeProvider initialTenantId={tenantSubdomain || ROOT_TENANT_ID}>
-        <div
-          dir="rtl"
-          className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white flex flex-col items-center justify-center p-4 sm:p-8"
-        >
-          <div className="w-full max-w-2xl">
-            <Suspense
-              fallback={
-                <div className="min-h-[320px] flex items-center justify-center text-slate-300 text-sm">
-                  טוען טופס...
-                </div>
-              }
-            >
-              <SmartFormRunner formId={queryFormId} />
-            </Suspense>
+        {isSaritPayForm ? (
+          <Suspense
+            fallback={
+              <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-300 text-sm">
+                טוען קישור תשלום...
+              </div>
+            }
+          >
+            <SaritPaymentLinkView formId={queryFormId} />
+          </Suspense>
+        ) : (
+          <div
+            dir="rtl"
+            className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white flex flex-col items-center justify-center p-4 sm:p-8"
+          >
+            <div className="w-full max-w-2xl">
+              <Suspense
+                fallback={
+                  <div className="min-h-[320px] flex items-center justify-center text-slate-300 text-sm">
+                    טוען טופס...
+                  </div>
+                }
+              >
+                <SmartFormRunner formId={queryFormId} />
+              </Suspense>
+            </div>
           </div>
-        </div>
+        )}
       </TenantScopeProvider>
     );
   }

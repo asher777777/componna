@@ -1,9 +1,10 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.onboardYonySubdomain = exports.onWebLeadCreatedNotifyOwner = exports.generateWorkerReportPdf = exports.executeWorkerAction = exports.dailyOfficeBillingCron = exports.toggleAgentOvertime = exports.kesherWalletTopup = exports.purchaseOfficeItemWithContract = exports.getTenantOfficeBillingOverview = exports.completeWhatsAppOnboarding = exports.getWhatsAppOnboardingSession = exports.ogMetaProxy = exports.imageProxy = exports.geminiAiProxy = exports.sitemapXml = exports.mediaProxy = exports.tiktokWebhook = exports.triggerScheduledReminders = exports.syncKesherReceiptsNow = exports.onPendingKesherReceiptCreated = exports.dispatchScheduledReminders = exports.tenantAdminAuth = exports.kesherMasterBilling = exports.nedarimProxy = exports.kesherProxy = exports.whatsappWebhook = void 0;
+exports.nedarimWebhook = exports.kesherWebhook = exports.notifySaritPaymentComplete = exports.onboardYonySubdomain = exports.onWebLeadCreatedNotifyOwner = exports.generateWorkerReportPdf = exports.executeWorkerAction = exports.dailyOfficeBillingCron = exports.toggleAgentOvertime = exports.kesherWalletTopup = exports.purchaseOfficeItemWithContract = exports.getTenantOfficeBillingOverview = exports.completeWhatsAppOnboarding = exports.getWhatsAppOnboardingSession = exports.ogMetaProxy = exports.imageProxy = exports.geminiAiProxy = exports.sitemapXml = exports.mediaProxy = exports.tiktokWebhook = exports.triggerScheduledReminders = exports.syncKesherReceiptsNow = exports.onPendingKesherReceiptCreated = exports.dispatchScheduledReminders = exports.tenantAdminAuth = exports.kesherMasterBilling = exports.nedarimProxy = exports.kesherProxy = exports.whatsappWebhook = void 0;
 const functions = require("firebase-functions");
 const firestore_1 = require("firebase-functions/v2/firestore");
 const admin = require("firebase-admin");
+const crypto = require("crypto");
 const generative_ai_1 = require("@google/generative-ai");
 const corsLib = require("cors");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -1551,8 +1552,14 @@ exports.kesherProxy = functions.https.onRequest((req, res) => {
                     if (jsonBody.tran && !jsonBody.tran.ProjectNumber && kesherPaymentPageId) {
                         jsonBody.tran.ProjectNumber = kesherPaymentPageId;
                     }
+                    if (jsonBody.func === 'SendBitTransaction' && jsonBody.transaction && kesherPaymentPageId && (!jsonBody.transaction.ProjectNumber || jsonBody.transaction.ProjectNumber === '000')) {
+                        jsonBody.transaction.ProjectNumber = kesherPaymentPageId;
+                    }
                     if (jsonBody.tran && !jsonBody.tran.DocumentType && stored.kesherDefaultReceiptType) {
                         jsonBody.tran.DocumentType = Number(stored.kesherDefaultReceiptType);
+                    }
+                    if (jsonBody.tran && !jsonBody.tran.NotifyUrl) {
+                        jsonBody.tran.NotifyUrl = `https://us-central1-glowmanage.cloudfunctions.net/kesherWebhook?tenantId=${encodeURIComponent(tenantId)}`;
                     }
                 }
             }
@@ -1594,24 +1601,16 @@ exports.kesherProxy = functions.https.onRequest((req, res) => {
         }
     });
 });
-function encodeToWindows1255Url(str) {
-    if (!str)
-        return '';
-    let result = '';
-    for (let i = 0; i < str.length; i++) {
-        const charCode = str.charCodeAt(i);
-        if (charCode >= 0x05D0 && charCode <= 0x05EA) {
-            const win1255Code = charCode - 0x05D0 + 0xE0;
-            result += '%' + win1255Code.toString(16).toUpperCase();
-        }
-        else if (charCode === 0x20) {
-            result += '+';
-        }
-        else {
-            result += encodeURIComponent(str.charAt(i));
-        }
-    }
-    return result;
+/**
+ * Nedarim Plus API rejects requests containing HTML-like sequences (<, >, &#).
+ * All values must be UTF-8 URL-encoded (via URLSearchParams), never Windows-1255.
+ */
+function sanitizeNedarimText(str) {
+    return String(str || '')
+        .replace(/</g, '(')
+        .replace(/>/g, ')')
+        .replace(/&#/g, '')
+        .trim();
 }
 /**
  * Nedarim Plus Proxy Endpoint (/api/nedarim-proxy)
@@ -1620,7 +1619,7 @@ function encodeToWindows1255Url(str) {
  */
 exports.nedarimProxy = functions.https.onRequest((req, res) => {
     cors(req, res, async () => {
-        var _a, _b;
+        var _a, _b, _c;
         if (req.method === 'OPTIONS') {
             res.status(204).send('');
             return;
@@ -1631,7 +1630,15 @@ exports.nedarimProxy = functions.https.onRequest((req, res) => {
                 res.status(400).json({ success: false, error: 'Missing action parameter' });
                 return;
             }
-            const isAdminAction = ['testConnection', 'getKupot', 'createManualInvoice'].includes(String(action));
+            const isAdminAction = [
+                'testConnection',
+                'getKupot',
+                'createManualInvoice',
+                'getWebhook',
+                'setWebhook',
+                'setWebhookSecret',
+                'showInvoice',
+            ].includes(String(action));
             const authCheck = await resolveAuthorizedPaymentTenant(req, tenantId, isAdminAction);
             if (!authCheck.ok) {
                 res.status(authCheck.status).json({ success: false, error: authCheck.error });
@@ -1715,7 +1722,7 @@ exports.nedarimProxy = functions.https.onRequest((req, res) => {
                 try {
                     res.status(200).json(JSON.parse(text));
                 }
-                catch (_c) {
+                catch (_d) {
                     res.status(200).json({ Status: 'Error', Message: text.slice(0, 300) });
                 }
                 return;
@@ -1752,7 +1759,7 @@ exports.nedarimProxy = functions.https.onRequest((req, res) => {
                             : data;
                     res.status(200).json({ success: true, data: stores });
                 }
-                catch (_d) {
+                catch (_e) {
                     res.status(200).json({ success: false, error: text.slice(0, 300) });
                 }
                 return;
@@ -1762,11 +1769,13 @@ exports.nedarimProxy = functions.https.onRequest((req, res) => {
                     res.status(200).json({ success: false, error: 'לא הוגדרה סיסמת API לדוחות בהגדרות נדרים פלוס.' });
                     return;
                 }
+                // Per Nedarim Plus API docs (p.118): 1=מזומן, 2=צ'ק, 3=העברה בנקאית, 4=אשראי חיצוני, 7=אפליקציה (ביט)
                 const methodTypeMap = {
                     Cash: '1',
                     Check: '2',
                     BankTransfer: '3',
                     Credit: '4',
+                    Bit: '7',
                 };
                 const payTypeCode = methodTypeMap[payload.paymentType] || '1';
                 let dateStr = String(payload.date || '');
@@ -1775,14 +1784,18 @@ exports.nedarimProxy = functions.https.onRequest((req, res) => {
                     if (parts.length === 3)
                         dateStr = `${parts[2]}/${parts[1]}/${parts[0]}`;
                 }
+                if (!dateStr) {
+                    const now = new Date();
+                    dateStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+                }
                 let asmahta = '';
                 let asmahta2 = '';
-                if (payload.paymentType === 'Cash') {
-                    asmahta = '6';
+                if (payload.paymentType === 'Bit') {
+                    asmahta = 'ביט';
                 }
                 else if (payload.paymentType === 'Check') {
                     if (payload.checkNumber)
-                        asmahta = String(payload.checkNumber);
+                        asmahta = String(payload.checkNumber).replace(/\D/g, '');
                     if (payload.bankName && payload.branchNumber && payload.accountNumber) {
                         asmahta2 = `${payload.bankName}-${payload.branchNumber}-${payload.accountNumber}`;
                     }
@@ -1795,72 +1808,76 @@ exports.nedarimProxy = functions.https.onRequest((req, res) => {
                     }
                 }
                 else if (payload.paymentType === 'Credit') {
-                    if (payload.cardType)
-                        asmahta = String(payload.cardType);
                     if (payload.last4Digits)
-                        asmahta2 = String(payload.last4Digits);
+                        asmahta = String(payload.last4Digits).replace(/\D/g, '').slice(-4);
+                    if (payload.cardType)
+                        asmahta2 = String(payload.cardType);
                 }
+                const cleanZeout = String(payload.zeout || '').replace(/\D/g, '');
+                const hasRealZeout = cleanZeout.length >= 5 && !/^0+$/.test(cleanZeout);
                 const saveBody = new URLSearchParams();
                 saveBody.append('Action', 'SaveAchnasot');
-                saveBody.append('MosadNumber', mosadid);
+                saveBody.append('MosadId', mosadid);
                 saveBody.append('ApiPassword', apipassword);
                 saveBody.append('Type', payTypeCode);
-                saveBody.append('TypeName', payTypeCode);
-                saveBody.append('Zeout', String(payload.zeout || '000000000'));
+                if (hasRealZeout)
+                    saveBody.append('Zeout', cleanZeout);
                 saveBody.append('Amount', String(payload.amount || 0));
-                saveBody.append('Date', dateStr || '01/01/2026');
+                saveBody.append('Date', dateStr);
                 saveBody.append('Currency', '1');
-                saveBody.append('Asmahta', asmahta);
-                saveBody.append('Asmahta2', asmahta2);
-                let saveBodyString = saveBody.toString();
-                saveBodyString += '&SpecialName=' + encodeToWindows1255Url(String(payload.clientName || ''));
+                if (asmahta)
+                    saveBody.append('Asmahta', sanitizeNedarimText(asmahta));
+                if (asmahta2)
+                    saveBody.append('Asmahta2', sanitizeNedarimText(asmahta2));
+                saveBody.append('SpecialName', sanitizeNedarimText(String(payload.clientName || 'לקוח')));
                 if (payload.details) {
-                    saveBodyString += '&Avour=' + encodeToWindows1255Url(String(payload.details));
+                    saveBody.append('Avour', sanitizeNedarimText(String(payload.details)));
                 }
                 const saveRes = await fetch('https://matara.pro/nedarimplus/Reports/Manage3.aspx', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: saveBodyString,
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' },
+                    body: saveBody.toString(),
                 });
                 const saveText = await saveRes.text();
                 let saveData;
                 try {
                     saveData = JSON.parse(saveText);
                 }
-                catch (_e) {
-                    res.status(200).json({ success: false, error: 'שגיאה בשמירת התנועה בנדרים פלוס (תשובה לא תקינה).' });
+                catch (_f) {
+                    res.status(200).json({ success: false, error: 'שגיאה בשמירת התנועה במערכת (תשובה לא תקינה).' });
                     return;
                 }
                 if (saveData.Result === 'Error' || saveData.Status === 'Error' || !saveData.ID) {
                     res.status(200).json({ success: false, error: saveData.Message || 'שגיאה בשמירת התנועה.' });
                     return;
                 }
+                const achnasotId = String(saveData.ID).trim();
                 const invoiceBody = new URLSearchParams();
                 invoiceBody.append('Action', 'CreateInvoice');
-                invoiceBody.append('MosadNumber', mosadid);
+                invoiceBody.append('MosadId', mosadid);
                 invoiceBody.append('ApiPassword', apipassword);
-                invoiceBody.append('ID', String(saveData.ID));
+                invoiceBody.append('ID', achnasotId);
                 invoiceBody.append('Type', 'Achnasot');
                 invoiceBody.append('TamalType', String(payload.receiptType || '405'));
-                await new Promise((r) => setTimeout(r, 1500));
+                await new Promise((r) => setTimeout(r, 1200));
                 let invData = {};
                 let retries = 3;
                 while (retries > 0) {
                     const invRes = await fetch('https://matara.pro/nedarimplus/Reports/Tamal3.aspx', {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' },
                         body: invoiceBody.toString(),
                     });
                     const invText = await invRes.text();
                     try {
                         invData = JSON.parse(invText);
                     }
-                    catch (_f) {
+                    catch (_g) {
                         res.status(200).json({ success: false, error: 'שגיאה בהפקת הקבלה (תשובה לא תקינה).' });
                         return;
                     }
                     if (invData.Result === 'Error' || invData.Status === 'Error') {
-                        if (invData.Message === 'שגיאה באיתור הכנסה. פנה לתמיכה.' && retries > 1) {
+                        if (String(invData.Message || '').includes('איתור הכנסה') && retries > 1) {
                             retries--;
                             await new Promise((r) => setTimeout(r, 1500));
                             continue;
@@ -1870,10 +1887,99 @@ exports.nedarimProxy = functions.https.onRequest((req, res) => {
                     }
                     break;
                 }
+                // Fetch direct receipt view/download URL via ShowInvoice (Tamal3.aspx)
+                let docUrl = '';
+                for (let attempt = 0; attempt < 3; attempt++) {
+                    if (attempt > 0)
+                        await new Promise((r) => setTimeout(r, 1200));
+                    const showBody = new URLSearchParams();
+                    showBody.append('Action', 'ShowInvoice');
+                    showBody.append('MosadId', mosadid);
+                    showBody.append('ApiPassword', apipassword);
+                    showBody.append('AchnasotId', achnasotId);
+                    try {
+                        const showRes = await fetch('https://matara.pro/nedarimplus/Reports/Tamal3.aspx', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' },
+                            body: showBody.toString(),
+                        });
+                        const showJson = JSON.parse(await showRes.text());
+                        const candidate = String((showJson === null || showJson === void 0 ? void 0 : showJson.Message) || '').trim();
+                        if (((showJson === null || showJson === void 0 ? void 0 : showJson.Result) === 'OK' || (showJson === null || showJson === void 0 ? void 0 : showJson.Status) === 'OK') && candidate.startsWith('http')) {
+                            docUrl = candidate;
+                            break;
+                        }
+                    }
+                    catch (_h) { }
+                }
+                res.status(200).json(Object.assign({ success: true, message: invData.Message || 'הקבלה הופקה בהצלחה.', achnasotId }, (docUrl ? { docUrl, receiptUrl: docUrl } : {})));
+                return;
+            }
+            if (action === 'showInvoice') {
+                if (!apipassword) {
+                    res.status(200).json({ success: false, error: 'לא הוגדרה סיסמת API לדוחות.' });
+                    return;
+                }
+                const showBody = new URLSearchParams();
+                showBody.append('Action', 'ShowInvoice');
+                showBody.append('MosadId', mosadid);
+                showBody.append('ApiPassword', apipassword);
+                if (payload.transactionId)
+                    showBody.append('TransactionId', String(payload.transactionId));
+                else if (payload.achnasotId)
+                    showBody.append('AchnasotId', String(payload.achnasotId));
+                else if (payload.masavTransactionId)
+                    showBody.append('MasavTransactionId', String(payload.masavTransactionId));
+                const showRes = await fetch('https://matara.pro/nedarimplus/Reports/Tamal3.aspx', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' },
+                    body: showBody.toString(),
+                });
+                const showJson = JSON.parse(await showRes.text());
                 res.status(200).json({
-                    success: true,
-                    message: invData.Message || 'הקבלה הופקה בהצלחה.',
-                    achnasotId: saveData.ID,
+                    success: (showJson === null || showJson === void 0 ? void 0 : showJson.Result) === 'OK' || (showJson === null || showJson === void 0 ? void 0 : showJson.Status) === 'OK',
+                    docUrl: String((showJson === null || showJson === void 0 ? void 0 : showJson.Message) || '').startsWith('http') ? showJson.Message : '',
+                    data: showJson,
+                });
+                return;
+            }
+            if (action === 'getWebhook' || action === 'setWebhook' || action === 'setWebhookSecret') {
+                if (!apipassword) {
+                    res.status(200).json({ success: false, error: 'לא הוגדרה סיסמת API לדוחות.' });
+                    return;
+                }
+                const whBody = new URLSearchParams();
+                whBody.append('MosadId', mosadid);
+                whBody.append('ApiPassword', apipassword);
+                if (action === 'getWebhook') {
+                    whBody.append('Action', 'GetWebhook');
+                }
+                else if (action === 'setWebhook') {
+                    whBody.append('Action', 'SetWebhook');
+                    whBody.append('Type', String(payload.type || 'Transaction'));
+                    whBody.append('Url', String((_c = payload.url) !== null && _c !== void 0 ? _c : `https://us-central1-glowmanage.cloudfunctions.net/nedarimWebhook?tenantId=${encodeURIComponent(cleanTenant)}`));
+                    if (payload.force)
+                        whBody.append('Force', '1');
+                }
+                else if (action === 'setWebhookSecret') {
+                    const newSecret = String(payload.secret || `whsec_${crypto.randomBytes(32).toString('hex')}`);
+                    whBody.append('Action', 'SetWebhookSecret');
+                    whBody.append('Secret', newSecret);
+                    // Save secret BEFORE activating on Nedarim (per docs p.29)
+                    await admin
+                        .firestore()
+                        .doc(`tenants/${cleanTenant}/settings/api_keys`)
+                        .set({ nedarimWebhookSecret: newSecret }, { merge: true });
+                }
+                const whRes = await fetch('https://matara.pro/nedarimplus/Reports/Manage3.aspx', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' },
+                    body: whBody.toString(),
+                });
+                const whJson = JSON.parse(await whRes.text());
+                res.status(200).json({
+                    success: (whJson === null || whJson === void 0 ? void 0 : whJson.Result) === 'OK' || (whJson === null || whJson === void 0 ? void 0 : whJson.Status) === 'OK',
+                    data: whJson,
                 });
                 return;
             }
@@ -2318,13 +2424,23 @@ async function processPendingKesherReceiptDoc(jobDoc) {
             }, { merge: true });
         }
     }
-    if (job.managerChatId && job.greenApiInstanceId && job.greenApiToken) {
+    if (job.greenApiInstanceId && job.greenApiToken) {
         const caption = [
             `🧾 *${String(job.docTypeHe || 'קבלה')} מקורית #${finalDocNumber}*`,
             `לקוח: ${cleanName}`,
             `סכום: ₪${Number(job.amountILS || 0).toLocaleString('he-IL')} (${String(job.paymentMethodHe || '')})`,
         ].join('\n');
-        await (0, whatsappFlyerLanding_2.sendGreenApiFileByUrl)(String(job.greenApiInstanceId), String(job.greenApiToken), String(job.managerChatId), fetched.docUrl, `receipt_${finalDocNumber}.pdf`, caption);
+        if (job.managerChatId) {
+            await (0, whatsappFlyerLanding_2.sendGreenApiFileByUrl)(String(job.greenApiInstanceId), String(job.greenApiToken), String(job.managerChatId), fetched.docUrl, `receipt_${finalDocNumber}.pdf`, caption);
+        }
+        if (job.payerChatId && String(job.payerChatId) !== String(job.managerChatId || '')) {
+            try {
+                await (0, whatsappFlyerLanding_2.sendGreenApiFileByUrl)(String(job.greenApiInstanceId), String(job.greenApiToken), String(job.payerChatId), fetched.docUrl, `receipt_${finalDocNumber}.pdf`, `🧾 *מצורפת הקבלה המקורית שלך #${finalDocNumber}*\nסכום: ₪${Number(job.amountILS || 0).toLocaleString('he-IL')}\nתודה רבה!`);
+            }
+            catch (err) {
+                console.warn('[processPendingKesherReceiptDoc] Payer PDF send failed:', err);
+            }
+        }
     }
     await jobDoc.ref.update({
         status: 'completed',
@@ -2383,7 +2499,12 @@ exports.syncKesherReceiptsNow = functions.https.onRequest((req, res) => {
                 const resJob = await processPendingKesherReceiptDoc(jobDoc);
                 if (resJob.synced) {
                     syncedCount += 1;
-                    if (targetDocNumber && resJob.docNumber === targetDocNumber && resJob.docUrl) {
+                    const jData = jobDoc.data() || {};
+                    const matchesTarget = targetDocNumber &&
+                        (resJob.docNumber === targetDocNumber ||
+                            String(jData.docNumber || '') === targetDocNumber ||
+                            String(jData.refId || '') === targetDocNumber);
+                    if (matchesTarget && resJob.docUrl) {
                         foundUrlForTarget = resJob.docUrl;
                     }
                 }
@@ -2401,7 +2522,11 @@ exports.syncKesherReceiptsNow = functions.https.onRequest((req, res) => {
                     if (data.status === 'issued_draft' || String(data.docNumber || '').startsWith('KOS-'))
                         continue;
                     if (data.docUrl) {
-                        if (targetDocNumber && String(data.docNumber || '') === targetDocNumber) {
+                        const matchesDoc = targetDocNumber &&
+                            (String(data.docNumber || '') === targetDocNumber ||
+                                String(data.kesherTransactionId || '') === targetDocNumber ||
+                                String(data.refId || '') === targetDocNumber);
+                        if (matchesDoc) {
                             foundUrlForTarget = String(data.docUrl);
                         }
                         continue;
@@ -2422,10 +2547,68 @@ exports.syncKesherReceiptsNow = functions.https.onRequest((req, res) => {
                     });
                     if (fetched.docUrl) {
                         syncedCount += 1;
-                        const finalNum = fetched.docNumber || String(data.docNumber || '');
+                        const origDocNum = String(data.docNumber || '');
+                        const origRef = String(data.kesherTransactionId || data.refId || '');
+                        const finalNum = fetched.docNumber || origDocNum;
                         await acctDoc.ref.set({ docUrl: fetched.docUrl, receiptUrl: fetched.docUrl, docNumber: finalNum, updatedAtIso: new Date().toISOString() }, { merge: true });
-                        if (targetDocNumber && finalNum === targetDocNumber) {
+                        if (targetDocNumber &&
+                            (finalNum === targetDocNumber || origDocNum === targetDocNumber || origRef === targetDocNumber)) {
                             foundUrlForTarget = fetched.docUrl;
+                        }
+                    }
+                }
+                // 2b. If targetDocNumber still has no URL, look up directly via mod_accounting_transactions or GetTranData(refId=targetDocNumber)
+                if (targetDocNumber && !foundUrlForTarget) {
+                    const txSnap = await tRef.collection('mod_accounting_transactions').limit(50).get();
+                    let matchedTxDoc = null;
+                    for (const td of txSnap.docs) {
+                        const t = td.data() || {};
+                        if (String(t.docNumber || '') === targetDocNumber ||
+                            String(t.receiptNumber || '') === targetDocNumber ||
+                            String(t.paymentRef || '') === targetDocNumber ||
+                            String(t.kesherTransactionId || '') === targetDocNumber ||
+                            td.id === targetDocNumber) {
+                            matchedTxDoc = td;
+                            break;
+                        }
+                    }
+                    const matchedData = matchedTxDoc ? matchedTxDoc.data() || {} : {};
+                    if (matchedData.docUrl) {
+                        foundUrlForTarget = String(matchedData.docUrl);
+                    }
+                    else {
+                        const tName = String(matchedData.clientName || '').trim();
+                        const tFirst = tName ? tName.split(' ')[0] : '';
+                        const tLast = tName && tName.includes(' ') ? tName.split(' ').slice(1).join(' ') : '';
+                        const directFetched = await (0, whatsappSaritBot_1.fetchKesherReceiptDetailsAfterTx)({
+                            userName,
+                            apiKey,
+                            bearerToken,
+                            ezCountToken: String(keys.kesherEzCountToken || '').trim() || undefined,
+                            refId: String(matchedData.paymentRef || matchedData.kesherTransactionId || targetDocNumber),
+                            firstName: tFirst,
+                            lastName: tLast,
+                            amountILS: Number(matchedData.amountILS || 0),
+                            skipInitialDelay: true,
+                        });
+                        if (directFetched.docUrl) {
+                            syncedCount += 1;
+                            foundUrlForTarget = directFetched.docUrl;
+                            const resolvedNum = directFetched.docNumber || targetDocNumber;
+                            if (matchedTxDoc) {
+                                await matchedTxDoc.ref.set({ docUrl: directFetched.docUrl, receiptUrl: directFetched.docUrl, docNumber: resolvedNum, updatedAtIso: new Date().toISOString() }, { merge: true });
+                            }
+                            await tRef.collection('accounting_documents').doc(`kesher_sync_${resolvedNum}`).set({
+                                id: `kesher_sync_${resolvedNum}`,
+                                docNumber: resolvedNum,
+                                kesherTransactionId: targetDocNumber,
+                                docUrl: directFetched.docUrl,
+                                receiptUrl: directFetched.docUrl,
+                                clientNameHe: tName || 'לקוח קשר',
+                                amountILS: Number(matchedData.amountILS || 0),
+                                status: 'issued',
+                                updatedAtIso: new Date().toISOString(),
+                            }, { merge: true });
                         }
                     }
                 }
@@ -3615,7 +3798,11 @@ function resolveTenantFromHost(hostHeader) {
         return '_master';
     }
     const parts = host.split('.');
-    if (parts.length >= 3 && parts[0] !== 'www') {
+    const RESERVED_ROOT_SUBDOMAINS = new Set([
+        'www', 'app', 'api', 'admin', 'system', 'sys', 'mail', 'mall', 'hub',
+        'dashboard', 'control', 'auth', 'login', 'store', 'shop', 'default', 'master', 'so',
+    ]);
+    if (parts.length >= 3 && !RESERVED_ROOT_SUBDOMAINS.has(parts[0])) {
         return parts[0];
     }
     return '_master';
@@ -4581,6 +4768,484 @@ exports.onboardYonySubdomain = functions
             return;
         }
         res.status(405).json({ success: false, error: 'Method not allowed' });
+    });
+});
+/**
+ * Notify payer & tenant owner via WhatsApp and record income transaction
+ * after a client completes a Sarit payment link (?formId=sarit_pay_...).
+ */
+exports.notifySaritPaymentComplete = functions.https.onRequest((req, res) => {
+    cors(req, res, async () => {
+        if (req.method === 'OPTIONS') {
+            res.status(204).send('');
+            return;
+        }
+        if (req.method !== 'POST') {
+            res.status(405).json({ success: false, error: 'Method not allowed' });
+            return;
+        }
+        try {
+            const body = req.body || {};
+            const tenantId = String(body.tenantId || '_master').trim() || '_master';
+            const formId = String(body.formId || '').trim();
+            const submissionId = String(body.submissionId || '').trim();
+            const clientName = String(body.clientName || 'לקוח').trim();
+            const phone = String(body.phone || '').trim();
+            const email = String(body.email || '').trim();
+            const amountILS = Number(body.amountILS) || 0;
+            const serviceTitle = String(body.serviceTitle || 'תשלום').trim();
+            const paymentRef = String(body.paymentRef || submissionId || '').trim();
+            const nowIso = new Date().toISOString();
+            const tRef = db.collection('tenants').doc(tenantId);
+            await tRef.collection('settings').doc('api_keys').set({ lastKesherWebhookAtIso: nowIso }, { merge: true });
+            // 1. Record income transaction in Sarit's accounting ledger
+            const txDocId = `sarit_pay_tx_${Date.now()}`;
+            await tRef.collection('mod_accounting_transactions').doc(txDocId).set({
+                id: txDocId,
+                type: 'income',
+                amountILS,
+                clientName,
+                phone,
+                email,
+                description: serviceTitle,
+                paymentMethodHe: 'אשראי / ביט (קישור תשלום)',
+                formId,
+                submissionId,
+                paymentRef,
+                status: 'completed',
+                createdAtIso: nowIso,
+                createdByWorkerId: 'sarit_accounting',
+            });
+            // 2. Mark matching payment_requests doc as paid if exists
+            if (formId) {
+                const prSnap = await tRef
+                    .collection('payment_requests')
+                    .where('formId', '==', formId)
+                    .limit(3)
+                    .get();
+                for (const prDoc of prSnap.docs) {
+                    await prDoc.ref.set({ status: 'paid', paidAtIso: nowIso, paidByClientName: clientName, paymentRef }, { merge: true });
+                }
+            }
+            // 3. Resolve Green API credentials & manager phone
+            const [tDoc, keysDoc, masterKeysDoc] = await Promise.all([
+                tRef.get(),
+                tRef.collection('settings').doc('api_keys').get(),
+                tenantId !== '_master'
+                    ? db.collection('tenants').doc('_master').collection('settings').doc('api_keys').get()
+                    : Promise.resolve(null),
+            ]);
+            const tData = tDoc.exists ? tDoc.data() || {} : {};
+            const kData = keysDoc.exists ? keysDoc.data() || {} : {};
+            const mData = masterKeysDoc && masterKeysDoc.exists ? masterKeysDoc.data() || {} : {};
+            const greenId = String(kData.greenApiInstanceId || mData.greenApiInstanceId || '').trim();
+            const greenToken = String(kData.greenApiToken || mData.greenApiToken || '').trim();
+            let payerNotified = false;
+            let managerNotified = false;
+            let payerChatId = '';
+            let managerChatId = '';
+            if (greenId && greenToken) {
+                const toChatId = (raw) => {
+                    const digits = String(raw || '').replace(/\D/g, '');
+                    const norm = digits.startsWith('0') ? `972${digits.slice(1)}` : digits;
+                    return norm.length >= 9 ? `${norm}@c.us` : '';
+                };
+                payerChatId = toChatId(phone);
+                if (payerChatId) {
+                    try {
+                        await (0, whatsappFlyerLanding_1.sendGreenApiText)(greenId, greenToken, payerChatId, [
+                            `שלום ${clientName}, תודה רבה! 🙏`,
+                            `התשלום בסך ₪${amountILS.toLocaleString('he-IL')} עבור "${serviceTitle}" התקבל בהצלחה.`,
+                            `הקבלה המקורית תישלח אליך כאן בוואטסאפ בדקות הקרובות. — שרית`,
+                        ].join('\n'));
+                        payerNotified = true;
+                    }
+                    catch (err) {
+                        console.warn('[notifySaritPaymentComplete] Payer WhatsApp failed:', err);
+                    }
+                }
+                const managerRaw = tData.ownerPhone ||
+                    tData.whatsapp ||
+                    tData.adminPhone ||
+                    tData.contactPhone ||
+                    (Array.isArray(kData.whatsappAdminPhones) ? kData.whatsappAdminPhones[0] : kData.whatsappAdminPhones) ||
+                    (Array.isArray(kData.adminPhones) ? kData.adminPhones[0] : kData.adminPhones) ||
+                    (tenantId === '_master' ? '0526968008' : '');
+                managerChatId = toChatId(String(managerRaw || ''));
+                if (managerChatId) {
+                    try {
+                        await (0, whatsappFlyerLanding_1.sendGreenApiText)(greenId, greenToken, managerChatId, [
+                            `💰 *התקבל תשלום חדש דרך שרית!*`,
+                            `לקוח: ${clientName}`,
+                            phone ? `טלפון: ${phone}` : '',
+                            `סכום: ₪${amountILS.toLocaleString('he-IL')}`,
+                            `עבור: ${serviceTitle}`,
+                            paymentRef ? `אסמכתא: ${paymentRef}` : '',
+                        ]
+                            .filter(Boolean)
+                            .join('\n'));
+                        managerNotified = true;
+                    }
+                    catch (err) {
+                        console.warn('[notifySaritPaymentComplete] Manager WhatsApp failed:', err);
+                    }
+                }
+            }
+            // 4. Queue pending_kesher_receipts job so the real PDF receipt is pulled from Kesher
+            // and sent via WhatsApp to both payer and manager (unless Kesher Webhook resolves it first)
+            if (greenId && greenToken && (payerChatId || managerChatId)) {
+                await tRef.collection('pending_kesher_receipts').doc(txDocId).set({
+                    tenantId,
+                    docId: txDocId,
+                    txDocId,
+                    refId: paymentRef || '',
+                    docNumber: paymentRef || '',
+                    clientName,
+                    amountILS,
+                    paymentMethodHe: 'אשראי / ביט',
+                    descriptionHe: serviceTitle,
+                    docTypeHe: 'קבלה',
+                    managerChatId: managerChatId || null,
+                    payerChatId: payerChatId || null,
+                    greenApiInstanceId: greenId,
+                    greenApiToken: greenToken,
+                    readyAtMs: Date.now() + 60000,
+                    attempts: 0,
+                    status: 'pending',
+                    createdAtIso: nowIso,
+                });
+            }
+            res.status(200).json({
+                success: true,
+                txDocId,
+                payerNotified,
+                managerNotified,
+            });
+        }
+        catch (err) {
+            console.error('[notifySaritPaymentComplete] Error:', err);
+            res.status(500).json({ success: false, error: (err === null || err === void 0 ? void 0 : err.message) || String(err) });
+        }
+    });
+});
+/**
+ * Instant Kesher Webhook endpoint (/api/kesher-webhook?tenantId=_master).
+ * Eliminates the 60-second polling delay by receiving Kesher's transaction/document
+ * notification immediately and dispatching the original PDF receipt via WhatsApp.
+ */
+exports.kesherWebhook = functions.https.onRequest((req, res) => {
+    cors(req, res, async () => {
+        var _a, _b, _c, _d, _e, _f;
+        if (req.method === 'OPTIONS') {
+            res.status(204).send('');
+            return;
+        }
+        try {
+            const payload = Object.assign(Object.assign({}, (req.query || {})), (req.body && typeof req.body === 'object' ? req.body : {}));
+            const hostTenant = resolveTenantFromHost(resolveRequestHost(req));
+            const tenantId = String(payload.tenantId || hostTenant || '_master').trim() || '_master';
+            // Support live ping / connectivity verification from Sarit's setup funnel
+            if (String(payload.ping || '') === '1' || payload.test === true) {
+                await db.collection('tenants').doc(tenantId).collection('settings').doc('api_keys').set({ lastKesherWebhookPingAtIso: new Date().toISOString() }, { merge: true });
+                res.status(200).json({
+                    success: true,
+                    pong: true,
+                    tenantId,
+                    webhookUrl: `https://us-central1-glowmanage.cloudfunctions.net/kesherWebhook?tenantId=${encodeURIComponent(tenantId)}`,
+                });
+                return;
+            }
+            const txObj = payload.Transaction && typeof payload.Transaction === 'object' ? payload.Transaction : payload;
+            const docNumber = String(txObj.DocNumber || txObj.docNumber || txObj.doc_number || txObj.NumTransaction || txObj.TranId || txObj.Id || '').trim();
+            const docUrl = String(txObj.OriginalDoc ||
+                txObj.CopyDoc ||
+                txObj.PdfLink ||
+                txObj.OriginalDocUrl ||
+                txObj.CopyDocUrl ||
+                ((_c = (_b = (_a = txObj.DocumentsDetails) === null || _a === void 0 ? void 0 : _a.DocumentDetails) === null || _b === void 0 ? void 0 : _b[0]) === null || _c === void 0 ? void 0 : _c.PdfLink) ||
+                '').trim();
+            const clientName = String(txObj.Name || txObj.ClientName || txObj.FullName || 'לקוח').trim();
+            const phone = String(txObj.Phone || txObj.Phone2 || txObj.phone || '').trim();
+            const rawTotal = Number((_f = (_e = (_d = txObj.Total) !== null && _d !== void 0 ? _d : txObj.Sum) !== null && _e !== void 0 ? _e : txObj.Amount) !== null && _f !== void 0 ? _f : 0);
+            const amountILS = Number.isFinite(rawTotal) ? rawTotal : 0;
+            const nowIso = new Date().toISOString();
+            const tRef = db.collection('tenants').doc(tenantId);
+            await tRef.collection('settings').doc('api_keys').set({ lastKesherWebhookAtIso: nowIso }, { merge: true });
+            // Mark matching pending_kesher_receipts as completed so no duplicate send occurs
+            if (docNumber || docUrl) {
+                const pendingSnap = await tRef
+                    .collection('pending_kesher_receipts')
+                    .where('status', '==', 'pending')
+                    .limit(20)
+                    .get();
+                for (const jobDoc of pendingSnap.docs) {
+                    const j = jobDoc.data() || {};
+                    const matchesDoc = docNumber && (String(j.docNumber || '') === docNumber || String(j.refId || '') === docNumber);
+                    const matchesAmt = amountILS > 0 && Math.abs(Number(j.amountILS || 0) - amountILS) < 0.01;
+                    if (matchesDoc || matchesAmt) {
+                        await jobDoc.ref.update({
+                            status: 'completed',
+                            docUrl: docUrl || null,
+                            docNumber: docNumber || j.docNumber || '',
+                            completedVia: 'kesher_webhook',
+                            completedAtIso: nowIso,
+                        });
+                    }
+                }
+            }
+            if (docUrl) {
+                const docId = `kesher_wh_${docNumber || Date.now()}`;
+                await tRef.collection('accounting_documents').doc(docId).set({
+                    id: docId,
+                    docNumber: docNumber || docId,
+                    docUrl,
+                    clientName,
+                    phone,
+                    amountILS,
+                    paymentMethodHe: String(txObj.ChargeOptionType || txObj.CreditType || 'קשר'),
+                    status: 'issued',
+                    source: 'kesher_webhook',
+                    createdAtIso: nowIso,
+                }, { merge: true });
+                const [tDoc, keysDoc] = await Promise.all([
+                    tRef.get(),
+                    tRef.collection('settings').doc('api_keys').get(),
+                ]);
+                const tData = tDoc.exists ? tDoc.data() || {} : {};
+                const kData = keysDoc.exists ? keysDoc.data() || {} : {};
+                const greenId = String(kData.greenApiInstanceId || '').trim();
+                const greenToken = String(kData.greenApiToken || '').trim();
+                if (greenId && greenToken) {
+                    const toChatId = (raw) => {
+                        const digits = String(raw || '').replace(/\D/g, '');
+                        const norm = digits.startsWith('0') ? `972${digits.slice(1)}` : digits;
+                        return norm.length >= 9 ? `${norm}@c.us` : '';
+                    };
+                    const payerChatId = toChatId(phone);
+                    const managerRaw = tData.ownerPhone ||
+                        tData.whatsapp ||
+                        tData.adminPhone ||
+                        tData.contactPhone ||
+                        (tenantId === '_master' ? '0526968008' : '');
+                    const managerChatId = toChatId(String(managerRaw || ''));
+                    const caption = `🧾 *קבלה מקורית #${docNumber || ''}*\nלקוח: ${clientName}\nסכום: ₪${amountILS.toLocaleString('he-IL')}`;
+                    if (managerChatId) {
+                        await (0, whatsappFlyerLanding_2.sendGreenApiFileByUrl)(greenId, greenToken, managerChatId, docUrl, `receipt_${docNumber || 'doc'}.pdf`, caption).catch(() => { });
+                    }
+                    if (payerChatId && payerChatId !== managerChatId) {
+                        await (0, whatsappFlyerLanding_2.sendGreenApiFileByUrl)(greenId, greenToken, payerChatId, docUrl, `receipt_${docNumber || 'doc'}.pdf`, `🧾 *מצורפת הקבלה המקורית שלך #${docNumber || ''}*\nתודה רבה!`).catch(() => { });
+                    }
+                }
+            }
+            res.status(200).json({ success: true, docNumber, hasDocUrl: Boolean(docUrl) });
+        }
+        catch (err) {
+            console.error('[kesherWebhook] Error:', err);
+            res.status(500).json({ success: false, error: (err === null || err === void 0 ? void 0 : err.message) || String(err) });
+        }
+    });
+});
+/**
+ * Instant Nedarim Plus Webhook endpoint (/api/nedarim-webhook?tenantId=<tenantId>).
+ * Receives POST application/json callbacks for Transactions, Standing Orders (Keva),
+ * and Refusals (Siruv), verifies optional HMAC-SHA256 signature (X-Nedarim-Signature),
+ * records the transaction, and dispatches the original receipt via WhatsApp.
+ */
+exports.nedarimWebhook = functions.https.onRequest((req, res) => {
+    cors(req, res, async () => {
+        if (req.method === 'OPTIONS') {
+            res.status(204).send('');
+            return;
+        }
+        try {
+            const queryObj = (req.query || {});
+            const bodyObj = req.body && typeof req.body === 'object' ? req.body : {};
+            const payload = Object.assign(Object.assign({}, queryObj), bodyObj);
+            const hostTenant = resolveTenantFromHost(resolveRequestHost(req));
+            const tenantId = String(queryObj.tenantId || payload.tenantId || hostTenant || '_master').trim() || '_master';
+            // Support live ping / connectivity verification
+            if (String(payload.ping || '') === '1' || payload.test === true) {
+                await db.collection('tenants').doc(tenantId).collection('settings').doc('api_keys').set({ lastNedarimWebhookPingAtIso: new Date().toISOString() }, { merge: true });
+                res.status(200).json({
+                    success: true,
+                    pong: true,
+                    tenantId,
+                    webhookUrl: `https://us-central1-glowmanage.cloudfunctions.net/nedarimWebhook?tenantId=${encodeURIComponent(tenantId)}`,
+                });
+                return;
+            }
+            const tRef = db.collection('tenants').doc(tenantId);
+            const [tDoc, keysDoc] = await Promise.all([
+                tRef.get(),
+                tRef.collection('settings').doc('api_keys').get(),
+            ]);
+            const tData = tDoc.exists ? tDoc.data() || {} : {};
+            const kData = keysDoc.exists ? keysDoc.data() || {} : {};
+            // Verify HMAC-SHA256 signature when nedarimWebhookSecret is configured (Nedarim docs p.25)
+            const webhookSecret = String(kData.nedarimWebhookSecret || '').trim();
+            const nedarimTs = String(req.headers['x-nedarim-timestamp'] || '').trim();
+            const nedarimSig = String(req.headers['x-nedarim-signature'] || '').replace(/^v1=/, '').trim();
+            if (webhookSecret && (nedarimTs || nedarimSig)) {
+                const rawBodyStr = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(bodyObj);
+                const nowSec = Math.floor(Date.now() / 1000);
+                const tsNum = Number(nedarimTs);
+                if (!nedarimTs || !nedarimSig || !Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > 300) {
+                    console.warn('[nedarimWebhook] Rejected: timestamp outside 5-min window', { tenantId, nedarimTs });
+                    res.status(401).json({ success: false, error: 'Invalid webhook timestamp' });
+                    return;
+                }
+                const expectedSig = crypto
+                    .createHmac('sha256', webhookSecret)
+                    .update(`${nedarimTs}.${rawBodyStr}`)
+                    .digest('hex');
+                const sigValid = expectedSig.length === nedarimSig.length &&
+                    crypto.timingSafeEqual(Buffer.from(expectedSig), Buffer.from(nedarimSig));
+                if (!sigValid) {
+                    console.warn('[nedarimWebhook] Rejected: HMAC signature mismatch', { tenantId });
+                    res.status(401).json({ success: false, error: 'Invalid HMAC signature' });
+                    return;
+                }
+            }
+            const nowIso = new Date().toISOString();
+            await tRef.collection('settings').doc('api_keys').set({ lastNedarimWebhookAtIso: nowIso }, { merge: true });
+            // Handle Refusal / Error webhook (Status === 'Error')
+            if (String(payload.Status || '').toLowerCase() === 'error') {
+                const errId = `nedarim_err_${Date.now()}`;
+                await tRef.collection('nedarim_refusals').doc(errId).set({
+                    id: errId,
+                    source: String(payload.Source || 'Transaction'),
+                    kevaId: String(payload.KevaId || ''),
+                    clientName: String(payload.ClientName || ''),
+                    phone: String(payload.Phone || ''),
+                    amount: Number(payload.Amount || 0),
+                    message: String(payload.Message || ''),
+                    errorTime: String(payload.ErrorTime || nowIso),
+                    createdAtIso: nowIso,
+                });
+                res.status(200).json({ success: true, recorded: 'refusal' });
+                return;
+            }
+            const transactionId = String(payload.TransactionId || payload.ID || '').trim();
+            const kevaId = String(payload.KevaId || '').trim();
+            const receiptDocNum = String(payload.ReceiptDocNum || '').trim();
+            const docNumber = receiptDocNum || transactionId || kevaId || String(Date.now());
+            let docUrl = String(payload.ReceiptData || '').trim();
+            const clientName = String(payload.ClientName || 'לקוח').trim();
+            const phone = String(payload.Phone || '').trim();
+            const amountILS = Number(payload.Amount || 0) || 0;
+            const paymentMethodHe = String(payload.TransactionType || 'אשראי').trim();
+            // If ReceiptCreated is truthy but ReceiptData URL wasn't included, try ShowInvoice
+            if (!docUrl && transactionId && (payload.ReceiptCreated === true || String(payload.ReceiptCreated) === '1' || String(payload.ReceiptCreated).toLowerCase() === 'true')) {
+                const mosadid = String(kData.nedarimMosadId || payload.MosadNumber || '').trim();
+                const apipassword = String(kData.nedarimApiPassword || '').trim();
+                if (mosadid && apipassword) {
+                    try {
+                        const showBody = new URLSearchParams();
+                        showBody.append('Action', 'ShowInvoice');
+                        showBody.append('MosadId', mosadid);
+                        showBody.append('ApiPassword', apipassword);
+                        showBody.append('TransactionId', transactionId);
+                        const showRes = await fetch('https://matara.pro/nedarimplus/Reports/Tamal3.aspx', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' },
+                            body: showBody.toString(),
+                        });
+                        const showJson = JSON.parse(await showRes.text());
+                        if (((showJson === null || showJson === void 0 ? void 0 : showJson.Result) === 'OK' || (showJson === null || showJson === void 0 ? void 0 : showJson.Status) === 'OK') && String((showJson === null || showJson === void 0 ? void 0 : showJson.Message) || '').startsWith('http')) {
+                            docUrl = String(showJson.Message).trim();
+                        }
+                    }
+                    catch (_a) { }
+                }
+            }
+            const numericWebDocId = Math.floor(Date.now() / 1000);
+            const docId = `nedarim_wh_${docNumber}`;
+            if (transactionId || kevaId) {
+                await Promise.all([
+                    tRef.collection('accounting_documents').doc(docId).set({
+                        id: docId,
+                        docNumber,
+                        docTypeHe: 'קבלה',
+                        docUrl,
+                        receiptUrl: docUrl,
+                        clientNameHe: clientName,
+                        clientName,
+                        phone,
+                        amountILS,
+                        paymentMethodHe,
+                        descriptionHe: String(payload.Comments || payload.Groupe || '').trim(),
+                        provider: 'nedarim',
+                        providerTransactionId: transactionId || kevaId,
+                        confirmation: String(payload.Confirmation || ''),
+                        status: 'issued_live',
+                        source: 'nedarim_webhook',
+                        createdAtIso: nowIso,
+                    }, { merge: true }),
+                    tRef.collection('nedarim_transactions').doc(docId).set({
+                        id: docId,
+                        transactionId: transactionId || kevaId,
+                        kevaId: kevaId || null,
+                        date: nowIso,
+                        amount: amountILS,
+                        clientName,
+                        phone,
+                        paymentType: paymentMethodHe,
+                        status: 'approved',
+                        receiptUrl: docUrl,
+                        docUrl,
+                        confirmation: String(payload.Confirmation || ''),
+                        provider: 'nedarim',
+                        source: 'nedarim_webhook',
+                        createdAtIso: nowIso,
+                    }, { merge: true }),
+                ]);
+            }
+            // Dispatch original receipt via WhatsApp to manager and payer
+            if (docUrl) {
+                const greenId = String(kData.greenApiInstanceId || '').trim();
+                const greenToken = String(kData.greenApiToken || '').trim();
+                if (greenId && greenToken) {
+                    const toChatId = (raw) => {
+                        const digits = String(raw || '').replace(/\D/g, '');
+                        const norm = digits.startsWith('0') ? `972${digits.slice(1)}` : digits;
+                        return norm.length >= 9 ? `${norm}@c.us` : '';
+                    };
+                    const payerChatId = toChatId(phone);
+                    const managerRaw = tData.ownerPhone ||
+                        tData.whatsapp ||
+                        tData.adminPhone ||
+                        tData.contactPhone ||
+                        (tenantId === '_master' ? '0526968008' : '');
+                    const managerChatId = toChatId(String(managerRaw || ''));
+                    const sendDocOrLink = async (chatId, caption) => {
+                        try {
+                            await (0, whatsappFlyerLanding_2.sendGreenApiFileByUrl)(greenId, greenToken, chatId, docUrl, `receipt_${docNumber}.pdf`, caption);
+                        }
+                        catch (_a) {
+                            await (0, whatsappFlyerLanding_1.sendGreenApiText)(greenId, greenToken, chatId, `${caption}\n\n🔗 *קישור לקבלה המקורית:* ${docUrl}`).catch(() => { });
+                        }
+                    };
+                    const managerCaption = `🧾 *קבלה מקורית #${docNumber}*\nלקוח: ${clientName}\nסכום: ₪${amountILS.toLocaleString('he-IL')}`;
+                    if (managerChatId) {
+                        await sendDocOrLink(managerChatId, managerCaption);
+                    }
+                    if (payerChatId && payerChatId !== managerChatId) {
+                        await sendDocOrLink(payerChatId, `🧾 *מצורפת הקבלה המקורית שלך #${docNumber}*\nתודה רבה!`);
+                    }
+                }
+            }
+            // Per Nedarim docs p.24: returning JSON with numeric WEBDocID saves cross-reference in CallBackId
+            res.status(200).json({
+                success: true,
+                WEBDocID: numericWebDocId,
+                docNumber,
+                hasDocUrl: Boolean(docUrl),
+            });
+        }
+        catch (err) {
+            console.error('[nedarimWebhook] Error:', err);
+            res.status(500).json({ success: false, error: (err === null || err === void 0 ? void 0 : err.message) || String(err) });
+        }
     });
 });
 //# sourceMappingURL=index.js.map

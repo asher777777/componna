@@ -789,6 +789,44 @@ export async function handleExecuteWorkerAction(
         amountILS,
         isPublic: true,
         status: 'active',
+        steps: [
+          {
+            id: 'field_full_name',
+            fieldType: 'text',
+            mappingKey: 'fullName',
+            title: 'שם מלא',
+            placeholder: 'שם מלא',
+            required: true,
+          },
+          {
+            id: 'field_phone',
+            fieldType: 'phone',
+            mappingKey: 'phone',
+            title: 'טלפון',
+            placeholder: 'טלפון',
+            required: true,
+          },
+          {
+            id: 'field_email',
+            fieldType: 'email',
+            mappingKey: 'email',
+            title: 'אימייל',
+            placeholder: 'אימייל',
+            required: false,
+          },
+          {
+            id: 'field_payment',
+            fieldType: 'payment',
+            title: serviceTitleHe,
+            defaultValue: amountILS,
+            paymentDocumentType: 320,
+            required: true,
+          },
+        ],
+        completion: {
+          title: 'התשלום הושלם בהצלחה!',
+          subtitle: 'הקבלה המקורית תישלח אליך לוואטסאפ בדקות הקרובות.',
+        },
         fields: [
           {
             id: 'field_full_name',

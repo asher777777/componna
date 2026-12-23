@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.attachPageToHomeHub = exports.buildTenantSiteIndexContext = exports.addSectionToPageFromWhatsApp = exports.deleteSectionItemByIndex = exports.updateSectionItemByIndex = exports.listSectionItems = exports.rewriteSectionTitleWithMinimalTokens = exports.reorderOrToggleSectionFromWhatsApp = exports.updateSectionColorSchemeFromWhatsApp = exports.updateSectionLayoutFromWhatsApp = exports.applyStylePresetFromWhatsApp = exports.appendItemToSection = exports.updateSectionImageFromWhatsApp = exports.updateSectionTextField = exports.restoreLastWebPageSnapshot = exports.getWebPageSectionsSummary = exports.listTenantWebPages = void 0;
+exports.updateSectionVideoFromWhatsApp = exports.attachPageToHomeHub = exports.buildTenantSiteIndexContext = exports.addSectionToPageFromWhatsApp = exports.deleteSectionItemByIndex = exports.updateSectionItemByIndex = exports.listSectionItems = exports.rewriteSectionTitleWithMinimalTokens = exports.reorderOrToggleSectionFromWhatsApp = exports.updateSectionColorSchemeFromWhatsApp = exports.updateSectionLayoutFromWhatsApp = exports.applyStylePresetFromWhatsApp = exports.appendItemToSection = exports.updateSectionImageFromWhatsApp = exports.updateSectionTextField = exports.restoreLastWebPageSnapshot = exports.getWebPageSectionsSummary = exports.listTenantWebPages = void 0;
 const generative_ai_1 = require("@google/generative-ai");
 const SECTION_TYPE_LABELS_HE = {
     hero: 'Hero (כותרת ראשית ותמונה)',
@@ -578,4 +578,24 @@ async function attachPageToHomeHub(db, tenantId, page) {
     return { success: true, homeUrl: `https://${tenantId}.kosun.pro` };
 }
 exports.attachPageToHomeHub = attachPageToHomeHub;
+function extractYoutubeId(url) {
+    const m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+    return m ? m[1] : '';
+}
+async function updateSectionVideoFromWhatsApp(db, tenantId, pageId, sectionId, videoUrl) {
+    const ytId = extractYoutubeId(videoUrl);
+    const res = await mutatePageWithSnapshot(db, tenantId, pageId, `הטמעת וידאו באזור ${sectionId}`, (page) => {
+        const sec = Object.assign({}, (page.sections[sectionId] || {}));
+        sec.videoUrl = videoUrl;
+        sec.bgVideoUrl = videoUrl;
+        if (ytId) {
+            sec.youtubeVideoId = ytId;
+            sec.youtubeUrl = videoUrl;
+        }
+        page.sections[sectionId] = sec;
+        return page;
+    });
+    return { success: res.success, youtubeId: ytId || undefined };
+}
+exports.updateSectionVideoFromWhatsApp = updateSectionVideoFromWhatsApp;
 //# sourceMappingURL=whatsappYonyWebEditor.js.map

@@ -96,3 +96,33 @@
     opacity: 1;
   }
 }
+
+/* TikTok / YouTube Shorts style vertical snap-scroll feed */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.kos-vertical-feed-track {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-snap-type: y mandatory;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kos-vertical-feed-track {
+    scroll-behavior: smooth;
+  }
+}
+
+.kos-vertical-feed-slide {
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}

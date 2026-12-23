@@ -1,5 +1,5 @@
 import type { FirebaseApp } from 'firebase/app';
-import { addDoc, collection, doc, getFirestore, setDoc } from 'firebase/firestore';
+import { addDoc, collection, doc, getDocs, getFirestore, limit, query, setDoc } from 'firebase/firestore';
 import { SYSTEM_COLLECTIONS, type WorkerQuickActionDTO } from '../../../core/contracts';
 import type { ActivePaymentProvider } from '../../../core/connection/paymentProviderResolver';
 import type { SaritTenantAssets } from './saritTenantAssetsService';
@@ -27,7 +27,8 @@ import {
 } from '../../KosTogether/services/whatsappService';
 import { getModuleGreenApiCredentials } from '../../../core/connection/tenantApiKeys';
 import type { Contact, CRMAnalyticsFilter } from '../../KosCrm/types';
-import { askWorkerStructuredPlan } from '../api/kosWorkersApi';
+import { askWorkerStructuredPlan, executeWorkerActionOnServer } from '../api/kosWorkersApi';
+import { EmailDispatchService } from '../../KosMail/services/emailDispatchService';
 import type { WorkerBundleDTO } from '../types/kosWorkers.types';
 
 export type SaritFunnelModule = 'crm' | 'kesher' | 'nedarim';
@@ -510,6 +511,19 @@ export const SARIT_FUNNEL_ACTIONS: SaritFunnelActionDef[] = [
     ],
   },
   {
+    id: 'sarit_send_email',
+    module: 'crm',
+    titleHe: 'שליחת מייל ללקוח — KosMail',
+    subtitleHe: 'שליחת הודעת אימייל מקצועית ללקוח מתוך מודול המיילים ושמירת כתובת המייל ב-CRM',
+    steps: [
+      makeClientSelectStep('למי לשלוח את המייל?'),
+      makeManualClientNameStep('מה שם הנמען?'),
+      makeManualEmailStep('מה כתובת האימייל של הלקוח?', false),
+      { key: 'emailSubject', questionHe: 'מה נושא המייל?', inputMode: 'text', placeholderHe: 'לדוגמה: עדכון חשוב / סיכום פגישה' },
+      { key: 'emailBody', questionHe: 'מה תוכן ההודעה?', inputMode: 'text', placeholderHe: 'שלום, מצורף העדכון...' },
+    ],
+  },
+  {
     id: 'crm_whatsapp_auto_send',
     module: 'crm',
     titleHe: 'שליחת הודעת WhatsApp אוטומטית (Green API)',
@@ -903,19 +917,33 @@ export const SARIT_FUNNEL_ACTIONS: SaritFunnelActionDef[] = [
     ],
   },
   {
-    id: 'kesher_test_connection',
+    id: 'kesher_webhook_setup',
     module: 'kesher',
-    titleHe: 'בדיקת חיבור מסוף קשר ואיזי קאונט',
-    subtitleHe: 'בדיקת תקינות חיבור למסוף קשר וסטטוס חיבור איזי קאונט להפקת קבלות',
+    titleHe: 'חיבור Webhook לקבלות מיידיות — קשר',
+    subtitleHe: 'יצירת כתובת Webhook אישית לטננט ובדיקת תקינות חיה מול השרת',
     steps: [
       {
-        key: 'ezcountToken',
-        questionHe: 'טוקן איזי קאונט לחיבור (אופציונלי — השאר ריק לבדיקת סטטוס קיים):',
-        inputMode: 'text',
-        placeholderHe: 'טוקן EZCount (אופציונלי)',
-        optional: true,
-        skipLabel: 'בדוק סטטוס קיים',
+        key: 'confirmTest',
+        questionHe: 'להפיק כתובת Webhook ייחודית לעסק ולבדוק שהיא תקינה ומגיבה?',
+        inputMode: 'choice',
+        options: [
+          { value: 'yes', label: 'כן — הפק ובדוק תקינות עכשיו' },
+        ],
       },
+    ],
+  },
+  {
+    id: 'sarit_quote_order',
+    module: 'kesher',
+    titleHe: 'הפקת הצעת מחיר / הזמנה + עמוד תשלום',
+    subtitleHe: 'יצירת הצעת מחיר או הזמנה המתורגמת מיד לעמוד סליקה ותשלום ללקוח',
+    steps: [
+      makeClientSelectStep('למי להפיק את הצעת המחיר / ההזמנה?'),
+      makeManualClientNameStep('מה שם הלקוח / החברה?'),
+      makeManualPhoneStep('מה מספר הנייד של הלקוח (לשליחת ההזמנה והקישור)?', false),
+      makeManualEmailStep('מה כתובת האימייל של הלקוח? (אופציונלי)', true),
+      { key: 'quoteDescription', questionHe: 'מה פירוט ההזמנה / השירות בהצעת המחיר?', inputMode: 'text', placeholderHe: 'לדוגמה: חבילת ליווי עסקי חודשית' },
+      { key: 'amount', questionHe: 'מה הסכום הכולל לתשלום (₪)?', inputMode: 'number', placeholderHe: 'לדוגמה: 1200' },
     ],
   },
   {
@@ -1327,6 +1355,45 @@ export async function executeSaritSprintFunnel(params: {
     !params.tenantId ||
     ['guest', 'anonymous', 'demo'].includes(params.tenantId.toLowerCase());
   const crmCollections = buildTenantCrmCollections(params.tenantId);
+
+  // Persist any missing or newly entered contact details (phone, email, tz) back to CRM
+  if (!guest && params.firebaseApp && funnel.id !== 'crm_create_contact') {
+    const cId = String(params.answers.contactId || '').trim();
+    const enteredName = String(params.answers.clientName || '').trim();
+    const enteredPhone = String(params.answers.phone || '').trim();
+    const enteredEmail = String(params.answers.email || params.answers.mail || '').trim();
+    const enteredTz = String(params.answers.tz || '').trim();
+    if (cId && cId !== '__manual__') {
+      try {
+        if (enteredPhone) {
+          await updateContactField(params.firebaseApp, cId, 'phone', enteredPhone, crmCollections);
+        }
+        if (enteredEmail) {
+          await updateContactField(params.firebaseApp, cId, 'email', enteredEmail, crmCollections);
+        }
+        if (enteredTz) {
+          await updateContactField(params.firebaseApp, cId, 'tz', enteredTz, crmCollections);
+        }
+      } catch (syncErr) {
+        console.warn('[saritSprintFunnels] Contact update skipped:', syncErr);
+      }
+    } else if (enteredName && (enteredPhone || enteredEmail)) {
+      try {
+        await createContact(
+          params.firebaseApp,
+          {
+            conta_name: enteredName,
+            conta_phone: enteredPhone || '',
+            email: enteredEmail || '',
+          },
+          params.tenantId,
+          crmCollections
+        );
+      } catch (createErr) {
+        console.warn('[saritSprintFunnels] Manual contact auto-create skipped:', createErr);
+      }
+    }
+  }
 
   if (
     params.activePaymentProvider &&
@@ -2694,6 +2761,213 @@ export async function executeSaritSprintFunnel(params: {
     };
   }
 
+  if (funnel.id === 'sarit_send_email') {
+    const toEmail = String(params.answers.email || params.answers.mail || '').trim();
+    const clientName = String(params.answers.clientName || 'לקוח').trim();
+    const subject = String(params.answers.emailSubject || `הודעה ממשרד ${params.worker.identity?.nameHe || 'שרית'}`).trim();
+    const bodyText = String(params.answers.emailBody || '').trim();
+    if (guest) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'תצוגה מקדימה',
+        summaryHe: `טיוטת מייל ל-${clientName} (${toEmail}): ${subject}`,
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+
+    const dispatcher = new EmailDispatchService(false, params.tenantId);
+    const htmlContent = `<div dir="rtl" style="font-family: Heebo, Arial, sans-serif; line-height: 1.7; color: #0f172a;"><p>שלום ${clientName},</p><p>${bodyText.replace(/\n/g, '<br/>')}</p><p style="color: #475569; font-size: 13px; margin-top: 20px;">נשלח על ידי שרית • משרד הנהלת חשבונות</p></div>`;
+    const sendRes = await dispatcher.send({
+      to: toEmail,
+      subject,
+      htmlContent,
+      textContent: `שלום ${clientName},\n\n${bodyText}`,
+      tenantId: params.tenantId,
+    });
+
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: sendRes.success ? 'המייל נשלח בהצלחה ✓' : 'שגיאה בשליחת מייל',
+      summaryHe: sendRes.success
+        ? `המייל "${subject}" נשלח בהצלחה אל ${toEmail} דרך KosMail (${sendRes.provider}), ופרטי הלקוח נשמרו ב-CRM.`
+        : sendRes.error || 'שליחת המייל נכשלה — בדקי את מפתחות KosMail בהגדרות.',
+      ...(sendRes.success ? {} : { warningHe: sendRes.error }),
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'סטטוס שליחת אימייל — KosMail',
+          badgeHe: sendRes.success ? sendRes.provider : 'שגיאה',
+          fields: [
+            { labelHe: 'נמען', value: `${clientName} (${toEmail})`, highlight: true },
+            { labelHe: 'נושא', value: subject },
+            { labelHe: 'ספק שליחה', value: sendRes.provider || 'KosMail' },
+            ...(sendRes.messageId ? [{ labelHe: 'מזהה הודעה', value: sendRes.messageId }] : []),
+          ],
+        },
+      ],
+    };
+  }
+
+  if (funnel.id === 'sarit_quote_order') {
+    const amount = Number(params.answers.amount || 0);
+    const clientName = String(params.answers.clientName || 'לקוח').trim();
+    const phone = String(params.answers.phone || '').trim();
+    const email = String(params.answers.email || params.answers.mail || '').trim();
+    const quoteDesc = String(params.answers.quoteDescription || 'הזמנת שירות').trim();
+
+    if (guest) {
+      return {
+        funnelId: funnel.id,
+        module: funnel.module,
+        titleHe: funnel.titleHe,
+        mode: 'preview',
+        badgeLabelHe: 'תצוגה מקדימה',
+        summaryHe: `טיוטת הצעת מחיר / הזמנה בסך ₪${amount.toLocaleString('he-IL')} עבור ${clientName}.`,
+        collectedDataCards,
+        outputCards: [],
+      };
+    }
+
+    const quoteId = `quote_${Date.now()}`;
+    if (params.firebaseApp) {
+      const db = getFirestore(params.firebaseApp);
+      await setDoc(doc(db, 'tenants', params.tenantId, 'accounting_documents', quoteId), {
+        id: quoteId,
+        type: 'quote',
+        docTypeHe: 'הצעת מחיר / הזמנה',
+        docNumber: quoteId.slice(-6),
+        clientNameHe: clientName,
+        phone,
+        email,
+        descriptionHe: quoteDesc,
+        amountILS: amount,
+        status: 'quote',
+        createdAtIso: new Date().toISOString(),
+        createdByWorkerId: 'sarit_accounting',
+      });
+    }
+
+    const serverRes = await executeWorkerActionOnServer({
+      tenantId: params.tenantId,
+      workerId: params.worker.workerId || 'sarit_accounting',
+      actionType: 'payment_request',
+      payload: {
+        serviceTitleHe: quoteDesc,
+        amountILS: amount,
+        clientNameHe: clientName,
+        phone,
+        email,
+        contactId: params.answers.contactId || undefined,
+      },
+    });
+
+    const basePayUrl = String(serverRes.paymentUrl || '');
+    const payUrl = basePayUrl
+      ? `${basePayUrl}${basePayUrl.includes('?') ? '&' : '?'}amount=${encodeURIComponent(String(amount))}&service=${encodeURIComponent(quoteDesc)}&clientName=${encodeURIComponent(clientName)}`
+      : '';
+    const waDigits = phone.replace(/\D/g, '').replace(/^0/, '972');
+    const waMessage = `שלום ${clientName}, מצורפת הצעת מחיר / הזמנה עבור "${quoteDesc}" בסך ₪${amount.toLocaleString('he-IL')}.\nלאישור ותשלום מאובטח בלחיצה אחת:\n${payUrl}`;
+    const waShareUrl = waDigits
+      ? `https://wa.me/${waDigits}?text=${encodeURIComponent(waMessage)}`
+      : `https://wa.me/?text=${encodeURIComponent(waMessage)}`;
+
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: 'הזמנה + עמוד תשלום מוכנים ✓',
+      summaryHe: `הצעת המחיר / ההזמנה עבור ${clientName} (₪${amount.toLocaleString('he-IL')}) נשמרה ותורגמה לעמוד תשלום חי!`,
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'הצעת מחיר / הזמנה + קישור סליקה',
+          badgeHe: `₪${amount.toLocaleString('he-IL')}`,
+          fields: [
+            { labelHe: 'לקוח', value: clientName, highlight: true },
+            { labelHe: 'פירוט ההזמנה', value: quoteDesc },
+            { labelHe: 'סכום לתשלום (נעול)', value: `₪${amount.toLocaleString('he-IL')}`, highlight: true },
+            ...(payUrl ? [{ labelHe: 'קישור לעמוד התשלום', value: payUrl, highlight: true }] : []),
+          ],
+        },
+      ],
+      suggestedActions: [
+        ...(payUrl
+          ? [{ kind: 'link' as const, labelHe: 'פתח עמוד תשלום וסליקה ↗', url: payUrl }]
+          : []),
+        { kind: 'whatsapp' as const, labelHe: 'שלח הזמנה וקישור תשלום בוואטסאפ', url: waShareUrl },
+      ],
+    };
+  }
+
+  if (funnel.id === 'kesher_webhook_setup') {
+    const rawTid = params.tenantId || '_master';
+    const tid = encodeURIComponent(rawTid);
+    const webhookUrl = `https://us-central1-glowmanage.cloudfunctions.net/kesherWebhook?tenantId=${tid}`;
+    let pingOk = false;
+    let pingError = '';
+    for (const pingUrl of [
+      `/api/kesher-webhook?tenantId=${tid}&ping=1`,
+      `${webhookUrl}&ping=1`,
+    ]) {
+      try {
+        const pingRes = await fetch(pingUrl);
+        const pingJson = await pingRes.json().catch(() => ({}));
+        if (pingRes.ok && pingJson?.pong === true && pingJson?.tenantId === rawTid) {
+          pingOk = true;
+          break;
+        }
+        pingError = `קוד תגובה ${pingRes.status}`;
+      } catch (err: any) {
+        pingError = err?.message || 'שגיאת תקשורת';
+      }
+    }
+
+    let kesherTerminalOk: boolean | null = null;
+    if (!guest) {
+      ensureKesherInitialized(params.firebaseApp, params.tenantId);
+      if (kesherService.isConfigured()) {
+        const connRes = await kesherService.testConnection().catch(() => ({ success: false }));
+        kesherTerminalOk = Boolean(connRes?.success);
+      }
+    }
+
+    return {
+      funnelId: funnel.id,
+      module: funnel.module,
+      titleHe: funnel.titleHe,
+      mode: 'executed',
+      badgeLabelHe: pingOk ? 'Webhook תקין ופעיל ✓' : 'נדרשת בדיקה',
+      summaryHe: pingOk
+        ? 'כתובת ה-Webhook של הטננט הופקה ונבדקה בהצלחה מול השרת! העסקאות מהמערכת מזריקות אותה אוטומטית, וניתן להדביק אותה גם בהגדרות מסוף קשר (ultra.kesherhk.info).'
+        : `הכתובת הופקה אך בדיקת הזמינות נכשלה (${pingError || 'אין תגובה'}).`,
+      ...(pingOk ? {} : { warningHe: `בדיקת ה-Webhook נכשלה: ${pingError || 'שגיאה לא ידועה'}` }),
+      collectedDataCards,
+      outputCards: [
+        {
+          titleHe: 'אימות וחיבור Webhook לטננט',
+          badgeHe: pingOk ? 'תקין ומאומת ✓' : 'שגיאה בבדיקה',
+          fields: [
+            { labelHe: 'מזהה טננט', value: rawTid, highlight: true },
+            { labelHe: 'בדיקת תקינות Webhook', value: pingOk ? 'עבר בהצלחה — הכתובת פעילה ומגיבה ✓' : `נכשל (${pingError})`, highlight: true },
+            ...(kesherTerminalOk !== null
+              ? [{ labelHe: 'סטטוס מסוף קשר', value: kesherTerminalOk ? 'מחובר ותקין ✓' : 'שגיאת חיבור לקשר' }]
+              : []),
+            { labelHe: 'כתובת Webhook להדבקה בקשר', value: webhookUrl, highlight: true },
+            { labelHe: 'איפה מדביקים בקשר?', value: 'ultra.kesherhk.info ← הגדרות מסוף ← Webhook / כתובת התראות' },
+          ],
+        },
+      ],
+    };
+  }
+
   if (funnel.id === 'kesher_sync_crm') {
     const timeframe = (params.answers.timeframe || '3months') as 'all' | 'year' | '3months' | 'week';
     const syncToCrm = params.answers.syncToCrm === 'yes';
@@ -2726,7 +3000,9 @@ export async function executeSaritSprintFunnel(params: {
       StandingOrder: { labelHe: 'הוראת קבע', count: 0, amount: 0 },
     };
 
+    const seenKeys = new Set<string>();
     let totalAmount = 0;
+    let totalRecordsCount = 0;
     for (const tx of txs) {
       const parsedMethod = kesherService.parseTransactionPaymentMethod(tx);
       const rawTotal =
@@ -2752,7 +3028,14 @@ export async function executeSaritSprintFunnel(params: {
         amount = amount / 100;
       }
 
+      const docKey = String(tx.DocNumber || tx.doc_number || '').trim();
+      const txKey = String(tx.NumTransaction || tx.TranId || tx.Id || '').trim();
+      if (docKey) seenKeys.add(`doc:${docKey}`);
+      if (txKey) seenKeys.add(`tx:${txKey}`);
+      seenKeys.add(`amt:${Math.round(amount * 100)}`);
+
       totalAmount += amount;
+      totalRecordsCount += 1;
       const bucket = breakdown[parsedMethod.method];
       if (bucket) {
         bucket.count += 1;
@@ -2760,8 +3043,78 @@ export async function executeSaritSprintFunnel(params: {
       }
     }
 
+    // Merge local Firestore accounting_documents & mod_accounting_transactions (checks, cash, bank transfers, etc.)
+    try {
+      if (!params.firebaseApp) throw new Error('No firebaseApp');
+      const db = getFirestore(params.firebaseApp);
+      const tRef = doc(db, 'tenants', params.tenantId);
+      const cutoffDate = new Date();
+      if (timeframe === 'week') cutoffDate.setDate(cutoffDate.getDate() - 7);
+      else if (timeframe === '3months') cutoffDate.setMonth(cutoffDate.getMonth() - 3);
+      else if (timeframe === 'year') cutoffDate.setFullYear(cutoffDate.getFullYear() - 1);
+      else cutoffDate.setFullYear(2020);
+      const cutoffMs = cutoffDate.getTime();
+
+      const classifyLocalMethod = (
+        rawMethod: string
+      ): 'CreditCard' | 'Bit' | 'Cash' | 'Check' | 'BankTransfer' | 'StandingOrder' => {
+        const m = String(rawMethod || '').toLowerCase();
+        if (m.includes('צ׳ק') || m.includes("צ'ק") || m.includes('שיק') || m.includes('check')) return 'Check';
+        if (m.includes('מזומן') || m.includes('cash')) return 'Cash';
+        if (m.includes('העברה') || m.includes('בנק') || m.includes('bank')) return 'BankTransfer';
+        if (m.includes('bit') || m.includes('ביט')) return 'Bit';
+        if (m.includes('הוראת קבע') || m.includes('הוק') || m.includes('standing')) return 'StandingOrder';
+        return 'CreditCard';
+      };
+
+      const [docsSnap, localTxSnap] = await Promise.all([
+        getDocs(query(collection(tRef, 'accounting_documents'), limit(150))),
+        getDocs(query(collection(tRef, 'mod_accounting_transactions'), limit(150))),
+      ]);
+
+      const localCandidates: any[] = [];
+      docsSnap.forEach((d: any) => localCandidates.push({ _id: d.id, ...(d.data() as any) }));
+      localTxSnap.forEach((d: any) => {
+        const data = d.data() as any;
+        if (data?.type === 'expense') return;
+        localCandidates.push({ _id: d.id, ...data });
+      });
+
+      for (const item of localCandidates) {
+        const amt = Number(item.amountILS ?? item.amount ?? item.Total ?? 0);
+        if (!Number.isFinite(amt) || amt <= 0) continue;
+        const createdIso = String(item.createdAtIso || item.updatedAtIso || item.date || '');
+        const createdMs = createdIso ? Date.parse(createdIso) : Date.now();
+        if (Number.isFinite(createdMs) && createdMs < cutoffMs) continue;
+
+        const dNum = String(item.docNumber || item.receiptNumber || '').trim();
+        const rId = String(item.refId || item.paymentRef || '').trim();
+        if (dNum && seenKeys.has(`doc:${dNum}`)) continue;
+        if (rId && seenKeys.has(`tx:${rId}`)) continue;
+        const methodKey = classifyLocalMethod(
+          `${item.paymentMethodHe || ''} ${item.paymentMethod || ''} ${item.description || ''} ${item.descriptionHe || ''}`
+        );
+        // Avoid duplicating an already-synced CreditCard/Bit transaction with identical amount
+        if ((methodKey === 'CreditCard' || methodKey === 'Bit') && seenKeys.has(`amt:${Math.round(amt * 100)}`)) {
+          continue;
+        }
+        if (dNum) seenKeys.add(`doc:${dNum}`);
+        if (rId) seenKeys.add(`tx:${rId}`);
+
+        totalAmount += amt;
+        totalRecordsCount += 1;
+        const bucket = breakdown[methodKey];
+        if (bucket) {
+          bucket.count += 1;
+          bucket.amount += amt;
+        }
+      }
+    } catch (mergeErr) {
+      console.warn('[kesher_sync_crm] Local Firestore merge skipped:', mergeErr);
+    }
+
     const breakdownFields: SaritResultCardField[] = [
-      { labelHe: 'סה״כ עסקאות שנשלפו', value: String(txs.length), highlight: true },
+      { labelHe: 'סה״כ עסקאות שנשלפו', value: String(totalRecordsCount), highlight: true },
       { labelHe: 'סה״כ סכום כולל', value: `₪${totalAmount.toLocaleString('he-IL', { maximumFractionDigits: 2 })}`, highlight: true },
       ...(['CreditCard', 'Bit', 'Cash', 'Check', 'BankTransfer', 'StandingOrder'] as const).map((key) => {
         const entry = breakdown[key];
@@ -2775,12 +3128,12 @@ export async function executeSaritSprintFunnel(params: {
     const outputCards: SaritSprintResult['outputCards'] = [
       {
         titleHe: 'התפלגות יומן עסקאות קשר',
-        badgeHe: `${txs.length} רשומות`,
+        badgeHe: `${totalRecordsCount} רשומות`,
         fields: breakdownFields,
       },
     ];
 
-    let summaryHe = `נשלפו ${txs.length} עסקאות ממסוף קשר בסך ₪${totalAmount.toLocaleString('he-IL', { maximumFractionDigits: 2 })}.`;
+    let summaryHe = `נשלפו ${totalRecordsCount} עסקאות ממסוף קשר ויומן המשרד בסך ₪${totalAmount.toLocaleString('he-IL', { maximumFractionDigits: 2 })}.`;
     let warningHe: string | undefined;
 
     if (syncToCrm) {
@@ -2813,55 +3166,6 @@ export async function executeSaritSprintFunnel(params: {
       ...(warningHe ? { warningHe } : {}),
       collectedDataCards,
       outputCards,
-    };
-  }
-
-  if (funnel.id === 'kesher_test_connection') {
-    if (guest) {
-      return {
-        funnelId: funnel.id,
-        module: funnel.module,
-        titleHe: funnel.titleHe,
-        mode: 'preview',
-        badgeLabelHe: 'דרוש חיבור למשרד',
-        summaryHe: 'בדיקת חיבור למסוף קשר ואיזי קאונט זמינה לאחר התחברות למשרד הטננט.',
-        collectedDataCards,
-        outputCards: [],
-      };
-    }
-
-    ensureKesherInitialized(params.firebaseApp, params.tenantId);
-    const connRes = await kesherService.testConnection();
-    const token = (params.answers.ezcountToken || '').trim();
-    let ezConnectRes: { success: boolean; message: string } | undefined;
-    if (token) {
-      ezConnectRes = await kesherService.connectToEZCount(token);
-    }
-    const ezConnected = kesherService.isEasyCountConnected() || Boolean(ezConnectRes?.success);
-
-    return {
-      funnelId: funnel.id,
-      module: funnel.module,
-      titleHe: funnel.titleHe,
-      mode: 'executed',
-      badgeLabelHe: connRes.success && ezConnected ? 'חיבור מלא תקין' : connRes.success ? 'קשר תקין' : 'שגיאת חיבור',
-      summaryHe: connRes.success
-        ? `מסוף קשר מחובר ותקין. סטטוס איזי קאונט: ${ezConnected ? 'מחובר' : 'לא מחובר'}.`
-        : connRes.error || connRes.message || 'בדיקת החיבור למסוף קשר נכשלה.',
-      ...(connRes.success ? {} : { warningHe: connRes.error || connRes.message }),
-      collectedDataCards,
-      outputCards: [
-        {
-          titleHe: 'סטטוס חיבור קשר ואיזי קאונט',
-          badgeHe: connRes.success ? 'מחובר' : 'שגיאה',
-          fields: [
-            { labelHe: 'חיבור מסוף קשר', value: connRes.success ? 'תקין ומחובר' : 'נכשל', highlight: true },
-            { labelHe: 'פירוט קשר', value: connRes.message || connRes.error || '-' },
-            { labelHe: 'חיבור איזי קאונט (EZCount)', value: ezConnected ? 'מחובר ומוכן להפקת קבלות' : 'לא מחובר', highlight: ezConnected },
-            ...(ezConnectRes ? [{ labelHe: 'תוצאת חיבור איזי קאונט', value: ezConnectRes.message }] : []),
-          ],
-        },
-      ],
     };
   }
 

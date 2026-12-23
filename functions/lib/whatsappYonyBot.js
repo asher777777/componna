@@ -6,6 +6,7 @@ const whatsappFlyerLanding_1 = require("./whatsappFlyerLanding");
 const workerActionExecutor_1 = require("./workerActionExecutor");
 const yonyBrandCollector_1 = require("./yonyBrandCollector");
 const yonyGeminiAgent_1 = require("./yonyGeminiAgent");
+const yonyLearningEngine_1 = require("./yonyLearningEngine");
 const whatsappYonyWebEditor_1 = require("./whatsappYonyWebEditor");
 const SESSION_TTL_MS = 30 * 60 * 1000;
 function normalizeInput(raw) {
@@ -130,8 +131,20 @@ function buildDataMenuText() {
     ].join('\n');
 }
 async function handleWhatsAppYonyBot(input) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u;
     const cleanText = normalizeInput(input.messageText);
+    const handledByMasterLearn = await (0, yonyLearningEngine_1.handleMasterLearningCommand)({
+        db: input.db,
+        normPhone: input.normPhone,
+        targetChatId: input.targetChatId,
+        messageText: cleanText,
+        apiKeys: input.apiKeys,
+        greenApiInstanceId: input.greenApiInstanceId,
+        greenApiToken: input.greenApiToken,
+    });
+    if (handledByMasterLearn) {
+        return true;
+    }
     const reply = async (text) => {
         await (0, whatsappFlyerLanding_1.sendGreenApiText)(input.greenApiInstanceId, input.greenApiToken, input.targetChatId, text);
     };
@@ -773,12 +786,12 @@ async function handleWhatsAppYonyBot(input) {
                                 }
                                 break;
                             }
-                            catch (_u) {
+                            catch (_v) {
                                 // Fallback to next model
                             }
                         }
                     }
-                    catch (_v) {
+                    catch (_w) {
                         // Keep style-aware fallback
                     }
                 }
@@ -863,12 +876,12 @@ async function handleWhatsAppYonyBot(input) {
                             }
                             break;
                         }
-                        catch (_w) {
+                        catch (_x) {
                             // Fallback to next model
                         }
                     }
                 }
-                catch (_x) {
+                catch (_y) {
                     // Keep fallback
                 }
             }
@@ -969,12 +982,12 @@ async function handleWhatsAppYonyBot(input) {
                                 faqs = parsed.faqs.slice(0, 3);
                             break;
                         }
-                        catch (_y) {
+                        catch (_z) {
                             // Fallback to next model
                         }
                     }
                 }
-                catch (_z) {
+                catch (_0) {
                     // Keep original strings on error
                 }
             }
@@ -1109,6 +1122,25 @@ async function handleWhatsAppYonyBot(input) {
             ].join('\n'));
             return true;
         }
+        if (cleanText.length > 3 && input.geminiKey) {
+            const turn = await (0, yonyGeminiAgent_1.runYonyGeminiAgentTurn)({
+                db: input.db,
+                tenantId: resolvedTenant,
+                targetChatId: input.targetChatId,
+                normPhone: input.normPhone,
+                senderName: input.senderName,
+                userMessage: cleanText,
+                imageUrl: (_j = input.fileMessageData) === null || _j === void 0 ? void 0 : _j.downloadUrl,
+                history: Array.isArray(session.chatHistory) ? session.chatHistory : [],
+                apiKeys: input.apiKeys,
+                geminiKey: input.geminiKey,
+                greenApiInstanceId: input.greenApiInstanceId,
+                greenApiToken: input.greenApiToken,
+            });
+            await saveSession({ stage: 'free_chat', brandGapMode: undefined, chatHistory: turn.updatedHistory });
+            await reply(turn.replyText);
+            return true;
+        }
         await reply(await openBrandGapMenuText(input.db, resolvedTenant));
         return true;
     }
@@ -1116,7 +1148,7 @@ async function handleWhatsAppYonyBot(input) {
     if (session.stage === 'brand_gap_input') {
         const mode = session.brandGapMode;
         if (mode === 'logo') {
-            const imgUrl = ((_j = input.fileMessageData) === null || _j === void 0 ? void 0 : _j.downloadUrl) || (cleanText.startsWith('http') ? cleanText : '');
+            const imgUrl = ((_k = input.fileMessageData) === null || _k === void 0 ? void 0 : _k.downloadUrl) || (cleanText.startsWith('http') ? cleanText : '');
             if (imgUrl) {
                 const rep = await (0, yonyBrandCollector_1.computeBrandCompleteness)(input.db, resolvedTenant);
                 await (0, yonyBrandCollector_1.saveBrandLogoFromUrl)(input.db, resolvedTenant, imgUrl, rep.companyName);
@@ -1144,7 +1176,7 @@ async function handleWhatsAppYonyBot(input) {
             return true;
         }
         if (mode === 'vibe_image') {
-            const imgUrl = ((_k = input.fileMessageData) === null || _k === void 0 ? void 0 : _k.downloadUrl) || (cleanText.startsWith('http') ? cleanText : '');
+            const imgUrl = ((_l = input.fileMessageData) === null || _l === void 0 ? void 0 : _l.downloadUrl) || (cleanText.startsWith('http') ? cleanText : '');
             if (!imgUrl) {
                 await reply('אנא שלח תמונה בוואטסאפ (או הדבק קישור לתמונה):');
                 return true;
@@ -1400,11 +1432,16 @@ async function handleWhatsAppYonyBot(input) {
             const turn = await (0, yonyGeminiAgent_1.runYonyGeminiAgentTurn)({
                 db: input.db,
                 tenantId: resolvedTenant,
+                targetChatId: input.targetChatId,
+                normPhone: input.normPhone,
                 senderName: input.senderName,
                 userMessage: cleanText,
-                imageUrl: (_l = input.fileMessageData) === null || _l === void 0 ? void 0 : _l.downloadUrl,
+                imageUrl: (_m = input.fileMessageData) === null || _m === void 0 ? void 0 : _m.downloadUrl,
                 history: Array.isArray(session.chatHistory) ? session.chatHistory : [],
+                apiKeys: input.apiKeys,
                 geminiKey: input.geminiKey,
+                greenApiInstanceId: input.greenApiInstanceId,
+                greenApiToken: input.greenApiToken,
             });
             await saveSession({ stage: 'free_chat', chatHistory: turn.updatedHistory });
             await reply(turn.replyText);
@@ -1482,9 +1519,9 @@ async function handleWhatsAppYonyBot(input) {
             const kosBrand = kosBrandSnap.exists ? kosBrandSnap.data() : null;
             const def = defSnap.exists ? defSnap.data() : null;
             const dna = (modSnap.exists ? modSnap.data() : setSnap.exists ? setSnap.data() : null);
-            const brandCompany = ((_m = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _m === void 0 ? void 0 : _m.companyName) || (def === null || def === void 0 ? void 0 : def.brandName) || ((_o = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _o === void 0 ? void 0 : _o.companyName) || resolvedTenant;
-            const brandSlogan = ((_p = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _p === void 0 ? void 0 : _p.slogan) || (def === null || def === void 0 ? void 0 : def.taglineHe) || ((_q = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _q === void 0 ? void 0 : _q.slogan) || '';
-            const brandUvp = ((_r = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.audience) === null || _r === void 0 ? void 0 : _r.mainUvp) || ((_s = def === null || def === void 0 ? void 0 : def.keyMessagesHe) === null || _s === void 0 ? void 0 : _s[0]) || ((_t = dna === null || dna === void 0 ? void 0 : dna.audience) === null || _t === void 0 ? void 0 : _t.mainUvp) || '';
+            const brandCompany = ((_o = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _o === void 0 ? void 0 : _o.companyName) || (def === null || def === void 0 ? void 0 : def.brandName) || ((_p = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _p === void 0 ? void 0 : _p.companyName) || resolvedTenant;
+            const brandSlogan = ((_q = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.identity) === null || _q === void 0 ? void 0 : _q.slogan) || (def === null || def === void 0 ? void 0 : def.taglineHe) || ((_r = dna === null || dna === void 0 ? void 0 : dna.identity) === null || _r === void 0 ? void 0 : _r.slogan) || '';
+            const brandUvp = ((_s = kosBrand === null || kosBrand === void 0 ? void 0 : kosBrand.audience) === null || _s === void 0 ? void 0 : _s.mainUvp) || ((_t = def === null || def === void 0 ? void 0 : def.keyMessagesHe) === null || _t === void 0 ? void 0 : _t[0]) || ((_u = dna === null || dna === void 0 ? void 0 : dna.audience) === null || _u === void 0 ? void 0 : _u.mainUvp) || '';
             const brandLine = kosBrand || def || dna
                 ? `מותג: ${brandCompany}${brandSlogan ? ` | סלוגן: ${brandSlogan}` : ''}${brandUvp ? ` | ערך: ${brandUvp}` : ''}`
                 : `טננט: ${resolvedTenant}`;
@@ -1513,7 +1550,7 @@ async function handleWhatsAppYonyBot(input) {
                     if (answerText)
                         break;
                 }
-                catch (_0) {
+                catch (_1) {
                     // Try next authorized model
                 }
             }
@@ -1521,7 +1558,7 @@ async function handleWhatsAppYonyBot(input) {
                 answerText = 'אשמח לעזור במיתוג ובדפי הנחיתה שלך!';
             await reply(`${answerText}\n\n_(שלח *9* לתפריט הראשי או *0* לסגירה)_`);
         }
-        catch (_1) {
+        catch (_2) {
             await reply('לא הצלחתי לעבד את השאלה כרגע. שלח *9* לתפריט הראשי.');
         }
         return true;

@@ -68,7 +68,7 @@ export const DEFAULT_API_KEYS: SystemApiKeysConfig = {
   kesherPaymentPageId: '',
   kesherEzCountToken: '',
   kesherDefaultReceiptType: 405,
-  paymentProvider: 'kesher',
+  paymentProvider: undefined,
   nedarimMosadId: '',
   nedarimApiValid: '',
   nedarimApiPassword: '',

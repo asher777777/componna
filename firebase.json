@@ -71,8 +71,20 @@
         "function": "syncKesherReceiptsNow"
       },
       {
+        "source": "/api/notify-sarit-payment",
+        "function": "notifySaritPaymentComplete"
+      },
+      {
+        "source": "/api/kesher-webhook",
+        "function": "kesherWebhook"
+      },
+      {
         "source": "/api/nedarim-proxy",
         "function": "nedarimProxy"
+      },
+      {
+        "source": "/api/nedarim-webhook",
+        "function": "nedarimWebhook"
       },
       {
         "source": "/api/master-billing",

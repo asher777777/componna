@@ -41,6 +41,7 @@ export const KesherPaymentSlot: React.FC<KesherPaymentSlotProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [isApproved, setIsApproved] = useState(false);
   const [transactionId, setTransactionId] = useState<string | null>(null);
+  const [bitPaymentUrl, setBitPaymentUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handlePay = async (e?: React.FormEvent) => {
@@ -74,9 +75,13 @@ export const KesherPaymentSlot: React.FC<KesherPaymentSlotProps> = ({
         if (isOk) {
           const tid = res.TransactionId || res.BitTransactionId || res.transactionId || `bit_${Date.now()}`;
           const receiptUrl = res.DocUrl || (res as any)?.docUrl || (res as any)?.pdfLink || '';
+          const resolvedBitUrl = (res as any)?.BitUrl || res.Url || '';
           setTransactionId(tid);
+          if (resolvedBitUrl) {
+            setBitPaymentUrl(resolvedBitUrl);
+          }
           setIsApproved(true);
-          onSuccess?.({ transactionId: tid, amount, receiptUrl });
+          onSuccess?.({ transactionId: tid, amount, receiptUrl: receiptUrl || resolvedBitUrl });
         } else {
           setErrorMsg(res.errorMessage || res.Description || res.Message || 'התשלום ב-Bit לא אושר');
         }
@@ -149,11 +154,22 @@ export const KesherPaymentSlot: React.FC<KesherPaymentSlotProps> = ({
 
   if (isApproved) {
     return (
-      <div className="p-6 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-500/30 rounded-2xl text-center space-y-2 animate-fadeIn" dir="rtl">
+      <div className="p-6 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-500/30 rounded-2xl text-center space-y-3 animate-fadeIn" dir="rtl">
         <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
         <h4 className="font-black text-emerald-900 dark:text-emerald-200 text-base">
-          התשלום אושר בהצלחה!
+          {bitPaymentUrl ? 'בקשת התשלום ב-Bit מוכנה!' : 'התשלום אושר בהצלחה!'}
         </h4>
+        {bitPaymentUrl && (
+          <a
+            href={bitPaymentUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md transition-all"
+          >
+            <Smartphone className="w-4 h-4" />
+            <span>פתח את אפליקציית Bit להשלמת התשלום</span>
+          </a>
+        )}
         <p className="text-xs text-emerald-700 dark:text-emerald-400 font-mono">
           מספר אסמכתא: {transactionId}
         </p>

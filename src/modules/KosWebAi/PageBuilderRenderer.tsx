@@ -151,13 +151,39 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
   ];
   const isCurrentlyDark = typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : true;
   const isDefaultDarkBg = !globalSettings.backgroundColor || defaultDarkBgList.includes(globalSettings.backgroundColor.toLowerCase());
-  // In light (day) mode, never apply a dark custom background color to prevent contrast and theme inversion bugs
-  const customBgColor = (!isDefaultDarkBg && isCurrentlyDark) ? globalSettings.backgroundColor : undefined;
+  const customBgColor = !isDefaultDarkBg
+    ? globalSettings.backgroundColor
+    : isCurrentlyDark
+    ? globalSettings.backgroundColor
+    : undefined;
+
+  const radiusMap: Record<string, string> = {
+    none: '0px',
+    sm: '0.5rem',
+    md: '0.875rem',
+    lg: '1.35rem',
+    xl: '1.75rem',
+    '2xl': '2.25rem',
+    full: '2rem',
+  };
+  const resolvedRadius = radiusMap[String(globalSettings.borderRadius || 'lg')] || '1.35rem';
+  const resolvedBtnRadius =
+    globalSettings.borderRadius === 'none'
+      ? '0px'
+      : globalSettings.borderRadius === 'full' || globalSettings.borderRadius === '2xl' || globalSettings.borderRadius === 'lg'
+      ? '9999px'
+      : resolvedRadius;
 
   const customStyle: React.CSSProperties = {
     ['--primary' as any]: globalSettings.primaryColor || '#6366f1',
     ['--secondary' as any]: globalSettings.secondaryColor || '#0ea5e9',
+    ['--kos-radius' as any]: resolvedRadius,
+    ['--kos-btn-radius' as any]: resolvedBtnRadius,
+    ['--kos-bg' as any]: customBgColor || '',
+    ['--kos-text' as any]: globalSettings.textColor || '',
     fontFamily: globalSettings.fontFamily || 'Heebo, sans-serif',
+    ...(customBgColor ? { backgroundColor: customBgColor } : {}),
+    ...(globalSettings.textColor && !isDefaultDarkBg ? { color: globalSettings.textColor } : {}),
   };
 
   // Schema.org GEO & AIO (Generative Engine Optimization) JSON-LD
@@ -206,7 +232,7 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
   return (
     <div
       className={clsx(
-        'flex flex-col min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 dark:bg-[#0a0a0c] text-slate-900 dark:text-white selection:bg-indigo-500 selection:text-white transition-colors duration-300',
+        'kos-page-shell flex flex-col min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 dark:bg-[#0a0a0c] text-slate-900 dark:text-white selection:bg-indigo-500 selection:text-white transition-colors duration-300',
         globalSettings.theme ? `theme-${globalSettings.theme}` : 'theme-modern'
       )}
       style={{
@@ -215,6 +241,24 @@ export const PageBuilderRenderer: React.FC<PageBuilderRendererProps> = ({
       }}
       dir="rtl"
     >
+      {(String(globalSettings.fontFamily || '').includes('Frank Ruhl Libre') ||
+        String(globalSettings.fontFamily || '').includes('Assistant')) && (
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700;800&family=Frank+Ruhl+Libre:wght@500;700;900&display=swap"
+        />
+      )}
+      <style>{`
+        .kos-page-shell .rounded-xl,
+        .kos-page-shell .rounded-2xl,
+        .kos-page-shell .rounded-3xl {
+          border-radius: var(--kos-radius, 1.35rem) !important;
+        }
+        .kos-page-shell a[href="#contact"],
+        .kos-page-shell button[type="submit"] {
+          border-radius: var(--kos-btn-radius, 9999px) !important;
+        }
+      `}</style>
       {/* Schema.org GEO & AIO Entity and FAQ Script Tags */}
       {mainEntityLd && (
         <script

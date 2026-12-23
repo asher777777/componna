@@ -12,18 +12,23 @@ export function resolveActivePaymentProvider(
   purchasedModules: string[] = []
 ): ActivePaymentProvider {
   const normalizedModules = purchasedModules.map((m) => String(m || '').trim().toLowerCase());
-  const hasNedarimModule = normalizedModules.includes('kosnedarim');
+  const hasNedarimModule =
+    normalizedModules.includes('kosnedarim') || normalizedModules.includes('nedarim');
   const hasKesherModule =
     normalizedModules.includes('kospay') || normalizedModules.includes('kesher-payments-hub');
 
-  // Explicit provider setting takes precedence when supported by keys or module entitlement
-  if (apiKeys?.paymentProvider === 'kesher') return 'kesher';
+  // Single-provider module entitlement takes precedence (crucial for public/anonymous visitors
+  // who cannot read private settings/api_keys).
+  if (hasNedarimModule && !hasKesherModule) return 'nedarim';
+  if (hasKesherModule && !hasNedarimModule) return 'kesher';
+
+  // Explicit provider setting takes precedence when both (or neither) modules are listed
   if (apiKeys?.paymentProvider === 'nedarim' && (Boolean(apiKeys?.nedarimMosadId) || hasNedarimModule)) {
     return 'nedarim';
   }
-
-  if (hasNedarimModule && !hasKesherModule) return 'nedarim';
-  if (hasKesherModule && !hasNedarimModule) return 'kesher';
+  if (apiKeys?.paymentProvider === 'kesher' && (Boolean(apiKeys?.kesherUserName) || hasKesherModule)) {
+    return 'kesher';
+  }
 
   if (Boolean(apiKeys?.nedarimMosadId) && !apiKeys?.kesherUserName) return 'nedarim';
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, doc, getDoc, limit, onSnapshot, query, type Firestore } from 'firebase/firestore';
+import { collection, doc, getDoc, limit, onSnapshot, query, setDoc, type Firestore } from 'firebase/firestore';
 import {
   ArrowLeft,
   BarChart3,
@@ -29,6 +29,7 @@ import {
 import { enrichSaritQuickActions } from '../services/saritSprintFunnels';
 import { enrichYonyQuickActions } from '../services/yonySprintFunnels';
 import { WorkerTopCapsule } from './WorkerTopCapsule';
+import { WorkerVerticalFeed } from './WorkerVerticalFeed';
 import {
   WorkerOfficeCardDeck,
   type OfficeDeckCardItem,
@@ -46,6 +47,7 @@ import {
   type WorkerActionUsageRecord,
 } from '../services/workerUsageAndGapsService';
 import {
+  buildDynamicActionDeckCards,
   fetchTenantWorkerAnalyticsCards,
   getNextSuggestedAction,
   matchIntentToWorkerAction,
@@ -94,6 +96,7 @@ export interface WorkerStageCanvasProps {
   onBackToRoster?: () => void;
   onEnterBackoffice?: () => void;
   onSwitchToClassicView?: () => void;
+  onOverviewUpdated?: () => void;
   isHired?: boolean;
 }
 
@@ -203,6 +206,7 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   onBackToRoster,
   onEnterBackoffice,
   onSwitchToClassicView,
+  onOverviewUpdated,
   isHired = false,
 }) => {
   const introSeg = useMemo(
@@ -240,6 +244,12 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   const [editingProfile, setEditingProfile] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [draftGender, setDraftGender] = useState<UserPreferredGender>('neutral');
+  const [businessProfileModalOpen, setBusinessProfileModalOpen] = useState(false);
+  const [draftBusinessName, setDraftBusinessName] = useState('');
+  const [draftOwnerPhone, setDraftOwnerPhone] = useState('');
+  const [draftOwnerEmail, setDraftOwnerEmail] = useState('');
+  const [savingBusinessProfile, setSavingBusinessProfile] = useState(false);
+  const [businessProfileError, setBusinessProfileError] = useState<string | null>(null);
   const [thankedReply, setThankedReply] = useState(false);
   const [tenantAnalyticsCards, setTenantAnalyticsCards] = useState<OfficeDeckCardItem[]>([]);
   const [selectedAnalyticsCard, setSelectedAnalyticsCard] = useState<OfficeDeckCardItem | null>(null);
@@ -861,6 +871,18 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
     [worker, resolvedQuickActions, usageMap, tenantGaps]
   );
 
+  const actionDeckCards = useMemo(
+    () =>
+      buildDynamicActionDeckCards({
+        worker,
+        actions: resolvedQuickActions,
+        usageMap,
+        gaps: tenantGaps,
+        getCompactLabel: getCompactActionLabel,
+      }),
+    [worker, resolvedQuickActions, usageMap, tenantGaps, getCompactActionLabel]
+  );
+
   const remainingMenuActions = useMemo(() => {
     const visibleIds = new Set(dynamicOfficeCards.map((c) => c.action.id));
     return resolvedQuickActions.filter((a) => !visibleIds.has(a.id));
@@ -919,6 +941,211 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
   const pillTitle = isMainOffice
     ? mainOfficeTitle
     : `הפעולות של ${worker.identity.nameHe}`;
+
+  if (isMainOffice) {
+    return (
+      <section
+        dir="rtl"
+        style={themeVars}
+        className="relative w-full h-[100dvh] overflow-hidden bg-black select-none"
+      >
+        <WorkerVerticalFeed
+          mainOfficeTitle={mainOfficeTitle}
+          mainOfficeEntryLoopUrl={mainOfficeEntryLoopUrl}
+          mainOfficeVideoUrl={mainOfficeVideoUrl}
+          mainOfficeBackgroundUrl={worker.media.officeBackgroundUrl || fallbackPoster}
+          listingWorkers={listingWorkers}
+          isMuted={isMuted}
+          onToggleMute={(nextMuted) => {
+            setIsMuted(nextMuted);
+            if (nextMuted) stopAudio();
+          }}
+          doorOpeningWorkerId={doorOpeningWorkerId}
+          onTriggerDoorOpen={triggerDoorOpen}
+          timeAmbience={timeAmbience}
+          suspendKeyboard={menuOpen || businessProfileModalOpen}
+        />
+
+        {menuOpen && (
+          <div
+            className="fixed inset-0 z-40 bg-slate-950/45 backdrop-blur-[2px]"
+            onClick={() => setMenuOpen(false)}
+          />
+        )}
+
+        {/* TOP UNIFIED SMART CAPSULE FLOATING OVER VERTICAL FEED */}
+        <div className="fixed top-4 inset-x-3 z-50 flex flex-col items-center pointer-events-none">
+          <div className="pointer-events-auto w-full max-w-[420px]">
+            <WorkerTopCapsule
+              title={pillTitle}
+              avatarUrl={avatarUrl}
+              isMainOffice={true}
+              menuOpen={menuOpen}
+              onToggleMenu={() => setMenuOpen((v) => !v)}
+              hasGapDot={tenantGaps.length > 0}
+              officeTrack={officeTrack}
+              onSelectTrack={(track) => {
+                setMenuOpen(false);
+                setOfficeTrack(track);
+              }}
+              hiredOtherWorkers={hiredOtherWorkers}
+              unhiredOtherWorkers={unhiredOtherWorkers}
+              onSelectWorker={(wid) => {
+                setMenuOpen(false);
+                stopAudio();
+                onSelectOfficeWorker?.(wid);
+              }}
+              remainingActions={remainingMenuActions}
+              onSelectAction={handleQuickActionClick}
+              usageCounts={Object.fromEntries(
+                Object.entries(usageMap).map(([k, v]) => [k, v.usageCount || 0])
+              )}
+              getActionLabel={getCompactActionLabel}
+              onSwitchToClassicView={
+                onSwitchToClassicView
+                  ? () => {
+                      setMenuOpen(false);
+                      stopAudio();
+                      onSwitchToClassicView();
+                    }
+                  : undefined
+              }
+              mainOfficeMenuContent={
+                <>
+                  <div className="rounded-xl bg-white/[0.04] border border-amber-300/25 p-3 flex items-center justify-between gap-2">
+                    {isAuthenticatedUser ? (
+                      <>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
+                            <UserCheck className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[10px] text-slate-400">מחובר כעת</div>
+                            <div className="text-xs font-extrabold text-white truncate">
+                              {userDisplayName || 'משתמש קושאן'}
+                            </div>
+                          </div>
+                        </div>
+                        {onLogout && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onLogout();
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-bold shrink-0 transition cursor-pointer"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                            <span>התנתק</span>
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-xs text-slate-200 font-semibold">
+                          התחבר למשרד האישי שלך
+                        </div>
+                        {onOpenAuthModal && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onOpenAuthModal();
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-l from-amber-300 to-amber-200 hover:brightness-105 text-slate-950 text-xs font-extrabold shrink-0 transition shadow-md cursor-pointer"
+                          >
+                            <LogIn className="w-3.5 h-3.5" />
+                            <span>התחברות</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold tracking-wider text-amber-200/85 px-1">
+                      משרדי העובדים החכמים שלנו:
+                    </div>
+                    {allWorkers.map((w) => (
+                      <button
+                        key={w.workerId}
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onSelectOfficeWorker?.(w.workerId);
+                        }}
+                        className="w-full text-right rounded-xl px-3 py-2.5 bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 hover:border-amber-300/40 transition flex items-center gap-3 shadow-sm cursor-pointer"
+                      >
+                        <div
+                          className="w-10 h-10 rounded-full overflow-hidden border shrink-0 bg-slate-900"
+                          style={{ borderColor: w.theme?.accentHex || '#fcd34d' }}
+                        >
+                          {w.media.avatarImageUrl && (
+                            <img
+                              src={w.media.avatarImageUrl}
+                              alt={w.identity.nameHe}
+                              className="w-full h-full object-cover object-top"
+                            />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-bold text-white truncate">
+                            המשרד של {w.identity.nameHe}
+                          </div>
+                          <div className="text-[11px] text-slate-300/85 truncate">
+                            {w.identity.roleTitleHe} · {w.quickServerActions.length} פעולות זמינות
+                          </div>
+                        </div>
+                        <ArrowLeft className="w-4 h-4 text-amber-300/80 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                </>
+              }
+            />
+          </div>
+        </div>
+
+        {/* UNOBTRUSIVE CORNER CONTROLS */}
+        <div className="fixed top-4 right-4 z-50 flex items-center gap-2">
+          {onBackToRoster && (
+            <button
+              type="button"
+              onClick={() => {
+                stopAudio();
+                onBackToRoster();
+              }}
+              className="inline-flex items-center gap-1.5 p-2 md:px-3 md:py-1.5 rounded-full bg-slate-950/75 hover:bg-slate-900 text-white text-xs font-bold border border-white/15 backdrop-blur-md transition cursor-pointer"
+              title="ניהול המשרד והצוות"
+            >
+              <LayoutGrid className="w-4 h-4 md:w-3.5 md:h-3.5 text-amber-300" />
+              <span className="hidden md:inline">ניהול המשרד</span>
+            </button>
+          )}
+        </div>
+
+        <div className="fixed top-4 left-4 z-50 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !isMuted;
+              setIsMuted(next);
+              if (next) stopAudio();
+            }}
+            title={isMuted ? 'הפעל שמע' : 'השתק'}
+            aria-label={isMuted ? 'הפעל שמע' : 'השתק'}
+            className="p-2 rounded-full bg-slate-950/70 hover:bg-slate-900 text-white border border-white/15 backdrop-blur-md transition cursor-pointer"
+          >
+            {isMuted ? (
+              <VolumeX className="w-4 h-4 text-amber-300" />
+            ) : (
+              <Volume2 className="w-4 h-4 text-emerald-300" />
+            )}
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -1286,18 +1513,45 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
                   </div>
                 )}
 
-                {/* Clean 2x2 Smart Card Deck (Shared Dumb Component) */}
+                {/* Clean 2x3 Frosted-Glass Expandable Action Card Deck */}
                 <WorkerOfficeCardDeck
-                  items={dynamicOfficeCards.map((card) => {
-                    const act = card.action;
-                    return {
-                      id: act.id,
-                      titleHe: getCompactActionLabel(act),
-                      accentHex: act.borderHex || worker.theme?.accentHex || '#38bdf8',
-                      hasDot: card.badgeTone === 'gap',
-                      onClick: () => handleQuickActionClick(act),
-                    };
-                  })}
+                  key={`actions-${worker.workerId}`}
+                  expandable
+                  fullListLabel="פתח את הפעולה המלאה"
+                  items={actionDeckCards}
+                  onOpenFullList={(card, row) => {
+                    const targetId = row?.actionId || card.actionId;
+                    if (
+                      targetId === '__business_profile__' ||
+                      row?.id === 'gap_missing_business_profile'
+                    ) {
+                      setDraftBusinessName(overview?.clientName || '');
+                      setDraftOwnerPhone(overview?.ownerPhone || '');
+                      setDraftOwnerEmail('');
+                      setBusinessProfileError(null);
+                      setBusinessProfileModalOpen(true);
+                      return;
+                    }
+                    const targetAction =
+                      (targetId &&
+                        (resolvedQuickActions.find((a) => a.id === targetId) ||
+                          worker.quickServerActions.find((a) => a.id === targetId))) ||
+                      resolvedQuickActions[0];
+                    if (targetAction) {
+                      const rowFunnelMap: Record<string, string> = {
+                        r_send: 'crm_send_receipt_or_doc',
+                        c_send: 'crm_send_receipt_or_doc',
+                        r_quote: 'sarit_quote_order',
+                        c_email: 'sarit_send_email',
+                      };
+                      const mappedFunnelId = row?.id ? rowFunnelMap[row.id] : undefined;
+                      handleQuickActionClick(
+                        mappedFunnelId
+                          ? ({ ...targetAction, defaultFunnelId: mappedFunnelId } as any)
+                          : targetAction
+                      );
+                    }
+                  }}
                 />
               </>
             ) : isAuthenticatedUser ? (
@@ -2261,11 +2515,11 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
               stopAudio();
               onBackToRoster();
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-950/70 hover:bg-slate-900 text-white text-xs font-bold border border-white/15 backdrop-blur-md transition"
+            className="inline-flex items-center gap-1.5 p-2 md:px-3 md:py-1.5 rounded-full bg-slate-950/75 hover:bg-slate-900 text-white text-xs font-bold border border-white/15 backdrop-blur-md transition cursor-pointer"
             title="ניהול המשרד והצוות"
           >
-            <LayoutGrid className="w-3.5 h-3.5 text-amber-300" />
-            <span>ניהול המשרד</span>
+            <LayoutGrid className="w-4 h-4 md:w-3.5 md:h-3.5 text-amber-300" />
+            <span className="hidden md:inline">ניהול המשרד</span>
           </button>
         )}
       </div>
@@ -2310,6 +2564,146 @@ export const WorkerStageCanvas: React.FC<WorkerStageCanvasProps> = ({
           </button>
         )}
       </div>
+      {/* BUSINESS PROFILE COMPLETION MODAL (השלמת פרטי העסק והבעלים) */}
+      {businessProfileModalOpen && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-4"
+          onClick={() => !savingBusinessProfile && setBusinessProfileModalOpen(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const cleanName = draftBusinessName.trim();
+              const cleanPhone = draftOwnerPhone.trim();
+              const cleanEmail = draftOwnerEmail.trim();
+              if (!cleanName || !cleanPhone) {
+                setBusinessProfileError('יש להזין שם עסק ומספר טלפון של הבעלים.');
+                return;
+              }
+              if (!db || !tenantId) {
+                setBusinessProfileError('לא ניתן לשמור כרגע — אין חיבור למסד הנתונים.');
+                return;
+              }
+              setSavingBusinessProfile(true);
+              setBusinessProfileError(null);
+              try {
+                await setDoc(
+                  doc(db, 'tenants', tenantId),
+                  {
+                    clientName: cleanName,
+                    name: cleanName,
+                    ownerPhone: cleanPhone,
+                    ...(cleanEmail ? { ownerEmail: cleanEmail } : {}),
+                    updatedAt: new Date().toISOString(),
+                  },
+                  { merge: true }
+                );
+                setTenantGaps((prev) =>
+                  prev.filter((g) => g.gapId !== 'missing_business_profile')
+                );
+                onOverviewUpdated?.();
+                setBusinessProfileModalOpen(false);
+              } catch (err: any) {
+                setBusinessProfileError(
+                  err?.message || 'שגיאה בשמירת פרטי העסק. נסה שוב.'
+                );
+              } finally {
+                setSavingBusinessProfile(false);
+              }
+            }}
+            className="w-full max-w-md rounded-3xl bg-slate-900 border border-white/15 shadow-2xl p-5 space-y-4 text-right text-white"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center">
+                  <Building2 className="w-4 h-4 text-amber-300" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-white">השלמת פרטי העסק והבעלים</h3>
+                  <p className="text-[11px] text-slate-400">
+                    הפרטים משמשים להפקת מסמכים, קישורי תשלום והודעות וואטסאפ.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={savingBusinessProfile}
+                onClick={() => setBusinessProfileModalOpen(false)}
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 transition cursor-pointer"
+                aria-label="סגור"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-slate-300">שם העסק / הארגון *</label>
+                <input
+                  type="text"
+                  required
+                  value={draftBusinessName}
+                  onChange={(e) => setDraftBusinessName(e.target.value)}
+                  placeholder="לדוגמה: חב״ד אזור"
+                  className="w-full rounded-xl bg-slate-950/90 border border-white/15 focus:border-amber-400 px-3 py-2.5 text-sm text-white placeholder-slate-500 outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-slate-300">טלפון הבעלים (וואטסאפ) *</label>
+                <input
+                  type="tel"
+                  dir="ltr"
+                  required
+                  value={draftOwnerPhone}
+                  onChange={(e) => setDraftOwnerPhone(e.target.value)}
+                  placeholder="050-0000000"
+                  className="w-full rounded-xl bg-slate-950/90 border border-white/15 focus:border-amber-400 px-3 py-2.5 text-sm text-white placeholder-slate-500 outline-none text-left"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-slate-300">אימייל העסק (אופציונלי)</label>
+                <input
+                  type="email"
+                  dir="ltr"
+                  value={draftOwnerEmail}
+                  onChange={(e) => setDraftOwnerEmail(e.target.value)}
+                  placeholder="office@example.com"
+                  className="w-full rounded-xl bg-slate-950/90 border border-white/15 focus:border-amber-400 px-3 py-2.5 text-sm text-white placeholder-slate-500 outline-none text-left"
+                />
+              </div>
+            </div>
+
+            {businessProfileError && (
+              <div className="rounded-xl bg-rose-500/15 border border-rose-500/30 px-3 py-2 text-xs text-rose-200 font-semibold">
+                {businessProfileError}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={savingBusinessProfile}
+                className="flex-1 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 text-xs font-black transition cursor-pointer inline-flex items-center justify-center gap-2"
+              >
+                {savingBusinessProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{savingBusinessProfile ? 'שומר פרטים...' : 'שמור פרטי עסק'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={savingBusinessProfile}
+                onClick={() => setBusinessProfileModalOpen(false)}
+                className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition cursor-pointer"
+              >
+                ביטול
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </section>
   );
 };

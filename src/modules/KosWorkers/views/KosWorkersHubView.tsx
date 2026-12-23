@@ -120,14 +120,13 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const suppressed = viewMode === 'office_entry';
-    (window as any).__kosun_suppress_universal_dock = suppressed;
-    window.dispatchEvent(new CustomEvent('kosun_suppress_dock_state', { detail: { suppressed } }));
+    (window as any).__kosun_suppress_universal_dock = true;
+    window.dispatchEvent(new CustomEvent('kosun_suppress_dock_state', { detail: { suppressed: true } }));
     return () => {
       (window as any).__kosun_suppress_universal_dock = false;
       window.dispatchEvent(new CustomEvent('kosun_suppress_dock_state', { detail: { suppressed: false } }));
     };
-  }, [viewMode]);
+  }, []);
 
   useEffect(() => {
     if (!firebaseApp) return;
@@ -326,6 +325,7 @@ const KosWorkersHubInner: React.FC<KosWorkersHubViewProps> = ({
                 : undefined
             }
             onSwitchToClassicView={canAccessManagement ? onSwitchToClassicView : undefined}
+            onOverviewUpdated={refreshOverview}
             onExecuteQuickAction={(act) => setActiveAction(act)}
             onOpenHireCeremony={() => handleHireWorker(activeWorkerRoom)}
             onAskQuestion={(q, personalizedContext) => {

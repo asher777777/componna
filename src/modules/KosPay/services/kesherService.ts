@@ -555,14 +555,13 @@ export class KesherService {
         func: 'SendBitTransaction',
         format: 'json',
         transaction: {
-          FirstName: firstName,
-          LastName: lastName,
-          Total: Math.round(Number(req.amount) * 100),
           Phone: normalizedBitPhone,
+          Total: Math.round(Number(req.amount) * 100),
           Currency: 1,
-          CreditType: 1,
-          NumPayment: 1,
-          ProjectNumber: this.settings.paymentPageId || '000'
+          CreditType: '1',
+          ProjectNumber: String(this.settings.paymentPageId || '000'),
+          FirstName: firstName.slice(0, 45),
+          LastName: lastName.slice(0, 45),
         },
         password: this.settings.apiKey,
         userName: this.settings.userName
@@ -577,17 +576,19 @@ export class KesherService {
         password: payload.Json.password ? `*** (sent, len=${payload.Json.password.length})` : '(EMPTY!)'
       }
     };
-    console.log('[KesherService] SendCashTransaction Request Payload:', JSON.stringify(sanitizedPayloadForLog, null, 2));
+    console.log('[KesherService] SendBitTransaction Request Payload:', JSON.stringify(sanitizedPayloadForLog, null, 2));
 
     const result = await this.postToConnect(payload);
-    console.log('[KesherService] SendCashTransaction Response:', result);
-    const resData = result?.data || result;
+    console.log('[KesherService] SendBitTransaction Response:', result);
+    const rawRes = result?.data || result;
+    const resData = rawRes?.SendBitTransactionResult || rawRes;
     const reqResult = resData?.RequestResult || resData;
     const bitUrl =
+      resData?.BitUrl ||
+      (typeof resData?.BitOutput === 'string' ? resData.BitOutput : '') ||
       resData?.BitOutput?.linkAndroid ||
       resData?.BitOutput?.linkIos ||
       resData?.BitOutput?.link ||
-      resData?.BitUrl ||
       resData?.Url ||
       '';
 
@@ -612,6 +613,7 @@ export class KesherService {
       ...resData,
       BitTransactionId: resData?.NumTransaction || resData?.CompanyTranId || resData?.TransactionId,
       TransactionId: resData?.NumTransaction || resData?.CompanyTranId || resData?.TransactionId,
+      BitUrl: bitUrl,
       Url: bitUrl,
       Status: true,
     };

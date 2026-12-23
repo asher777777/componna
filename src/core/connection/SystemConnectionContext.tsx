@@ -136,6 +136,7 @@ export const SystemConnectionProvider: React.FC<{ children: React.ReactNode }> =
   const [tenantApiKeys, setTenantApiKeys] = useState<SystemApiKeysConfig>(DEFAULT_API_KEYS);
   const [masterApiKeys, setMasterApiKeys] = useState<SystemApiKeysConfig>(DEFAULT_API_KEYS);
   const [purchasedModules, setPurchasedModules] = useState<string[]>([]);
+  const [publicPaymentProvider, setPublicPaymentProvider] = useState<'kesher' | 'nedarim' | undefined>(undefined);
   const [hasAdminAuthSession, setHasAdminAuthSession] = useState<boolean>(false);
 
 
@@ -379,16 +380,22 @@ export const SystemConnectionProvider: React.FC<{ children: React.ReactNode }> =
     }
   }, [db, hasAdminAuthSession]);
 
-  // Purchased modules of a subdomain tenant: tenants/{tenantId}.activeModules
+  // Purchased modules & public non-secret paymentProvider of a tenant: tenants/{tenantId}
   useEffect(() => {
     setPurchasedModules([]);
-    if (!db || isRootTenant) return;
+    setPublicPaymentProvider(undefined);
+    if (!db) return;
     try {
       const tenantRef = doc(db, 'tenants', apiKeysTenantId);
       const unsubscribe = onSnapshot(
         tenantRef,
         (snap) => {
           const data = snap.exists() ? snap.data() : undefined;
+          const rawProvider = data?.paymentProvider;
+          setPublicPaymentProvider(
+            rawProvider === 'nedarim' || rawProvider === 'kesher' ? rawProvider : undefined
+          );
+          if (isRootTenant) return;
           let mods: string[] = Array.isArray(data?.activeModules) ? data!.activeModules : [];
           // Local fallback if Firestore document not yet populated
           if (mods.length === 0) {
@@ -409,23 +416,28 @@ export const SystemConnectionProvider: React.FC<{ children: React.ReactNode }> =
     }
   }, [db, apiKeysTenantId, isRootTenant]);
 
+  const effectiveTenantApiKeys = useMemo<SystemApiKeysConfig>(() => {
+    if (tenantApiKeys.paymentProvider || !publicPaymentProvider) return tenantApiKeys;
+    return { ...tenantApiKeys, paymentProvider: publicPaymentProvider };
+  }, [tenantApiKeys, publicPaymentProvider]);
+
   // Resolution input shared by the context and non-React services
   const resolutionInput = useMemo(
-    () => ({ isRootTenant, tenantKeys: tenantApiKeys, masterKeys: masterApiKeys, purchasedModules, activeModuleId }),
-    [isRootTenant, tenantApiKeys, masterApiKeys, purchasedModules, activeModuleId]
+    () => ({ isRootTenant, tenantKeys: effectiveTenantApiKeys, masterKeys: masterApiKeys, purchasedModules, activeModuleId }),
+    [isRootTenant, effectiveTenantApiKeys, masterApiKeys, purchasedModules, activeModuleId]
   );
 
   // Mirror into the plain store so services (outside React) read the same keys synchronously
   useEffect(() => {
     updateTenantApiKeysState({
       tenantId: apiKeysTenantId,
-      tenantKeys: tenantApiKeys,
+      tenantKeys: effectiveTenantApiKeys,
       masterKeys: masterApiKeys,
       purchasedModules,
       activeModuleId,
       loaded: true,
     });
-  }, [apiKeysTenantId, tenantApiKeys, masterApiKeys, purchasedModules, activeModuleId]);
+  }, [apiKeysTenantId, effectiveTenantApiKeys, masterApiKeys, purchasedModules, activeModuleId]);
 
   const apiKeys = useMemo(() => resolveApiKeysFor(resolutionInput), [resolutionInput]);
   const getApiKeysForModule = useCallback(
@@ -634,6 +646,15 @@ export const SystemConnectionProvider: React.FC<{ children: React.ReactNode }> =
 
         const ref = doc(db, ...getTenantApiKeysDocSegments(targetTenant));
         await setDoc(ref, cleanPayload, { merge: true });
+
+        // Mirror non-secret paymentProvider to public tenant doc so anonymous visitors route accurately
+        if (newKeys.paymentProvider === 'nedarim' || newKeys.paymentProvider === 'kesher') {
+          setDoc(
+            doc(db, 'tenants', targetTenant),
+            { paymentProvider: newKeys.paymentProvider },
+            { merge: true }
+          ).catch((err) => console.warn('[SystemConnection] Mirror paymentProvider notice:', err));
+        }
 
         // Clause ה: AI keys belong to Master. Whenever an AI key is saved, also persist into master
         if (newKeys.googleAiApiKey && newKeys.googleAiApiKey.trim() && targetTenant !== ROOT_TENANT_ID) {

@@ -2511,7 +2511,7 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     }
 
     // 8. RECEIPT ISSUE (5 single questions, client selection first with CRM contact cards)
-    if (action.toolType === 'receipt_issue') {
+    if (action.toolType === 'receipt_issue' && activePaymentProvider !== 'kesher') {
       if (convStep === 0) {
         if (saritAssets?.contacts?.length && !receiptManualClientMode) {
           return {
@@ -2852,17 +2852,24 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
     if (
       action.toolType === 'sarit_crm_funnel' ||
       action.toolType === 'sarit_kesher_funnel' ||
-      action.toolType === 'sarit_nedarim_funnel'
+      action.toolType === 'sarit_nedarim_funnel' ||
+      (action.toolType === 'receipt_issue' && activePaymentProvider === 'kesher')
     ) {
       const moduleKey: SaritFunnelModule =
         action.toolType === 'sarit_crm_funnel'
           ? 'crm'
-          : action.toolType === 'sarit_kesher_funnel'
+          : action.toolType === 'sarit_kesher_funnel' || action.toolType === 'receipt_issue'
             ? 'kesher'
             : 'nedarim';
       const moduleFunnels = getFunnelsByModule(moduleKey);
 
-      if (convStep === 0 || !saritFunnelId) {
+      const preselectedFunnelId = (action as any).defaultFunnelId as string | undefined;
+      const effectiveFunnelId =
+        saritFunnelId ||
+        preselectedFunnelId ||
+        (action.toolType === 'receipt_issue' ? 'kesher_manual_receipt' : '');
+
+      if ((convStep === 0 && action.toolType !== 'receipt_issue' && !preselectedFunnelId) || !effectiveFunnelId) {
         const moduleTitle =
           moduleKey === 'crm'
             ? 'איזו פעולת CRM תרצה ששרית תבצע?'
@@ -2890,14 +2897,17 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
         };
       }
 
-      const activeFunnel = SARIT_FUNNEL_ACTIONS.find((f) => f.id === saritFunnelId);
+      const activeFunnel = SARIT_FUNNEL_ACTIONS.find((f) => f.id === effectiveFunnelId);
       if (activeFunnel) {
         const visibleSteps = getVisibleStepsForFunnel(
           activeFunnel,
           saritFunnelAnswers,
           saritAssets
         );
-        const stepIdx = convStep - 1;
+        const stepIdx =
+          (action.toolType === 'receipt_issue' || Boolean(preselectedFunnelId)) && !saritFunnelId
+            ? convStep
+            : convStep - 1;
         const totalSteps = visibleSteps.length + 1;
 
         if (stepIdx < visibleSteps.length) {
@@ -4095,14 +4105,27 @@ export const WorkerActionView: React.FC<WorkerActionViewProps> = ({
                       <span className="text-[11px] font-bold text-cyan-200">
                         שלב {currentStepConfig.stepNumber} מתוך {currentStepConfig.totalSteps}
                       </span>
-                      <button
-                        type="button"
-                        onClick={handleStepBack}
-                        title="חזרה לשלב הקודם"
-                        className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-100 hover:text-white transition cursor-pointer"
-                      >
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            stopAudio();
+                            onBackToVideo();
+                          }}
+                          title="בטל פעולה וחזור למשרד"
+                          className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/35 text-[11px] font-bold text-rose-200 transition cursor-pointer"
+                        >
+                          בטל
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleStepBack}
+                          title="חזרה לשלב הקודם"
+                          className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-100 hover:text-white transition cursor-pointer"
+                        >
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                     <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
                       <div

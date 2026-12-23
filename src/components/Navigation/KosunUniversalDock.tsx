@@ -405,7 +405,20 @@ export const KosunUniversalDock: React.FC<KosunUniversalDockProps> = ({
   }, [isAuthorized, internalIsEditing, isDashboardEditing]);
 
   const currentPathLower = String(location.pathname || '').toLowerCase();
-  if (isDockSuppressed || currentPathLower === '/workers' || currentPathLower.startsWith('/workers/')) {
+  const searchParams = new URLSearchParams(location.search || '');
+  const hasWorkerQuery = searchParams.has('worker');
+  const isSaritPayQuery = String(searchParams.get('formId') || '').startsWith('sarit_pay_');
+  const isSmartWorkerRoute =
+    hasWorkerQuery ||
+    isSaritPayQuery ||
+    currentPathLower === '/workers' ||
+    currentPathLower.startsWith('/workers/') ||
+    currentPathLower === '/sarit' ||
+    currentPathLower.startsWith('/sarit/') ||
+    currentPathLower === '/yony' ||
+    currentPathLower.startsWith('/yony/');
+
+  if (isDockSuppressed || isSmartWorkerRoute) {
     return null;
   }
 

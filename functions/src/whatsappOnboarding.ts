@@ -68,7 +68,13 @@ function isYesResponse(text: string, expectedPrefix?: string): boolean {
     return true;
   }
   const norm = normalizeHebrewInput(text);
-  return ['כן', '1', 'בטח', 'רוצה', 'אשמח', 'יאללה', 'כמובן', 'מעולה', 'yes', 'y'].includes(norm);
+  if (['כן', '1', 'בטח', 'רוצה', 'אשמח', 'יאללה', 'כמובן', 'מעולה', 'yes', 'y'].includes(norm)) {
+    return true;
+  }
+  if (!norm.includes('לא') && (norm.startsWith('כן ') || norm.includes('רוצה נכס') || norm.includes('אני רוצה'))) {
+    return true;
+  }
+  return false;
 }
 
 function isNoResponse(text: string, expectedPrefix?: string): boolean {
@@ -561,7 +567,7 @@ export async function handleWhatsAppOnboarding(
     await sessionRef.set(
       {
         lastGreenApiCheckAtMs: Date.now(),
-        lastGreenApiCheckOk: presence.ok,
+        lastGreenApiCheckOk: Boolean(presence?.ok),
         updatedAtMs: Date.now(),
       },
       { merge: true }
@@ -586,8 +592,8 @@ export async function handleWhatsAppOnboarding(
         contactSavedVerified: false,
         greenApiCheckDetail: {
           ok: presence.ok,
-          existsWhatsapp: presence.existsWhatsapp,
-          isBlocked: presence.isBlocked,
+          existsWhatsapp: Boolean(presence?.existsWhatsapp),
+          isBlocked: Boolean(presence?.isBlocked),
         },
         entries: [
           { sender: 'user', text: trimmed },
@@ -650,8 +656,8 @@ export async function handleWhatsAppOnboarding(
       contactSavedVerified: true,
       greenApiCheckDetail: {
         ok: presence.ok,
-        existsWhatsapp: presence.existsWhatsapp,
-        isBlocked: presence.isBlocked,
+        existsWhatsapp: Boolean(presence?.existsWhatsapp),
+        isBlocked: Boolean(presence?.isBlocked),
       },
       entries: [
         { sender: 'user', text: trimmed },

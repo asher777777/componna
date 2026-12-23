@@ -778,3 +778,31 @@ export async function attachPageToHomeHub(
 
   return { success: true, homeUrl: `https://${tenantId}.kosun.pro` };
 }
+
+
+function extractYoutubeId(url: string): string {
+  const m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+  return m ? m[1] : '';
+}
+
+export async function updateSectionVideoFromWhatsApp(
+  db: admin.firestore.Firestore,
+  tenantId: string,
+  pageId: string,
+  sectionId: string,
+  videoUrl: string
+): Promise<{ success: boolean; youtubeId?: string }> {
+  const ytId = extractYoutubeId(videoUrl);
+  const res = await mutatePageWithSnapshot(db, tenantId, pageId, `הטמעת וידאו באזור ${sectionId}`, (page) => {
+    const sec = { ...(page.sections[sectionId] || {}) };
+    sec.videoUrl = videoUrl;
+    sec.bgVideoUrl = videoUrl;
+    if (ytId) {
+      sec.youtubeVideoId = ytId;
+      sec.youtubeUrl = videoUrl;
+    }
+    page.sections[sectionId] = sec;
+    return page;
+  });
+  return { success: res.success, youtubeId: ytId || undefined };
+}

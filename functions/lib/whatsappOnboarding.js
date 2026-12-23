@@ -29,7 +29,13 @@ function isYesResponse(text, expectedPrefix) {
         return true;
     }
     const norm = normalizeHebrewInput(text);
-    return ['כן', '1', 'בטח', 'רוצה', 'אשמח', 'יאללה', 'כמובן', 'מעולה', 'yes', 'y'].includes(norm);
+    if (['כן', '1', 'בטח', 'רוצה', 'אשמח', 'יאללה', 'כמובן', 'מעולה', 'yes', 'y'].includes(norm)) {
+        return true;
+    }
+    if (!norm.includes('לא') && (norm.startsWith('כן ') || norm.includes('רוצה נכס') || norm.includes('אני רוצה'))) {
+        return true;
+    }
+    return false;
 }
 function isNoResponse(text, expectedPrefix) {
     const raw = String(text || '').trim().toLowerCase();
@@ -407,7 +413,7 @@ async function handleWhatsAppOnboarding(params) {
         const presence = await (0, whatsappFlyerLanding_1.verifyGreenApiContactPresence)(greenApiInstanceId, greenApiToken, targetChatId);
         await sessionRef.set({
             lastGreenApiCheckAtMs: Date.now(),
-            lastGreenApiCheckOk: presence.ok,
+            lastGreenApiCheckOk: Boolean(presence === null || presence === void 0 ? void 0 : presence.ok),
             updatedAtMs: Date.now(),
         }, { merge: true });
         if (!presence.ok) {
@@ -424,8 +430,8 @@ async function handleWhatsAppOnboarding(params) {
                 contactSavedVerified: false,
                 greenApiCheckDetail: {
                     ok: presence.ok,
-                    existsWhatsapp: presence.existsWhatsapp,
-                    isBlocked: presence.isBlocked,
+                    existsWhatsapp: Boolean(presence === null || presence === void 0 ? void 0 : presence.existsWhatsapp),
+                    isBlocked: Boolean(presence === null || presence === void 0 ? void 0 : presence.isBlocked),
                 },
                 entries: [
                     { sender: 'user', text: trimmed },
@@ -464,8 +470,8 @@ async function handleWhatsAppOnboarding(params) {
             contactSavedVerified: true,
             greenApiCheckDetail: {
                 ok: presence.ok,
-                existsWhatsapp: presence.existsWhatsapp,
-                isBlocked: presence.isBlocked,
+                existsWhatsapp: Boolean(presence === null || presence === void 0 ? void 0 : presence.existsWhatsapp),
+                isBlocked: Boolean(presence === null || presence === void 0 ? void 0 : presence.isBlocked),
             },
             entries: [
                 { sender: 'user', text: trimmed },
